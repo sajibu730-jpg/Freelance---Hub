@@ -3999,17 +3999,54 @@ fun RemoteNotificationsScreen() {
                 ElevatedCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(
-                            notification.title,
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.Top
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .background(
+                                    MaterialTheme.colorScheme.primary,
+                                    androidx.compose.foundation.shape.CircleShape
+                                )
+                                .padding(8.dp),
+                            contentAlignment = androidx.compose.ui.Alignment.Center
+                        ) {
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(
+                                    id = R.drawable.ic_stat_freelance_hub
+                                ),
+                                contentDescription = "Freelance Hub",
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                notification.title,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(notification.message)
+                            Spacer(Modifier.height(6.dp))
+                            val displayTime = runCatching {
+                                java.time.Instant.parse(notification.createdAt)
+                                    .atZone(java.time.ZoneId.systemDefault())
+                                    .format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a"))
+                            }.getOrElse { notification.createdAt }
+                            if (displayTime.isNotBlank()) {
+                                Text(
+                                    displayTime,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
 
-                        Spacer(Modifier.height(4.dp))
-
-                        Text(notification.message)
-
-                        Spacer(Modifier.height(8.dp))
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                        Spacer(Modifier.height(0.dp))
 
                         if (!notification.read) {
                             TextButton(
