@@ -6291,11 +6291,18 @@ private fun formatRelativeNotificationTime(createdAt: String, nowMillis: Long): 
     }.getOrElse { return createdAt }
 
     val elapsedSeconds = ((nowMillis - createdMillis) / 1000L).coerceAtLeast(0L)
+    if (elapsedSeconds >= 86_400L) {
+        return runCatching {
+            java.time.Instant.ofEpochMilli(createdMillis)
+                .atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("dd - MM - yyyy"))
+        }.getOrElse { createdAt }
+    }
+
     val label = when {
         elapsedSeconds < 60L -> "এইমাত্র"
         elapsedSeconds < 3600L -> "${elapsedSeconds / 60L} মিনিট"
-        elapsedSeconds < 86400L -> "${elapsedSeconds / 3600L} ঘন্টা"
-        else -> "${elapsedSeconds / 86400L} দিন"
+        else -> "${elapsedSeconds / 3600L} ঘন্টা"
     }
     return label.map { char ->
         if (char in '0'..'9') ('০'.code + (char.code - '0'.code)).toChar() else char
