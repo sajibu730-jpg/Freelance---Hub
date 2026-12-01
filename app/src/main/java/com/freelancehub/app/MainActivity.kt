@@ -3900,6 +3900,13 @@ fun RemoteCommunicationScreen(){
 
 @Composable
 fun RemoteNotificationsScreen() {
+    var notificationClock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            notificationClock = System.currentTimeMillis()
+        }
+    }
     val context = LocalContext.current
     val config = remember { RuntimeBackendConfig.current() }
     val tokenStore = remember { TokenStore(context.applicationContext) }
@@ -4003,24 +4010,13 @@ fun RemoteNotificationsScreen() {
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.Top
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(
-                                    MaterialTheme.colorScheme.primary,
-                                    androidx.compose.foundation.shape.CircleShape
-                                )
-                                .padding(8.dp),
-                            contentAlignment = androidx.compose.ui.Alignment.Center
-                        ) {
-                            androidx.compose.foundation.Image(
-                                painter = androidx.compose.ui.res.painterResource(
-                                    id = R.drawable.ic_stat_freelance_hub
-                                ),
-                                contentDescription = "Freelance Hub",
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(
+                                id = R.drawable.ic_launcher
+                            ),
+                            contentDescription = "Freelance Hub app icon",
+                            modifier = Modifier.size(40.dp)
+                        )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -4030,11 +4026,10 @@ fun RemoteNotificationsScreen() {
                             Spacer(Modifier.height(4.dp))
                             Text(notification.message)
                             Spacer(Modifier.height(6.dp))
-                            val displayTime = runCatching {
-                                java.time.Instant.parse(notification.createdAt)
-                                    .atZone(java.time.ZoneId.systemDefault())
-                                    .format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a"))
-                            }.getOrElse { notification.createdAt }
+                            val displayTime = formatRelativeNotificationTime(
+                                notification.createdAt,
+                                notificationClock
+                            )
                             if (displayTime.isNotBlank()) {
                                 Text(
                                     displayTime,
@@ -6287,4 +6282,22 @@ private fun GlobalGlobeMark(
             )
         )
     }
+}
+
+
+private fun formatRelativeNotificationTime(createdAt: String, nowMillis: Long): String {
+    val createdMillis = runCatching {
+        java.time.Instant.parse(createdAt).toEpochMilli()
+    }.getOrElse { return createdAt }
+
+    val elapsedSeconds = ((nowMillis - createdMillis) / 1000L).coerceAtLeast(0L)
+    val label = when {
+        elapsedSeconds < 60L -> "এইমাত্র"
+        elapsedSeconds < 3600L -> "${elapsedSeconds / 60L} মিনিট"
+        elapsedSeconds < 86400L -> "${elapsedSeconds / 3600L} ঘন্টা"
+        else -> "${elapsedSeconds / 86400L} দিন"
+    }
+    return label.map { char ->
+        if (char in '0'..'9') ('০'.code + (char.code - '0'.code)).toChar() else char
+    }.joinToString("")
 }
