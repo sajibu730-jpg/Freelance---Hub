@@ -3967,7 +3967,7 @@ fun RemoteNotificationsScreen() {
                 modifier = Modifier.fillMaxWidth(),
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
                 colors = CardDefaults.elevatedCardColors(
-                    containerColor = androidx.compose.ui.graphics.Color(0xFFE2F0FF)
+                    containerColor = androidx.compose.ui.graphics.Color(0xFFB7F0C5)
                 )
             ) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -4036,12 +4036,7 @@ fun RemoteNotificationsScreen() {
                             .clickable { selectedNotification = notification },
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
                         colors = CardDefaults.elevatedCardColors(
-                            containerColor = when (kotlin.math.abs(notification.id.hashCode()) % 4) {
-                                0 -> androidx.compose.ui.graphics.Color(0xFFE1F1FF)
-                                1 -> androidx.compose.ui.graphics.Color(0xFFE2F8EA)
-                                2 -> androidx.compose.ui.graphics.Color(0xFFF0E8FF)
-                                else -> androidx.compose.ui.graphics.Color(0xFFFFEEDC)
-                            }
+                            containerColor = androidx.compose.ui.graphics.Color(0xFFB7F0C5)
                         ),
                         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
                     ) {
@@ -6320,9 +6315,23 @@ private fun GlobalGlobeMark(
 
 
 private fun formatNotificationDate(createdAt: String): String {
-    return runCatching {
-        java.time.Instant.parse(createdAt)
-            .atZone(java.time.ZoneId.systemDefault())
-            .format(java.time.format.DateTimeFormatter.ofPattern("dd - MM - yyyy"))
-    }.getOrDefault("")
+    val zone = java.time.ZoneId.systemDefault()
+    val instant = runCatching { java.time.Instant.parse(createdAt) }
+        .recoverCatching { java.time.OffsetDateTime.parse(createdAt).toInstant() }
+        .recoverCatching { java.time.LocalDateTime.parse(createdAt).atZone(zone).toInstant() }
+        .getOrNull() ?: return createdAt.takeIf { it.isNotBlank() } ?: ""
+
+    val now = java.time.Instant.now()
+    val elapsedSeconds = java.time.Duration.between(instant, now).seconds.coerceAtLeast(0)
+    if (elapsedSeconds < 60) return "এইমাত্র"
+    if (elapsedSeconds < 3600) {
+        val minutes = (elapsedSeconds / 60).toInt()
+        return "$minutes মিনিট"
+    }
+    if (elapsedSeconds < 86400) {
+        val hours = (elapsedSeconds / 3600).toInt()
+        return "$hours ঘণ্টা"
+    }
+    return instant.atZone(zone)
+        .format(java.time.format.DateTimeFormatter.ofPattern("dd - MM - yyyy"))
 }
