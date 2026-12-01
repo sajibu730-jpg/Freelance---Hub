@@ -760,7 +760,7 @@ Surface(
                                     }
                                     Spacer(Modifier.width(13.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text(title, color = navy, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                        Text(title, color = navy, style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                                         Spacer(Modifier.height(3.dp))
                                         Text(description, color = dark, style = MaterialTheme.typography.bodySmall)
                                     }
@@ -1749,7 +1749,7 @@ Surface(
                                     Icon(Icons.Filled.Person, contentDescription = null, tint = androidx.compose.ui.graphics.Color(0xFF1768C9))
                                 }
                             }
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text("Create a new account", color = androidx.compose.ui.graphics.Color(0xFF1455A5), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                                 Text("Join our global community", color = androidx.compose.ui.graphics.Color(0xFF637B9B), style = MaterialTheme.typography.bodySmall)
@@ -3906,15 +3906,12 @@ fun RemoteNotificationsScreen() {
 
     val repo = remember(config) {
         if (config.isConfigured()) {
-            RemoteCommunicationRepository(
-                SecureApiClient(config)
-            ) { tokenStore.readAccessToken() }
+            RemoteCommunicationRepository(SecureApiClient(config)) { tokenStore.readAccessToken() }
         } else null
     }
 
-    var notifications by remember {
-        mutableStateOf<List<RemoteNotification>>(emptyList())
-    }
+    var notifications by remember { mutableStateOf<List<RemoteNotification>>(emptyList()) }
+    var selectedNotification by remember { mutableStateOf<RemoteNotification?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -3925,21 +3922,17 @@ fun RemoteNotificationsScreen() {
             error = "Backend is not configured."
             return
         }
-
         loading = true
         error = ""
-
         scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    repo.listNotifications()
+            runCatching { withContext(Dispatchers.IO) { repo.listNotifications() } }
+                .onSuccess { loaded ->
+                    notifications = loaded
+                    selectedNotification?.let { selected ->
+                        selectedNotification = loaded.firstOrNull { it.id == selected.id } ?: selected
+                    }
                 }
-            }.onSuccess {
-                notifications = it
-            }.onFailure {
-                error = it.message ?: "Unable to load notifications."
-            }
-
+                .onFailure { error = it.message ?: "Unable to load notifications." }
             loading = false
         }
     }
@@ -3952,99 +3945,167 @@ fun RemoteNotificationsScreen() {
         }
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(20.dp)
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-        ) {
-            Text(
-                "Notifications",
-                style = MaterialTheme.typography.headlineSmall
-            )
+    BackHandler(enabled = selectedNotification != null) {
+        selectedNotification = null
+    }
 
-            IconButton(onClick = { loadNotifications() }) {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = "Refresh notifications"
+    val selected = selectedNotification
+    if (selected != null) {
+        Column(
+            Modifier.fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .background(androidx.compose.ui.graphics.Color(0xFFF5F8FC))
+                .padding(20.dp)
+        ) {
+            TextButton(onClick = { selectedNotification = null }) {
+                Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
+                Spacer(Modifier.width(6.dp))
+                Text("Notifications")
+            }
+            Spacer(Modifier.height(16.dp))
+            ElevatedCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = androidx.compose.ui.graphics.Color(0xFFB7F0C5)
                 )
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_launcher),
+                            contentDescription = "Freelance Hub app icon",
+                            modifier = Modifier.size(46.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Text(
+                            selected.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = androidx.compose.ui.graphics.Color(0xFF092B50)
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        selected.message,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = androidx.compose.ui.graphics.Color(0xFF172B3D)
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        formatNotificationDate(selected.createdAt),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = androidx.compose.ui.graphics.Color(0xFF087A3D)
+                    )
+                }
             }
         }
-
-        Spacer(Modifier.height(12.dp))
-
-        if (loading) {
-            CircularProgressIndicator()
-        }
-
-        if (error.isNotBlank()) {
-            Text(
-                error,
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-
-        if (!loading && error.isBlank() && notifications.isEmpty()) {
-            Text("No notifications yet.")
-        }
-
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+    } else {
+        Column(
+            Modifier.fillMaxSize()
+                .background(androidx.compose.ui.graphics.Color(0xFFF5F8FC))
+                .padding(20.dp)
         ) {
-            items(notifications) { notification ->
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(
-                            notification.title,
-                            style = MaterialTheme.typography.titleMedium
-                        )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Text(
+                    "Notifications",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = androidx.compose.ui.graphics.Color(0xFF092B50)
+                )
+                IconButton(onClick = { loadNotifications() }) {
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = "Refresh notifications",
+                        tint = androidx.compose.ui.graphics.Color(0xFF0B55B7)
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            if (loading) CircularProgressIndicator()
+            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+            if (!loading && error.isBlank() && notifications.isEmpty()) Text("No notifications yet.")
 
-                        Spacer(Modifier.height(4.dp))
-
-                        Text(notification.message)
-
-                        Spacer(Modifier.height(8.dp))
-
-                        if (!notification.read) {
-                            TextButton(
-                                onClick = {
-                                    scope.launch {
-                                        runCatching {
-                                            withContext(Dispatchers.IO) {
-                                                repo?.markNotificationRead(
-                                                    notification.id
-                                                ) ?: error(
-                                                    "Backend is not configured."
-                                                )
-                                            }
-                                        }.onSuccess {
-                                            notifications =
-                                                notifications.map { item ->
-                                                    if (item.id == notification.id) {
-                                                        item.copy(read = true)
-                                                    } else {
-                                                        item
-                                                    }
-                                                }
-                                        }.onFailure {
-                                            error = it.message
-                                                ?: "Unable to mark as read."
-                                        }
-                                    }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(notifications) { notification ->
+                    ElevatedCard(
+                        modifier = Modifier.fillMaxWidth()
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(26.dp))
+                            .clickable { selectedNotification = notification },
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = androidx.compose.ui.graphics.Color(0xFFB7F0C5)
+                        ),
+                        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_launcher),
+                                contentDescription = "Freelance Hub app icon",
+                                modifier = Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    notification.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = androidx.compose.ui.graphics.Color(0xFF092B50)
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    notification.message,
+                                    maxLines = 2,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    color = androidx.compose.ui.graphics.Color(0xFF172B3D)
+                                )
+                                Spacer(Modifier.height(5.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    Text(
+                                        formatNotificationDate(notification.createdAt),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = androidx.compose.ui.graphics.Color(0xFF174A78)
+                                    )
                                 }
-                            ) {
-                                Text("Mark as read")
+                                if (!notification.read) {
+                                    TextButton(
+                                        onClick = {
+                                            scope.launch {
+                                                runCatching {
+                                                    withContext(Dispatchers.IO) {
+                                                        repo?.markNotificationRead(notification.id)
+                                                            ?: throw IllegalStateException("Backend is not configured.")
+                                                    }
+                                                }.onSuccess {
+                                                    notifications = notifications.map { item ->
+                                                        if (item.id == notification.id) item.copy(read = true) else item
+                                                    }
+                                                }.onFailure {
+                                                    error = it.message ?: "Unable to mark as read."
+                                                }
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(0.dp)
+                                    ) {
+                                        Text("Mark as read", color = androidx.compose.ui.graphics.Color(0xFF0757A6), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                } else {
+                                    Text(
+                                        "Read",
+                                        color = androidx.compose.ui.graphics.Color(0xFF087A3D),
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
                             }
-                        } else {
-                            Text(
-                                "Read",
-                                color = MaterialTheme.colorScheme.primary
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                Icons.Filled.ChevronRight,
+                                contentDescription = "Open notification",
+                                tint = androidx.compose.ui.graphics.Color(0xFF087A3D)
                             )
                         }
                     }
@@ -6250,4 +6311,27 @@ private fun GlobalGlobeMark(
             )
         )
     }
+}
+
+
+private fun formatNotificationDate(createdAt: String): String {
+    val zone = java.time.ZoneId.systemDefault()
+    val instant = runCatching { java.time.Instant.parse(createdAt) }
+        .recoverCatching { java.time.OffsetDateTime.parse(createdAt).toInstant() }
+        .recoverCatching { java.time.LocalDateTime.parse(createdAt).atZone(zone).toInstant() }
+        .getOrNull() ?: return createdAt.takeIf { it.isNotBlank() } ?: ""
+
+    val now = java.time.Instant.now()
+    val elapsedSeconds = java.time.Duration.between(instant, now).seconds.coerceAtLeast(0)
+    if (elapsedSeconds < 60) return "এইমাত্র"
+    if (elapsedSeconds < 3600) {
+        val minutes = (elapsedSeconds / 60).toInt()
+        return "$minutes মিনিট"
+    }
+    if (elapsedSeconds < 86400) {
+        val hours = (elapsedSeconds / 3600).toInt()
+        return "$hours ঘণ্টা"
+    }
+    return instant.atZone(zone)
+        .format(java.time.format.DateTimeFormatter.ofPattern("dd - MM - yyyy"))
 }

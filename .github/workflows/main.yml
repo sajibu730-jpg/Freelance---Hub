@@ -1,6 +1,7 @@
 name: Android Build
 
 # Manual APK build and verification after backend key migration.
+# PR updates also run this workflow to validate the proposed Android changes.
 on:
   push:
     branches:
