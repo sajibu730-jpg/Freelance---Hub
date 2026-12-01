@@ -3953,6 +3953,7 @@ fun RemoteNotificationsScreen() {
     if (selected != null) {
         Column(
             Modifier.fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .background(androidx.compose.ui.graphics.Color(0xFFF5F8FC))
                 .padding(20.dp)
         ) {
