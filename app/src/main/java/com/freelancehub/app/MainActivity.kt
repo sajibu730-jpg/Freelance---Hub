@@ -4075,7 +4075,7 @@ fun RemoteNotificationsScreen() {
                                                 runCatching {
                                                     withContext(Dispatchers.IO) {
                                                         repo?.markNotificationRead(notification.id)
-                                                            ?: error("Backend is not configured.")
+                                                            ?: throw IllegalStateException("Backend is not configured.")
                                                     }
                                                 }.onSuccess {
                                                     notifications = notifications.map { item ->
