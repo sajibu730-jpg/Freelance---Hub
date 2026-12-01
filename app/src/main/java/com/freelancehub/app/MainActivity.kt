@@ -760,7 +760,7 @@ Surface(
                                     }
                                     Spacer(Modifier.width(13.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text(title, color = navy, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                        Text(title, color = navy, style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                                         Spacer(Modifier.height(3.dp))
                                         Text(description, color = dark, style = MaterialTheme.typography.bodySmall)
                                     }
@@ -1749,7 +1749,7 @@ Surface(
                                     Icon(Icons.Filled.Person, contentDescription = null, tint = androidx.compose.ui.graphics.Color(0xFF1768C9))
                                 }
                             }
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text("Create a new account", color = androidx.compose.ui.graphics.Color(0xFF1455A5), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                                 Text("Join our global community", color = androidx.compose.ui.graphics.Color(0xFF637B9B), style = MaterialTheme.typography.bodySmall)
@@ -3965,17 +3965,17 @@ fun RemoteNotificationsScreen() {
             Spacer(Modifier.height(16.dp))
             ElevatedCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
                 colors = CardDefaults.elevatedCardColors(
-                    containerColor = androidx.compose.ui.graphics.Color(0xFFE6F8ED)
+                    containerColor = androidx.compose.ui.graphics.Color(0xFFE2F0FF)
                 )
             ) {
-                Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         androidx.compose.foundation.Image(
                             painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_launcher),
                             contentDescription = "Freelance Hub app icon",
-                            modifier = Modifier.size(52.dp)
+                            modifier = Modifier.size(46.dp).clip(androidx.compose.foundation.shape.CircleShape)
                         )
                         Spacer(Modifier.width(14.dp))
                         Text(
@@ -3984,13 +3984,13 @@ fun RemoteNotificationsScreen() {
                             color = androidx.compose.ui.graphics.Color(0xFF092B50)
                         )
                     }
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(14.dp))
                     Text(
                         selected.message,
                         style = MaterialTheme.typography.bodyLarge,
                         color = androidx.compose.ui.graphics.Color(0xFF172B3D)
                     )
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(14.dp))
                     Text(
                         formatNotificationDate(selected.createdAt),
                         style = MaterialTheme.typography.labelLarge,
@@ -4028,26 +4028,31 @@ fun RemoteNotificationsScreen() {
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             if (!loading && error.isBlank() && notifications.isEmpty()) Text("No notifications yet.")
 
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(notifications) { notification ->
                     ElevatedCard(
                         modifier = Modifier.fillMaxWidth()
                             .clip(androidx.compose.foundation.shape.RoundedCornerShape(26.dp))
                             .clickable { selectedNotification = notification },
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
                         colors = CardDefaults.elevatedCardColors(
-                            containerColor = androidx.compose.ui.graphics.Color(0xFFE6F8ED)
+                            containerColor = when (kotlin.math.abs(notification.id.hashCode()) % 4) {
+                                0 -> androidx.compose.ui.graphics.Color(0xFFE1F1FF)
+                                1 -> androidx.compose.ui.graphics.Color(0xFFE2F8EA)
+                                2 -> androidx.compose.ui.graphics.Color(0xFFF0E8FF)
+                                else -> androidx.compose.ui.graphics.Color(0xFFFFEEDC)
+                            }
                         ),
                         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                         ) {
                             androidx.compose.foundation.Image(
                                 painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_launcher),
                                 contentDescription = "Freelance Hub app icon",
-                                modifier = Modifier.size(54.dp)
+                                modifier = Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
@@ -4056,19 +4061,21 @@ fun RemoteNotificationsScreen() {
                                     style = MaterialTheme.typography.titleMedium,
                                     color = androidx.compose.ui.graphics.Color(0xFF092B50)
                                 )
-                                Spacer(Modifier.height(5.dp))
+                                Spacer(Modifier.height(3.dp))
                                 Text(
                                     notification.message,
                                     maxLines = 2,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     color = androidx.compose.ui.graphics.Color(0xFF172B3D)
                                 )
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    formatNotificationDate(notification.createdAt),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = androidx.compose.ui.graphics.Color(0xFF087A3D)
-                                )
+                                Spacer(Modifier.height(5.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    Text(
+                                        formatNotificationDate(notification.createdAt),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = androidx.compose.ui.graphics.Color(0xFF174A78)
+                                    )
+                                }
                                 if (!notification.read) {
                                     TextButton(
                                         onClick = {
@@ -4089,7 +4096,7 @@ fun RemoteNotificationsScreen() {
                                         },
                                         contentPadding = PaddingValues(0.dp)
                                     ) {
-                                        Text("Mark as read", color = androidx.compose.ui.graphics.Color(0xFF087A3D))
+                                        Text("Mark as read", color = androidx.compose.ui.graphics.Color(0xFF0757A6), style = MaterialTheme.typography.labelSmall)
                                     }
                                 } else {
                                     Text(
