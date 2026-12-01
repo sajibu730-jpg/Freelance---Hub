@@ -15,6 +15,10 @@
         android:theme="@style/Theme.FreelanceHub"
         android:usesCleartextTraffic="false">
 
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_freelance_hub" />
+
         <service
             android:name=".notifications.FreelanceHubMessagingService"
             android:exported="false">

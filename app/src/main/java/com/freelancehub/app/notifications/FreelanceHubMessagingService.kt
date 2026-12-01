@@ -66,10 +66,12 @@ class FreelanceHubMessagingService : FirebaseMessagingService() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_freelance_hub)
                 .setContentTitle(title.take(120))
                 .setContentText(body.take(300))
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(1000)))
+                .setWhen(System.currentTimeMillis())
+                .setShowWhen(true)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
                 .build()

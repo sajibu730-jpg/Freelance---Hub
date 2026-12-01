@@ -3900,6 +3900,13 @@ fun RemoteCommunicationScreen(){
 
 @Composable
 fun RemoteNotificationsScreen() {
+    var notificationClock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            notificationClock = System.currentTimeMillis()
+        }
+    }
     val context = LocalContext.current
     val config = remember { RuntimeBackendConfig.current() }
     val tokenStore = remember { TokenStore(context.applicationContext) }
@@ -3999,17 +4006,42 @@ fun RemoteNotificationsScreen() {
                 ElevatedCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(
-                            notification.title,
-                            style = MaterialTheme.typography.titleMedium
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.Top
+                    ) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(
+                                id = R.drawable.ic_launcher
+                            ),
+                            contentDescription = "Freelance Hub app icon",
+                            modifier = Modifier.size(40.dp)
                         )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                notification.title,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(notification.message)
+                            Spacer(Modifier.height(6.dp))
+                            val displayTime = formatRelativeNotificationTime(
+                                notification.createdAt,
+                                notificationClock
+                            )
+                            if (displayTime.isNotBlank()) {
+                                Text(
+                                    displayTime,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
 
-                        Spacer(Modifier.height(4.dp))
-
-                        Text(notification.message)
-
-                        Spacer(Modifier.height(8.dp))
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                        Spacer(Modifier.height(0.dp))
 
                         if (!notification.read) {
                             TextButton(
@@ -6250,4 +6282,29 @@ private fun GlobalGlobeMark(
             )
         )
     }
+}
+
+
+private fun formatRelativeNotificationTime(createdAt: String, nowMillis: Long): String {
+    val createdMillis = runCatching {
+        java.time.Instant.parse(createdAt).toEpochMilli()
+    }.getOrElse { return createdAt }
+
+    val elapsedSeconds = ((nowMillis - createdMillis) / 1000L).coerceAtLeast(0L)
+    if (elapsedSeconds >= 86_400L) {
+        return runCatching {
+            java.time.Instant.ofEpochMilli(createdMillis)
+                .atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("dd - MM - yyyy"))
+        }.getOrElse { createdAt }
+    }
+
+    val label = when {
+        elapsedSeconds < 60L -> "এইমাত্র"
+        elapsedSeconds < 3600L -> "${elapsedSeconds / 60L} মিনিট"
+        else -> "${elapsedSeconds / 3600L} ঘন্টা"
+    }
+    return label.map { char ->
+        if (char in '0'..'9') ('০'.code + (char.code - '0'.code)).toChar() else char
+    }.joinToString("")
 }
