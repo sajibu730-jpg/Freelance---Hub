@@ -3997,54 +3997,53 @@ fun RemoteNotificationsScreen() {
         ) {
             items(notifications) { notification ->
                 ElevatedCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(
-                            notification.title,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-
-                        Spacer(Modifier.height(4.dp))
-
-                        Text(notification.message)
-
-                        Spacer(Modifier.height(8.dp))
-
-                        if (!notification.read) {
-                            TextButton(
-                                onClick = {
-                                    scope.launch {
-                                        runCatching {
-                                            withContext(Dispatchers.IO) {
-                                                repo?.markNotificationRead(
-                                                    notification.id
-                                                ) ?: error(
-                                                    "Backend is not configured."
-                                                )
-                                            }
-                                        }.onSuccess {
-                                            notifications =
-                                                notifications.map { item ->
-                                                    if (item.id == notification.id) {
-                                                        item.copy(read = true)
-                                                    } else {
-                                                        item
-                                                    }
-                                                }
-                                        }.onFailure {
-                                            error = it.message
-                                                ?: "Unable to mark as read."
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (!notification.read) {
+                                scope.launch {
+                                    runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            repo?.markNotificationRead(notification.id)
+                                                ?: error("Backend is not configured.")
                                         }
+                                    }.onSuccess {
+                                        notifications = notifications.map { item ->
+                                            if (item.id == notification.id) item.copy(read = true) else item
+                                        }
+                                    }.onFailure {
+                                        error = it.message ?: "Unable to mark as read."
                                     }
                                 }
-                            ) {
-                                Text("Mark as read")
                             }
+                        },
+                    colors = CardDefaults.elevatedCardColors(
+                        containerColor = if (notification.read) {
+                            androidx.compose.ui.graphics.Color.White
                         } else {
+                            androidx.compose.ui.graphics.Color(0xFF8CC39A)
+                        }
+                    )
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_splash_logo),
+                            contentDescription = "Freelance Hub logo",
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(notification.title, style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.height(4.dp))
+                            Text(notification.message)
+                            Spacer(Modifier.height(8.dp))
                             Text(
-                                "Read",
-                                color = MaterialTheme.colorScheme.primary
+                                if (notification.read) "Read" else "Mark as read",
+                                color = if (notification.read) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.primary
                             )
                         }
                     }
