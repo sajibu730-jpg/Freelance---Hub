@@ -15,10 +15,6 @@ function fcmErrorCode(raw: string) {
  try { const data=JSON.parse(raw); return String(data.error?.details?.find((x: any)=>x.errorCode)?.errorCode || data.error?.status || "UNKNOWN").slice(0,80); }
  catch { return "UNPARSEABLE_ERROR"; }
 }
-function fcmErrorCode(raw: string) {
- try { const data=JSON.parse(raw); return String(data.error?.details?.find((x: any)=>x.errorCode)?.errorCode || data.error?.status || "UNKNOWN").slice(0,80); }
- catch { return "UNPARSEABLE_ERROR"; }
-}
 Deno.serve(async req=>{
  let stage="request";
  if(req.method!=="POST") return new Response("Method not allowed",{status:405});
