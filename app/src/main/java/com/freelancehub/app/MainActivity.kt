@@ -3948,7 +3948,7 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
     }
 
     val pageBackground = androidx.compose.ui.graphics.Color(0xFFE7F0FF)
-    val unreadBackground = androidx.compose.ui.graphics.Color(0xFFBBD5FF)
+    val unreadBackground = androidx.compose.ui.graphics.Color(0xFF8DBBFF)
     val readBackground = androidx.compose.ui.graphics.Color.White
     val ink = androidx.compose.ui.graphics.Color(0xFF172B4D)
     val muted = androidx.compose.ui.graphics.Color(0xFF68778D)
@@ -4025,55 +4025,54 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(notifications, key = { it.id }) { notification ->
-                            ElevatedCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.elevatedCardColors(
-                                    containerColor = if (notification.read) readBackground else unreadBackground
-                                ),
-                                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+                            CompositionLocalProvider(
+                                LocalViewConfiguration provides object : ViewConfiguration by LocalViewConfiguration.current {
+                                    override val longPressTimeoutMillis: Long = 1000L
+                                }
                             ) {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
-                                    verticalAlignment = androidx.compose.ui.Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    androidx.compose.foundation.Image(
-                                        painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_splash_logo),
-                                        contentDescription = "Freelance Hub logo",
-                                        modifier = Modifier.size(40.dp)
-                                    )
-                                    CompositionLocalProvider(
-                                        LocalViewConfiguration provides object : ViewConfiguration by LocalViewConfiguration.current {
-                                            override val longPressTimeoutMillis: Long = 1000L
-                                        }
-                                    ) {
-                                        Column(
-                                            Modifier.weight(1f).combinedClickable(
-                                                onClick = {
-                                                    selectedNotification = notification
-                                                    if (!notification.read) {
-                                                        busyNotificationId = notification.id
-                                                        scope.launch {
-                                                            runCatching {
-                                                                withContext(Dispatchers.IO) {
-                                                                    repo?.markNotificationRead(notification.id)
-                                                                        ?: error("Backend is not configured.")
-                                                                    repo.listNotifications()
-                                                                }
-                                                            }.onSuccess { updated ->
-                                                                notifications = updated
-                                                                selectedNotification = updated.firstOrNull { it.id == notification.id }
-                                                                    ?: notification.copy(read = true)
-                                                            }.onFailure {
-                                                                error = it.message ?: "Unable to update notification."
-                                                            }
-                                                            busyNotificationId = null
+                                ElevatedCard(
+                                    modifier = Modifier.fillMaxWidth().combinedClickable(
+                                        onClick = {
+                                            selectedNotification = notification
+                                            if (!notification.read) {
+                                                busyNotificationId = notification.id
+                                                scope.launch {
+                                                    runCatching {
+                                                        withContext(Dispatchers.IO) {
+                                                            repo?.markNotificationRead(notification.id)
+                                                                ?: error("Backend is not configured.")
+                                                            repo.listNotifications()
                                                         }
+                                                    }.onSuccess { updated ->
+                                                        notifications = updated
+                                                        selectedNotification = updated.firstOrNull { it.id == notification.id }
+                                                            ?: notification.copy(read = true)
+                                                    }.onFailure {
+                                                        error = it.message ?: "Unable to update notification."
                                                     }
-                                                },
-                                                onLongClick = { menuNotificationId = notification.id }
-                                            )
-                                        ) {
+                                                    busyNotificationId = null
+                                                }
+                                            }
+                                        },
+                                        onLongClick = { menuNotificationId = notification.id }
+                                    ),
+                                    colors = CardDefaults.elevatedCardColors(
+                                        containerColor = if (notification.read) readBackground else unreadBackground,
+                                        contentColor = ink
+                                    ),
+                                    elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                                        verticalAlignment = androidx.compose.ui.Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        androidx.compose.foundation.Image(
+                                            painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_splash_logo),
+                                            contentDescription = "Freelance Hub logo",
+                                            modifier = Modifier.size(40.dp)
+                                        )
+                                        Column(Modifier.weight(1f)) {
                                             Text(notification.title, style = MaterialTheme.typography.titleMedium, color = ink)
                                             Spacer(Modifier.height(3.dp))
                                             Text(notification.message, color = ink)
@@ -4084,20 +4083,20 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                                                 color = muted
                                             )
                                         }
-                                    }
-                                    Box {
-                                        DropdownMenu(
-                                            expanded = menuNotificationId == notification.id,
-                                            onDismissRequest = { menuNotificationId = null }
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = { Text("Delete notification") },
-                                                leadingIcon = { Icon(Icons.Filled.DeleteOutline, contentDescription = null) },
-                                                onClick = {
-                                                    menuNotificationId = null
-                                                    confirmDeleteNotification = notification
-                                                }
-                                            )
+                                        Box {
+                                            DropdownMenu(
+                                                expanded = menuNotificationId == notification.id,
+                                                onDismissRequest = { menuNotificationId = null }
+                                            ) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Delete notification") },
+                                                    leadingIcon = { Icon(Icons.Filled.DeleteOutline, contentDescription = null) },
+                                                    onClick = {
+                                                        menuNotificationId = null
+                                                        confirmDeleteNotification = notification
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 }
