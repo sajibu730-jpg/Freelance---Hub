@@ -3948,8 +3948,8 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
     }
 
     val pageBackground = androidx.compose.ui.graphics.Color(0xFFE7F0FF)
-    val unreadBackground = androidx.compose.ui.graphics.Color(0xFFDDF5E8)
-    val readBackground = androidx.compose.ui.graphics.Color(0xFFF4F7FD)
+    val unreadBackground = androidx.compose.ui.graphics.Color(0xFFDCEBFF)
+    val readBackground = androidx.compose.ui.graphics.Color.White
     val ink = androidx.compose.ui.graphics.Color(0xFF172B4D)
     val muted = androidx.compose.ui.graphics.Color(0xFF68778D)
 
