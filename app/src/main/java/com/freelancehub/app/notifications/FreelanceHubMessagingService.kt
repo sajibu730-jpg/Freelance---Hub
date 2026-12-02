@@ -66,7 +66,8 @@ class FreelanceHubMessagingService : FirebaseMessagingService() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_notification_mark)
+                .setLargeIcon(android.graphics.BitmapFactory.decodeResource(context.resources, R.drawable.ic_launcher))
                 .setContentTitle(title.take(120))
                 .setContentText(body.take(300))
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(1000)))

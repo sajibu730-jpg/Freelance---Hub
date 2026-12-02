@@ -26,6 +26,10 @@ class SecureApiClient(private val config: BackendConfig) {
         return open("GET", path, accessToken, null)
     }
 
+    fun openDelete(path: String, accessToken: String? = null): HttpURLConnection {
+        return open("DELETE", path, accessToken, null)
+    }
+
     
 fun openJsonPut(
     path: String,
