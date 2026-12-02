@@ -106,7 +106,7 @@ class RemoteCommunicationRepository(
                 title = x.optString("title", ""),
                 message = x.optString("body", ""),
                 createdAt = x.optString("created_at", ""),
-                read = x.optBoolean("is_read", false) || !x.isNull("read_at")
+                read = x.optBoolean("is_read", false)
             )
         }
     }
