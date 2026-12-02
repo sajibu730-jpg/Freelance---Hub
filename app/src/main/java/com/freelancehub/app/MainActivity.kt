@@ -136,7 +136,7 @@ class MainActivity:ComponentActivity(){
             contentAlignment = androidx.compose.ui.Alignment.Center
         ) {
             androidx.compose.foundation.Image(
-                painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_splash_logo),
+                painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_launcher),
                 contentDescription = "Freelance Hub",
                 modifier = Modifier.size(40.dp)
             )
@@ -530,7 +530,7 @@ Surface(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     androidx.compose.foundation.Image(
-                        painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_splash_logo),
+                        painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_launcher),
                         contentDescription = "Freelance Hub F logo",
                         modifier = Modifier.size(width = 76.dp, height = 76.dp)
                     )
@@ -1748,7 +1748,7 @@ Surface(
                             Surface(
                                 shape = androidx.compose.foundation.shape.CircleShape,
                                 color = androidx.compose.ui.graphics.Color(0xFFD4E8FF),
-                                modifier = Modifier.size(42.dp)
+                                modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
                             ) {
                                 Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
                                     Icon(Icons.Filled.Person, contentDescription = null, tint = androidx.compose.ui.graphics.Color(0xFF1768C9))
@@ -3988,9 +3988,9 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                     Column(Modifier.fillMaxWidth().padding(18.dp)) {
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             androidx.compose.foundation.Image(
-                                painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_splash_logo),
+                                painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_launcher),
                                 contentDescription = "Freelance Hub logo",
-                                modifier = Modifier.size(42.dp)
+                                modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
@@ -4069,9 +4069,9 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         androidx.compose.foundation.Image(
-                                            painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_splash_logo),
+                                            painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_launcher),
                                             contentDescription = "Freelance Hub logo",
-                                            modifier = Modifier.size(40.dp)
+                                            modifier = Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
                                         )
                                         Column(Modifier.weight(1f)) {
                                             Text(notification.title, style = MaterialTheme.typography.titleMedium, color = if (notification.read) ink else androidx.compose.ui.graphics.Color.White)
