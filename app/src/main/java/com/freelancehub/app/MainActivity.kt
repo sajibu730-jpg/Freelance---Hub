@@ -4014,7 +4014,8 @@ fun RemoteNotificationsScreen() {
                                             }
                                         },
                                         onLongClick = { menuNotificationId = notification.id }
-                                    ) {
+                                    )
+                                ) {
                                     Text(notification.title, style = MaterialTheme.typography.titleMedium, color = ink)
                                     Spacer(Modifier.height(3.dp))
                                     Text(notification.message, color = ink)
