@@ -3949,7 +3949,7 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
 
     val pageBackground = androidx.compose.ui.graphics.Color(0xFFE7F0FF)
     // Unread notification cards stay clearly blue; opening one changes it to white.
-    val unreadBackground = androidx.compose.ui.graphics.Color(0xFF8DBBFF)
+    val unreadBackground = androidx.compose.ui.graphics.Color(0xFF70A9F5)
     val readBackground = androidx.compose.ui.graphics.Color.White
     val ink = androidx.compose.ui.graphics.Color(0xFF172B4D)
     val muted = androidx.compose.ui.graphics.Color(0xFF68778D)
