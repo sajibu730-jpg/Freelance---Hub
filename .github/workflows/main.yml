@@ -1,6 +1,7 @@
 name: Android Build
 
 # Manual APK build and verification after backend key migration.
+# Build on main after notification branding updates.
 on:
   push:
     branches:
