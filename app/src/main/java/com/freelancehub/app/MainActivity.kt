@@ -3948,7 +3948,7 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
     }
 
     val pageBackground = androidx.compose.ui.graphics.Color(0xFFE7F0FF)
-    val unreadBackground = androidx.compose.ui.graphics.Color(0xFFDCEBFF)
+    val unreadBackground = androidx.compose.ui.graphics.Color(0xFFBBD5FF)
     val readBackground = androidx.compose.ui.graphics.Color.White
     val ink = androidx.compose.ui.graphics.Color(0xFF172B4D)
     val muted = androidx.compose.ui.graphics.Color(0xFF68778D)
@@ -4044,7 +4044,7 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                                     )
                                     CompositionLocalProvider(
                                         LocalViewConfiguration provides object : ViewConfiguration by LocalViewConfiguration.current {
-                                            override val longPressTimeoutMillis: Long = 2000L
+                                            override val longPressTimeoutMillis: Long = 1000L
                                         }
                                     ) {
                                         Column(
