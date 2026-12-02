@@ -22,6 +22,8 @@ import androidx.compose.material3.*
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -3990,6 +3992,11 @@ fun RemoteNotificationsScreen() {
                                     contentDescription = "Freelance Hub logo",
                                     modifier = Modifier.size(40.dp)
                                 )
+                                CompositionLocalProvider(
+                                    LocalViewConfiguration provides object : ViewConfiguration by LocalViewConfiguration.current {
+                                        override val longPressTimeoutMillis: Long = 2000L
+                                    }
+                                ) {
                                 Column(
                                     Modifier.weight(1f).combinedClickable(
                                         onClick = {
@@ -4017,6 +4024,7 @@ fun RemoteNotificationsScreen() {
                                         style = MaterialTheme.typography.labelSmall,
                                         color = muted
                                     )
+                                }
                                 }
                                 Box {
                                     Box(
