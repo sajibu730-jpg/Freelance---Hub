@@ -3909,9 +3909,9 @@ fun RemoteNotificationsScreen() {
         } else null
     }
     var notifications by remember { mutableStateOf<List<RemoteNotification>>(emptyList()) }
-    var selectedNotification by remember { mutableStateOf<RemoteNotification?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
+    var busyNotificationId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     fun loadNotifications() {
@@ -3938,99 +3938,110 @@ fun RemoteNotificationsScreen() {
         }
     }
 
-    val greenUnread = androidx.compose.ui.graphics.Color(0xFFE6F7EF)
-    val readWhite = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
+    val pageBackground = androidx.compose.ui.graphics.Color(0xFFEAF2FF)
+    val unreadBackground = androidx.compose.ui.graphics.Color(0xFFDDF5E8)
+    val readBackground = androidx.compose.ui.graphics.Color(0xFFF4F7FD)
     val ink = androidx.compose.ui.graphics.Color(0xFF172B4D)
+    val muted = androidx.compose.ui.graphics.Color(0xFF68778D)
 
-    if (selectedNotification != null) {
-        val item = selectedNotification!!
+    Surface(modifier = Modifier.fillMaxSize(), color = pageBackground) {
         Column(
-            Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF5F8FC)).padding(20.dp)
+            Modifier.fillMaxSize()
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(androidx.compose.ui.graphics.Color(0xFFE7F0FF), androidx.compose.ui.graphics.Color(0xFFF4F8FF))
+                    )
+                )
+                .padding(16.dp)
         ) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                IconButton(onClick = { selectedNotification = null }) {
-                    Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
-                }
-                Text("Notification details", style = MaterialTheme.typography.titleLarge)
-            }
-            Spacer(Modifier.height(16.dp))
-            ElevatedCard(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.elevatedCardColors(containerColor = readWhite)
-            ) {
-                Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                    Text(item.title, style = MaterialTheme.typography.titleLarge, color = ink)
-                    Spacer(Modifier.height(8.dp))
-                    Text(formatNotificationTime(item.createdAt), style = MaterialTheme.typography.labelMedium, color = androidx.compose.ui.graphics.Color(0xFF68778D))
-                    Spacer(Modifier.height(16.dp))
-                    Text(item.message, style = MaterialTheme.typography.bodyLarge, color = ink)
-                }
-            }
-        }
-    } else {
-        Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF5F8FC)).padding(20.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-            ) {
-                Text("Notifications", style = MaterialTheme.typography.headlineSmall, color = ink)
-                IconButton(onClick = { loadNotifications() }) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Refresh notifications")
-                }
-            }
+            Text("Notifications", style = MaterialTheme.typography.headlineSmall, color = ink)
             Spacer(Modifier.height(12.dp))
-            if (loading) CircularProgressIndicator()
-            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-            if (!loading && error.isBlank() && notifications.isEmpty()) Text("No notifications yet.")
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(notifications) { notification ->
-                    ElevatedCard(
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            selectedNotification = notification
-                            if (!notification.read) {
-                                scope.launch {
-                                    runCatching {
-                                        withContext(Dispatchers.IO) {
-                                            repo?.markNotificationRead(notification.id)
-                                                ?: error("Backend is not configured.")
+            if (loading && notifications.isEmpty()) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else {
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+                if (!loading && error.isBlank() && notifications.isEmpty()) {
+                    Text("No notifications yet.", color = ink)
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(notifications, key = { it.id }) { notification ->
+                        ElevatedCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.elevatedCardColors(
+                                containerColor = if (notification.read) readBackground else unreadBackground
+                            ),
+                            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                androidx.compose.foundation.Image(
+                                    painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_splash_logo),
+                                    contentDescription = "Freelance Hub logo",
+                                    modifier = Modifier.size(40.dp)
+                                )
+                                Column(
+                                    Modifier.weight(1f).clickable {
+                                        busyNotificationId = notification.id
+                                        scope.launch {
+                                            runCatching {
+                                                withContext(Dispatchers.IO) {
+                                                    if (!notification.read) repo?.markNotificationRead(notification.id)
+                                                        ?: error("Backend is not configured.")
+                                                    repo?.listNotifications() ?: emptyList()
+                                                }
+                                            }.onSuccess { notifications = it }
+                                                .onFailure { error = it.message ?: "Unable to refresh this notification." }
+                                            busyNotificationId = null
                                         }
-                                    }.onSuccess {
-                                        val updated = notification.copy(read = true)
-                                        notifications = notifications.map { n ->
-                                            if (n.id == notification.id) updated else n
-                                        }
-                                        selectedNotification = updated
-                                    }.onFailure {
-                                        error = it.message ?: "Unable to mark as read."
+                                    }
+                                ) {
+                                    Text(notification.title, style = MaterialTheme.typography.titleMedium, color = ink)
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(notification.message, color = ink)
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        formatNotificationTime(notification.createdAt),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = muted
+                                    )
+                                }
+                                Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                                    IconButton(
+                                        enabled = busyNotificationId != notification.id,
+                                        onClick = { loadNotifications() },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh this notification", tint = androidx.compose.ui.graphics.Color(0xFF2463B5))
+                                    }
+                                    IconButton(
+                                        enabled = busyNotificationId != notification.id,
+                                        onClick = {
+                                            busyNotificationId = notification.id
+                                            scope.launch {
+                                                runCatching {
+                                                    withContext(Dispatchers.IO) {
+                                                        repo?.deleteNotification(notification.id)
+                                                            ?: error("Backend is not configured.")
+                                                        repo.listNotifications()
+                                                    }
+                                                }.onSuccess { notifications = it }
+                                                    .onFailure { error = it.message ?: "Unable to delete notification." }
+                                                busyNotificationId = null
+                                            }
+                                        },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete notification", tint = androidx.compose.ui.graphics.Color(0xFFB3261E))
                                     }
                                 }
-                            }
-                        },
-                        colors = CardDefaults.elevatedCardColors(
-                            containerColor = if (notification.read) readWhite else greenUnread
-                        )
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(14.dp),
-                            verticalAlignment = androidx.compose.ui.Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            androidx.compose.foundation.Image(
-                                painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_splash_logo),
-                                contentDescription = "Freelance Hub logo",
-                                modifier = Modifier.size(42.dp)
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(notification.title, style = MaterialTheme.typography.titleMedium, color = ink)
-                                Spacer(Modifier.height(3.dp))
-                                Text(notification.message, color = ink)
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    formatNotificationTime(notification.createdAt),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = androidx.compose.ui.graphics.Color(0xFF68778D)
-                                )
                             }
                         }
                     }
@@ -4042,7 +4053,8 @@ fun RemoteNotificationsScreen() {
 
 private fun formatNotificationTime(createdAt: String): String {
     return runCatching {
-        val instant = java.time.Instant.parse(createdAt)
+        val instant = runCatching { java.time.Instant.parse(createdAt) }
+            .getOrElse { java.time.OffsetDateTime.parse(createdAt).toInstant() }
         val now = java.time.Instant.now()
         val seconds = java.time.Duration.between(instant, now).seconds.coerceAtLeast(0)
         when {
@@ -4052,7 +4064,9 @@ private fun formatNotificationTime(createdAt: String): String {
             else -> instant.atZone(java.time.ZoneId.systemDefault())
                 .format(java.time.format.DateTimeFormatter.ofPattern("dd - MM - yyyy", java.util.Locale.getDefault()))
         }
-    }.getOrDefault("")
+    }.getOrElse {
+        createdAt.takeIf { it.isNotBlank() } ?: "সময় পাওয়া যায়নি"
+    }
 }
 
 @Composable fun ReviewScreen(repo:AppRepository,j:Job,back:()->Unit,onSubmit:(Review)->Unit){
