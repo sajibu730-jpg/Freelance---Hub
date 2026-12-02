@@ -106,7 +106,7 @@ class RemoteCommunicationRepository(
                 title = x.optString("title", ""),
                 message = x.optString("body", ""),
                 createdAt = x.optString("created_at", ""),
-                read = x.optBoolean("is_read", false) || !x.isNull("read_at")
+                read = x.optBoolean("is_read", false)
             )
         }
     }
@@ -126,6 +126,15 @@ class RemoteCommunicationRepository(
                 token,
                 SecureApiClient.newIdempotencyKey()
             )
+        )
+        return true
+    }
+
+    fun deleteNotification(notificationId: String): Boolean {
+        requireUuid(notificationId)
+        val token = requireAccessToken()
+        client.readJsonResponse(
+            client.openDelete("/rest/v1/notifications?id=eq.$notificationId", token)
         )
         return true
     }

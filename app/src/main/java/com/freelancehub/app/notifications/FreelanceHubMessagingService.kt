@@ -3,10 +3,14 @@ package com.freelancehub.app.notifications
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Path
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.freelancehub.app.MainActivity
 import com.freelancehub.app.R
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -36,7 +40,9 @@ class FreelanceHubMessagingService : FirebaseMessagingService() {
     }
 
     companion object {
-        const val CHANNEL_ID = "freelance_hub_updates"
+        // A new channel ID is intentional: Android does not allow changing an
+        // already-created channel from DEFAULT to HIGH importance.
+        const val CHANNEL_ID = "freelance_hub_updates_v2"
 
         fun showNotification(
             context: Context,
@@ -50,8 +56,11 @@ class FreelanceHubMessagingService : FirebaseMessagingService() {
                     NotificationChannel(
                         CHANNEL_ID,
                         "Freelance Hub updates",
-                        NotificationManager.IMPORTANCE_DEFAULT
-                    ).apply { description = "Job proposals, messages and account updates" }
+                        NotificationManager.IMPORTANCE_HIGH
+                    ).apply {
+                        description = "Job proposals, messages and account updates"
+                        enableVibration(true)
+                    }
                 )
             }
             val intent = Intent(context, MainActivity::class.java).apply {
@@ -65,11 +74,29 @@ class FreelanceHubMessagingService : FirebaseMessagingService() {
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            // Android status-bar icons must be monochrome; the expanded notification
+            // uses the actual app mark, cropped to the same circular navy badge.
+            val largeIcon = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+            val iconCanvas = Canvas(largeIcon)
+            val iconPath = Path().apply {
+                addCircle(64f, 64f, 64f, Path.Direction.CW)
+            }
+            iconCanvas.save()
+            iconCanvas.clipPath(iconPath)
+            ContextCompat.getDrawable(context, R.drawable.ic_launcher)?.let { drawable ->
+                drawable.setBounds(0, 0, 128, 128)
+                drawable.draw(iconCanvas)
+            }
+            iconCanvas.restore()
+
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_notification_mark)
+                .setLargeIcon(largeIcon)
                 .setContentTitle(title.take(120))
                 .setContentText(body.take(300))
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(1000)))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
                 .build()
