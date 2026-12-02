@@ -36,7 +36,9 @@ class FreelanceHubMessagingService : FirebaseMessagingService() {
     }
 
     companion object {
-        const val CHANNEL_ID = "freelance_hub_updates"
+        // A new channel ID is intentional: Android does not allow changing an
+        // already-created channel from DEFAULT to HIGH importance.
+        const val CHANNEL_ID = "freelance_hub_updates_v2"
 
         fun showNotification(
             context: Context,
@@ -50,8 +52,11 @@ class FreelanceHubMessagingService : FirebaseMessagingService() {
                     NotificationChannel(
                         CHANNEL_ID,
                         "Freelance Hub updates",
-                        NotificationManager.IMPORTANCE_DEFAULT
-                    ).apply { description = "Job proposals, messages and account updates" }
+                        NotificationManager.IMPORTANCE_HIGH
+                    ).apply {
+                        description = "Job proposals, messages and account updates"
+                        enableVibration(true)
+                    }
                 )
             }
             val intent = Intent(context, MainActivity::class.java).apply {
@@ -71,6 +76,8 @@ class FreelanceHubMessagingService : FirebaseMessagingService() {
                 .setContentTitle(title.take(120))
                 .setContentText(body.take(300))
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(1000)))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
                 .build()
