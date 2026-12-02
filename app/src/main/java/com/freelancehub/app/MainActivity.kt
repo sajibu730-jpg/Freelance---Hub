@@ -4008,20 +4008,6 @@ fun RemoteNotificationsScreen() {
                                         },
                                         onLongClick = { menuNotificationId = notification.id }
                                     ) {
-                                        busyNotificationId = notification.id
-                                        scope.launch {
-                                            runCatching {
-                                                withContext(Dispatchers.IO) {
-                                                    if (!notification.read) repo?.markNotificationRead(notification.id)
-                                                        ?: error("Backend is not configured.")
-                                                    repo?.listNotifications() ?: emptyList()
-                                                }
-                                            }.onSuccess { notifications = it }
-                                                .onFailure { error = it.message ?: "Unable to refresh this notification." }
-                                            busyNotificationId = null
-                                        }
-                                    }
-                                ) {
                                     Text(notification.title, style = MaterialTheme.typography.titleMedium, color = ink)
                                     Spacer(Modifier.height(3.dp))
                                     Text(notification.message, color = ink)
