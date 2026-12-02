@@ -1,8 +1,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 const enc = new TextEncoder();
-function b64url(bytes: Uint8Array) { let s=""; for (const b of bytes) s+=String.fromCharCode(b); return btoa(s).replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_"); }
+function b64url(bytes: Uint8Array) { let s=""; for (const b of bytes) s+=String.fromCharCode(b); return btoa(s).replace(/=/g,"").replaceAll("+","-").replaceAll("/","_"); }
 function part(value: unknown) { return b64url(enc.encode(JSON.stringify(value))); }
-function pemBytes(pem: string) { const raw=atob(pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\\s/g,"")); return Uint8Array.from(raw,c=>c.charCodeAt(0)); }
+function pemBytes(pem: string) { const clean=pem.replaceAll("-----BEGIN PRIVATE KEY-----","").replaceAll("-----END PRIVATE KEY-----","").replaceAll(" ","").replaceAll("\n","").replaceAll("\r","").replaceAll("\t",""); const raw=atob(clean); return Uint8Array.from(raw,c=>c.charCodeAt(0)); }
 async function googleToken(sa: Record<string,string>) {
  const now=Math.floor(Date.now()/1000);
  const unsigned=part({alg:"RS256",typ:"JWT"})+"."+part({iss:sa.client_email,scope:"https://www.googleapis.com/auth/firebase.messaging",aud:sa.token_uri||"https://oauth2.googleapis.com/token",iat:now,exp:now+3600});
