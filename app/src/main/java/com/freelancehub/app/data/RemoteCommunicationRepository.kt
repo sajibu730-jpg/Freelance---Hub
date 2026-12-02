@@ -130,6 +130,15 @@ class RemoteCommunicationRepository(
         return true
     }
 
+    fun deleteNotification(notificationId: String): Boolean {
+        requireUuid(notificationId)
+        val token = requireAccessToken()
+        client.readJsonResponse(
+            client.openDelete("/rest/v1/notifications?id=eq.$notificationId", token)
+        )
+        return true
+    }
+
     private fun currentUserId(token: String): String {
         val user = JSONObject(String(
             client.readJsonResponse(client.openGet("/auth/v1/user", token)),
