@@ -3949,7 +3949,7 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
 
     val pageBackground = androidx.compose.ui.graphics.Color(0xFFE7F0FF)
     // Unread notification cards stay clearly blue; opening one changes it to white.
-    val unreadBackground = androidx.compose.ui.graphics.Color(0xFF70A9F5)
+    val unreadBackground = androidx.compose.ui.graphics.Color(0xFF2F80ED)
     val readBackground = androidx.compose.ui.graphics.Color.White
     val ink = androidx.compose.ui.graphics.Color(0xFF172B4D)
     val muted = androidx.compose.ui.graphics.Color(0xFF68778D)
@@ -4059,7 +4059,7 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                                     ),
                                     colors = CardDefaults.elevatedCardColors(
                                         containerColor = if (notification.read) readBackground else unreadBackground,
-                                        contentColor = ink
+                                        contentColor = if (notification.read) ink else androidx.compose.ui.graphics.Color.White
                                     ),
                                     elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
                                 ) {
@@ -4074,14 +4074,14 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                                             modifier = Modifier.size(40.dp)
                                         )
                                         Column(Modifier.weight(1f)) {
-                                            Text(notification.title, style = MaterialTheme.typography.titleMedium, color = ink)
+                                            Text(notification.title, style = MaterialTheme.typography.titleMedium, color = if (notification.read) ink else androidx.compose.ui.graphics.Color.White)
                                             Spacer(Modifier.height(3.dp))
-                                            Text(notification.message, color = ink)
+                                            Text(notification.message, color = if (notification.read) ink else androidx.compose.ui.graphics.Color.White)
                                             Spacer(Modifier.height(6.dp))
                                             Text(
                                                 formatNotificationTime(notification.createdAt),
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = muted
+                                                color = if (notification.read) muted else androidx.compose.ui.graphics.Color(0xFFEAF2FF)
                                             )
                                         }
                                         Box {
