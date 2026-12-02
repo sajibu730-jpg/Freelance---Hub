@@ -10,6 +10,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -3912,6 +3913,8 @@ fun RemoteNotificationsScreen() {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var busyNotificationId by remember { mutableStateOf<String?>(null) }
+    var menuNotificationId by remember { mutableStateOf<String?>(null) }
+    var confirmDeleteNotification by remember { mutableStateOf<RemoteNotification?>(null) }
     val scope = rememberCoroutineScope()
 
     fun loadNotifications() {
@@ -3988,7 +3991,23 @@ fun RemoteNotificationsScreen() {
                                     modifier = Modifier.size(40.dp)
                                 )
                                 Column(
-                                    Modifier.weight(1f).clickable {
+                                    Modifier.weight(1f).combinedClickable(
+                                        onClick = {
+                                            busyNotificationId = notification.id
+                                            scope.launch {
+                                                runCatching {
+                                                    withContext(Dispatchers.IO) {
+                                                        if (!notification.read) repo?.markNotificationRead(notification.id)
+                                                            ?: error("Backend is not configured.")
+                                                        repo?.listNotifications() ?: emptyList()
+                                                    }
+                                                }.onSuccess { notifications = it }
+                                                    .onFailure { error = it.message ?: "Unable to refresh notifications." }
+                                                busyNotificationId = null
+                                            }
+                                        },
+                                        onLongClick = { menuNotificationId = notification.id }
+                                    ) {
                                         busyNotificationId = notification.id
                                         scope.launch {
                                             runCatching {
@@ -4013,33 +4032,24 @@ fun RemoteNotificationsScreen() {
                                         color = muted
                                     )
                                 }
-                                Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-                                    IconButton(
-                                        enabled = busyNotificationId != notification.id,
-                                        onClick = { loadNotifications() },
-                                        modifier = Modifier.size(36.dp)
+                                Box {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .background(androidx.compose.ui.graphics.Color.Transparent)
+                                    )
+                                    DropdownMenu(
+                                        expanded = menuNotificationId == notification.id,
+                                        onDismissRequest = { menuNotificationId = null }
                                     ) {
-                                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh this notification", tint = androidx.compose.ui.graphics.Color(0xFF2463B5))
-                                    }
-                                    IconButton(
-                                        enabled = busyNotificationId != notification.id,
-                                        onClick = {
-                                            busyNotificationId = notification.id
-                                            scope.launch {
-                                                runCatching {
-                                                    withContext(Dispatchers.IO) {
-                                                        repo?.deleteNotification(notification.id)
-                                                            ?: error("Backend is not configured.")
-                                                        repo.listNotifications()
-                                                    }
-                                                }.onSuccess { notifications = it }
-                                                    .onFailure { error = it.message ?: "Unable to delete notification." }
-                                                busyNotificationId = null
+                                        DropdownMenuItem(
+                                            text = { Text("Delete notification") },
+                                            leadingIcon = { Icon(Icons.Filled.DeleteOutline, contentDescription = null) },
+                                            onClick = {
+                                                menuNotificationId = null
+                                                confirmDeleteNotification = notification
                                             }
-                                        },
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
-                                        Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete notification", tint = androidx.compose.ui.graphics.Color(0xFFB3261E))
+                                        )
                                     }
                                 }
                             }
@@ -4048,6 +4058,37 @@ fun RemoteNotificationsScreen() {
                 }
             }
         }
+    }
+
+    confirmDeleteNotification?.let { target ->
+        AlertDialog(
+            onDismissRequest = { confirmDeleteNotification = null },
+            title = { Text("Delete notification?") },
+            text = { Text("Are you sure you want to permanently delete this notification?") },
+            confirmButton = {
+                TextButton(
+                    enabled = busyNotificationId != target.id,
+                    onClick = {
+                        busyNotificationId = target.id
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    repo?.deleteNotification(target.id)
+                                        ?: error("Backend is not configured.")
+                                    repo.listNotifications()
+                                }
+                            }.onSuccess { notifications = it }
+                                .onFailure { error = it.message ?: "Unable to delete notification." }
+                            busyNotificationId = null
+                            confirmDeleteNotification = null
+                        }
+                    }
+                ) { Text("Delete", color = androidx.compose.ui.graphics.Color(0xFFB3261E)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteNotification = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 
