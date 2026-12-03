@@ -111,6 +111,9 @@ object PushTokenRegistrar {
     fun refresh(context: Context) {
         FirebaseMessaging.getInstance().token
             .addOnSuccessListener { token -> register(context.applicationContext, token) }
+            .addOnFailureListener { error ->
+                android.util.Log.e("FreelanceHubPush", "Unable to retrieve FCM token", error)
+            }
     }
 
     fun register(context: Context, fcmToken: String) {
@@ -123,33 +126,15 @@ object PushTokenRegistrar {
                     ?: return@runCatching
                 val base = config.baseUrl.trimEnd('/')
 
-                val userConnection = (URL("$base/auth/v1/user").openConnection() as HttpURLConnection)
-                val userId = try {
-                    userConnection.requestMethod = "GET"
-                    userConnection.connectTimeout = 10000
-                    userConnection.readTimeout = 15000
-                    userConnection.setRequestProperty("apikey", config.anonKey)
-                    userConnection.setRequestProperty("Authorization", "Bearer $accessToken")
-                    val status = userConnection.responseCode
-                    val stream = if (status in 200..299) userConnection.inputStream else userConnection.errorStream
-                    val text = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
-                    require(status in 200..299) { "Could not verify signed-in user for push registration." }
-                    JSONObject(text).optString("id").also {
-                        require(it.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Invalid authenticated user id." }
-                    }
-                } finally {
-                    userConnection.disconnect()
-                }
-
+                // The database function uses auth.uid() from this session and safely
+                // transfers this device token if it was previously linked to another account.
                 val payload = JSONObject()
-                    .put("user_id", userId)
-                    .put("fcm_token", fcmToken)
-                    .put("platform", "android")
-                    .put("device_label", "${Build.MANUFACTURER} ${Build.MODEL}".take(120))
-                    .put("is_active", true)
+                    .put("p_fcm_token", fcmToken)
+                    .put("p_platform", "android")
+                    .put("p_device_label", "${Build.MANUFACTURER} ${Build.MODEL}".take(120))
                     .toString()
 
-                val connection = (URL("$base/rest/v1/device_push_tokens?on_conflict=fcm_token").openConnection() as HttpURLConnection)
+                val connection = (URL("$base/rest/v1/rpc/register_device_push_token").openConnection() as HttpURLConnection)
                 try {
                     connection.requestMethod = "POST"
                     connection.connectTimeout = 10000
@@ -158,7 +143,6 @@ object PushTokenRegistrar {
                     connection.setRequestProperty("apikey", config.anonKey)
                     connection.setRequestProperty("Authorization", "Bearer $accessToken")
                     connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    connection.setRequestProperty("Prefer", "resolution=merge-duplicates,return=minimal")
                     connection.outputStream.use { it.write(payload.toByteArray(StandardCharsets.UTF_8)) }
                     val status = connection.responseCode
                     if (status !in 200..299) {
@@ -168,6 +152,8 @@ object PushTokenRegistrar {
                 } finally {
                     connection.disconnect()
                 }
+            }.onFailure { error ->
+                android.util.Log.e("FreelanceHubPush", "Push token registration failed", error)
             }
         }
     }
