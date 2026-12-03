@@ -44,14 +44,11 @@ class FreelanceHubMessagingService : FirebaseMessagingService() {
         // already-created channel from DEFAULT to HIGH importance.
         const val CHANNEL_ID = "freelance_hub_updates_v2"
 
-        fun showNotification(
-            context: Context,
-            title: String,
-            body: String,
-            data: Map<String, String> = emptyMap()
-        ) {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        // Must run during app startup, not only from onMessageReceived():
+        // FCM may let Android display notification payloads without starting the service.
+        fun ensureNotificationChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 manager.createNotificationChannel(
                     NotificationChannel(
                         CHANNEL_ID,
@@ -63,6 +60,16 @@ class FreelanceHubMessagingService : FirebaseMessagingService() {
                     }
                 )
             }
+        }
+
+        fun showNotification(
+            context: Context,
+            title: String,
+            body: String,
+            data: Map<String, String> = emptyMap()
+        ) {
+            ensureNotificationChannel(context)
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val intent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 data["screen"]?.let { putExtra("notification_screen", it) }

@@ -43,6 +43,7 @@ import com.freelancehub.app.auth.AuthService
 import com.freelancehub.app.update.PlayUpdateManager
 import com.freelancehub.app.network.SecureApiClient
 import com.freelancehub.app.security.TokenStore
+import com.freelancehub.app.notifications.FreelanceHubMessagingService
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.BitmapFactory
@@ -60,6 +61,9 @@ class MainActivity:ComponentActivity(){
         super.onCreate(b)
         activityAuthService = com.freelancehub.app.auth.AuthService(this)
         playUpdateManager = PlayUpdateManager(this)
+        // Create the HIGH-importance FCM channel before Android can auto-display
+        // notification-payload messages while the app is in the background.
+        FreelanceHubMessagingService.ensureNotificationChannel(this)
         setContent {
             FreelanceHubApp(AppRepository(this)) { startupReady = true }
         }
