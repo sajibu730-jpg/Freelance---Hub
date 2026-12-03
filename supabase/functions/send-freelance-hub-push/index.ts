@@ -36,7 +36,7 @@ Deno.serve(async req=>{
   stage="google_oauth"; const access=await googleToken(sa); const title=String(row.title||"Freelance Hub").slice(0,120); const body=String(row.body||"You have a new notification.").slice(0,1000);
   stage="fcm_send";
   const results=await Promise.all(devices.map(async device=>{
-   const response=await fetch("https://fcm.googleapis.com/v1/projects/"+encodeURIComponent(sa.project_id)+"/messages:send",{method:"POST",headers:{Authorization:"Bearer "+access,"Content-Type":"application/json"},body:JSON.stringify({message:{token:device.fcm_token,notification:{title,body},data:{notification_id:String(row.id||""),screen:String(row.target_type||"notifications"),resource_id:String(row.target_id||"")},android:{priority:"HIGH",notification:{channel_id:"freelance_hub_updates"}}}})});
+   const response=await fetch("https://fcm.googleapis.com/v1/projects/"+encodeURIComponent(sa.project_id)+"/messages:send",{method:"POST",headers:{Authorization:"Bearer "+access,"Content-Type":"application/json"},body:JSON.stringify({message:{token:device.fcm_token,data:{title,body,notification_id:String(row.id||""),screen:String(row.target_type||"notifications"),resource_id:String(row.target_id||"")},android:{priority:"HIGH"}}})});
    if(response.ok) return {ok:true};
    const code=fcmErrorCode(await response.text());
    console.error("fcm_token_rejected",{token_id:device.id,http_status:response.status,error_code:code});
