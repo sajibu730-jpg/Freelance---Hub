@@ -441,12 +441,32 @@ class AuthService(context: Context) {
                         user = json,
                         defaultRole = UserRole.FREELANCER
                     )
-                } catch (_: Exception) {
-                    refreshBlocking()
+                } catch (error: AuthHttpException) {
+                    // Only an expired/invalid access token should trigger refresh.
+                    // Network errors, rate limits and server failures must preserve
+                    // the locally stored session for a later retry.
+                    if (error.status == 401 || error.status == 403) {
+                        refreshBlocking()
+                    } else {
+                        throw error
+                    }
                 }
             }
 
-            if (result.isFailure) tokenStore.clear()
+            // A failed refresh with a definitive invalid-session response means
+            // this device's refresh token is no longer usable. Do not clear tokens
+            // for connectivity, rate-limit, or Supabase 5xx failures.
+            if (result.exceptionOrNull() is AuthHttpException) {
+                val authError = result.exceptionOrNull() as AuthHttpException
+                if (authError.status == 400 &&
+                    (authError.errorCode == "invalid_grant" ||
+                        authError.errorCode == "refresh_token_not_found" ||
+                        authError.message.orEmpty().contains("refresh token", ignoreCase = true) &&
+                        authError.message.orEmpty().contains("invalid", ignoreCase = true))
+                ) {
+                    tokenStore.clear()
+                }
+            }
             result.getOrNull()?.let { recordPlatformActivity(it.accessToken, "session_start") }
             callback(result)
         }
@@ -1139,19 +1159,19 @@ class AuthService(context: Context) {
             }.orEmpty()
 
             if (status !in 200..299) {
-                val message = runCatching {
-                    val errorJson = JSONObject(response)
+                val errorJson = runCatching { JSONObject(response) }.getOrElse { JSONObject() }
+                val message = errorJson.optString(
+                    "msg",
                     errorJson.optString(
-                        "msg",
+                        "message",
                         errorJson.optString(
-                            "message",
-                            errorJson.optString(
-                                "error_description",
-                                errorJson.optString("error", "Request failed")
-                            )
+                            "error_description",
+                            errorJson.optString("error", "Request failed")
                         )
                     )
-                }.getOrDefault("Request failed")
+                )
+                val errorCode = errorJson.optString("error_code",
+                    errorJson.optString("code", errorJson.optString("error")))
 
                 if (
                     path == "/auth/v1/user" &&
@@ -1166,7 +1186,7 @@ class AuthService(context: Context) {
                     error("EMAIL_DELIVERY_FAILED: Supabase could not send the email verification message. Check the project's SMTP configuration and credentials before retrying.")
                 }
 
-                error("Supabase HTTP $status: $message")
+                throw AuthHttpException(status, errorCode, "Supabase HTTP $status: $message")
             }
 
             if (response.isBlank()) return JSONObject()
@@ -1176,6 +1196,12 @@ class AuthService(context: Context) {
         }
     }
 }
+
+private class AuthHttpException(
+    val status: Int,
+    val errorCode: String,
+    message: String
+) : Exception(message)
 
 data class SignupOtpChannels(
     val smsEnabled: Boolean,
