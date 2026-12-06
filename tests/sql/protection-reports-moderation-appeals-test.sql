@@ -99,7 +99,7 @@ insert into test_ids values ('first', public.submit_protection_report(
 -- A user who is not a participant in the conversation cannot file a report
 -- merely by guessing a job id or another account's UUID.
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000005',false);
-do $
+do $block$
 begin
   begin
     perform public.submit_protection_report(
@@ -110,11 +110,11 @@ begin
     raise exception 'non-participant report unexpectedly succeeded';
   exception when sqlstate '22023' then null;
   end;
-end $;
+end $block$;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 
 -- Self-report and malformed text are rejected.
-do $
+do $block$
 begin
   begin
     perform public.submit_protection_report(
