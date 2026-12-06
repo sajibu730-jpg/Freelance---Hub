@@ -78,11 +78,12 @@ end $$;
 
 -- Authenticated reporter can submit a complaint about another account.
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
-select public.submit_protection_report(
+create temporary table test_ids(label text primary key, id uuid not null);
+insert into test_ids values ('first', public.submit_protection_report(
   '10000000-0000-0000-0000-000000000002','fraud',
   'The freelancer misrepresented the completed work and supplied false evidence.',
   '20000000-0000-0000-0000-000000000001',null
-) as first_report_id \gset
+));
 
 -- Self-report and malformed text are rejected.
 do $$
@@ -163,10 +164,10 @@ select public.set_admin_moderation_permission(
 );
 
 -- Owner records a warning. Exactly one warning notification is emitted.
-select public.decide_protection_report(
-  :'first_report_id'::uuid,'warning',
+insert into test_ids values ('enforcement', public.decide_protection_report(
+  (select id from test_ids where label='first'),'warning',
   'The evidence confirms a violation of the platform policy.','fraud'
-) as enforcement_id \gset
+));
 
 do $$
 begin
@@ -232,7 +233,7 @@ begin
 end $$;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
 select public.submit_protection_appeal(
-  :'enforcement_id'::uuid,
+  (select id from test_ids where label='enforcement'),
   'I respectfully disagree with the evidence and request a second review.'
 );
 do $$
@@ -252,10 +253,10 @@ begin
 end $$;
 
 -- A no-violation decision must not emit a warning notification.
-select public.submit_protection_report(
+insert into test_ids values ('second', public.submit_protection_report(
   '10000000-0000-0000-0000-000000000002','other',
   'A separate complaint to test a no-violation outcome.'
-) as second_report_id \gset
+));
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
 select public.decide_protection_report(
   (select id from test_ids where label='second'),'no_violation',
