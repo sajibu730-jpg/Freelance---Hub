@@ -3907,6 +3907,16 @@ fun RemoteCommunicationScreen(){
     var loading by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var reportTarget by remember { mutableStateOf<RemoteConversation?>(null) }
+    var reportCategory by remember { mutableStateOf("other") }
+    var reportCategoryExpanded by remember { mutableStateOf(false) }
+    var reportDescription by remember { mutableStateOf("") }
+    var reporting by remember { mutableStateOf(false) }
+    val protectionRepo = remember(config) {
+        if (config.isConfigured()) RemoteProtectionRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(repo) {
@@ -3972,6 +3982,18 @@ fun RemoteCommunicationScreen(){
                 Text(conversation.participantName.ifBlank { conversation.participantId }, style = MaterialTheme.typography.titleLarge)
                 TextButton(onClick = { selected = null; messages = emptyList(); body = "" }) { Text("Back") }
             }
+            TextButton(
+                onClick = {
+                    reportCategory = "other"
+                    reportDescription = ""
+                    reportTarget = conversation
+                },
+                modifier = Modifier.align(androidx.compose.ui.Alignment.End)
+            ) {
+                Icon(Icons.Filled.Flag, contentDescription = null)
+                Spacer(Modifier.width(5.dp))
+                Text("Report user")
+            }
             LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 items(messages) { message ->
                     ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -3997,6 +4019,87 @@ fun RemoteCommunicationScreen(){
                 }
             }, enabled = !sending && body.trim().isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(if (sending) "Sending…" else "Send") }
         }
+    }
+
+    reportTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!reporting) reportTarget = null },
+            title = { Text("Report user") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Your report is private. The other user will receive a neutral notice that a concern is under review; your identity and report details will not be shared.")
+                    Box {
+                        OutlinedButton(onClick = { reportCategoryExpanded = true }) {
+                            Text("Category: " + reportCategory.replace('_', ' '))
+                        }
+                        DropdownMenu(
+                            expanded = reportCategoryExpanded,
+                            onDismissRequest = { reportCategoryExpanded = false }
+                        ) {
+                            listOf(
+                                "fraud", "harassment", "spam", "non_delivery",
+                                "misrepresentation", "policy_violation", "other"
+                            ).forEach { category ->
+                                DropdownMenuItem(
+                                    text = { Text(category.replace('_', ' ')) },
+                                    onClick = {
+                                        reportCategory = category
+                                        reportCategoryExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = reportDescription,
+                        onValueChange = { reportDescription = it.take(5000) },
+                        label = { Text("Describe what happened") },
+                        minLines = 4,
+                        supportingText = { Text("${reportDescription.length}/5000 (minimum 20)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (target.jobId.isBlank() && reportCategory in setOf("fraud", "non_delivery")) {
+                        Text("This category requires a related job. This conversation has no linked job.", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !reporting && reportDescription.trim().length in 20..5000,
+                    onClick = {
+                        val protection = protectionRepo
+                        if (protection == null) {
+                            error = "Protection service is not configured."
+                            return@TextButton
+                        }
+                        reporting = true
+                        error = ""
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    protection.submitReport(
+                                        reportedUserId = target.participantId,
+                                        category = reportCategory,
+                                        description = reportDescription,
+                                        jobId = target.jobId.takeIf { it.isNotBlank() }
+                                    )
+                                }
+                            }.onSuccess {
+                                reportTarget = null
+                                reportDescription = ""
+                                error = "Complaint submitted. The other user received a neutral review notice."
+                            }.onFailure {
+                                error = it.message ?: "Unable to submit complaint."
+                            }
+                            reporting = false
+                        }
+                    }
+                ) { Text(if (reporting) "Submitting…" else "Submit report") }
+            },
+            dismissButton = {
+                TextButton(enabled = !reporting, onClick = { reportTarget = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 
