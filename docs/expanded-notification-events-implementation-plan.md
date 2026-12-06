@@ -61,6 +61,16 @@ Work is being developed on `feat/expanded-notification-events` in draft PR #49. 
 - Existing status constraint does not include paused/closed. Do not map these to cancelled/completed or change status constraints without a reviewed product migration.
 - Reminder scheduling needs a verified scheduler/cron path; not implemented in this draft.
 
+### H. Job deadline and lifecycle support (draft implementation)
+- Added nullable `jobs.deadline_at` and `deadline_reminder_sent_at`; existing `duration_days` remains unchanged.
+- Added `paused` and `closed` to the status constraint. Pause means temporary suspension; Closed means no longer accepting proposals.
+- Status changes notify users with pending/accepted proposals.
+- First setting or changing a deadline notifies pending/accepted proposal owners.
+- Hourly pg_cron task sends a single reminder within 24 hours to accepted freelancers; the sent timestamp prevents duplicates.
+- The migration uses the existing notification insert → Firebase push dispatch path; notification UI is unchanged.
+- Android job creation/edit must send `deadline_at` as an ISO-8601 UTC timestamp. The backend does not infer a date from `duration_days`.
+- SQL test: `tests/sql/job-deadline-pause-closed-test.sql`; CI coverage added.
+
 ## Verification update
 - GitHub Actions run #1141 for commit `17d35f3b8c28a29c8274fb3e50549ec3ef873592` completed successfully.
 - `Build APK` job: success (debug APK and Owner Dashboard APK artifacts uploaded by CI).
