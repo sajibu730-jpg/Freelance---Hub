@@ -89,3 +89,7 @@ jobs:
         run: |
           psql --version
           psql -v ON_ERROR_STOP=1 -f tests/sql/freelancer-reviews-postgres-test.sql
+          createdb freelance_hub_welcome_test
+          PGDATABASE=freelance_hub_welcome_test psql -v ON_ERROR_STOP=1 -f tests/sql/completed-signup-welcome-test.sql
+          createdb freelance_hub_analysis_test
+          PGDATABASE=freelance_hub_analysis_test psql -v ON_ERROR_STOP=1 -f tests/sql/work-analysis-completed-notifications-test.sql
