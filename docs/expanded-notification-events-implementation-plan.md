@@ -34,15 +34,17 @@ Work is being developed on `feat/expanded-notification-events` in draft PR #49. 
 - Isolated test: `tests/sql/work-analysis-completed-notifications-test.sql` (passed in GitHub Actions run #1141).
 
 ## Additional approved events still pending schema/handler design
-### C. Complaint submitted
-- Notify only the reported Freelancer when a Client complaint is successfully submitted.
-- Neutral wording: complaint received and under review; do not expose reporter private data or imply guilt.
-- Current live schema inspection did not find a production complaint/report table or handler. Reuse the actual approved report workflow once located; do not invent a duplicate system.
+### C. Complaint submitted — draft backend implemented
+- Migration `20261206140000_protection_reports_moderation_appeals.sql` creates the report record and authenticated submission RPC.
+- Notify only the reported account with neutral wording that a concern is under review; never expose reporter identity or complaint description.
+- A report creates no enforcement record and no warning.
+- Reporter read access is limited to their own reports; the reported user cannot read reporter details. Moderators list reports through an Owner-permission-checked RPC.
 
-### D. Rules violation warning
-- Trigger only after an authorized moderation/Owner decision is recorded; never infer a violation from an unreviewed complaint.
-- Include policy category and concise explanation; do not expose reporter identity.
-- Current live schema inspection did not find a production enforcement table/handler. Existing API route constants alone are not an authoritative backend.
+### D. Rules violation warning — draft backend implemented
+- The decision RPC rechecks active Owner or active Admin + active Owner grant, locks the report, and stores the decision, reason, actor, and timestamp.
+- Only an authorized `warning` decision emits one `protection_warning` notification. `no_violation` and `dismissed` do not.
+- The warned user can read their enforcement detail and submit one appeal without erasing the original decision.
+- Isolated PostgreSQL coverage is wired into CI; CI is pending. No production migration or Android UI is deployed.
  
 ### E. Support email acknowledgement
 - Required acknowledgement: “We have received your email. Freelance Hub is reviewing your issue carefully.”
