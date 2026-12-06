@@ -198,6 +198,28 @@ select public.set_admin_moderation_permission(
   '10000000-0000-0000-0000-000000000004',true
 );
 
+-- Null decisions and unknown warning policy categories must be rejected.
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
+do $block$
+begin
+  begin
+    perform public.decide_protection_report(
+      (select id from test_ids where label='first'),null,
+      'A valid length reason for a decision.',null
+    );
+    raise exception 'null moderation decision unexpectedly succeeded';
+  exception when sqlstate '22023' then null;
+  end;
+  begin
+    perform public.decide_protection_report(
+      (select id from test_ids where label='first'),'warning',
+      'A valid length reason for a decision.','unknown_policy'
+    );
+    raise exception 'unknown warning policy category unexpectedly succeeded';
+  exception when sqlstate '22023' then null;
+  end;
+end $block$;
+
 -- Owner records a warning. Exactly one warning notification is emitted.
 insert into test_ids values ('enforcement', public.decide_protection_report(
   (select id from test_ids where label='first'),'warning',
@@ -310,6 +332,18 @@ begin
   if (select count(*) from public.list_protection_appeals()) <> 1 then
     raise exception 'moderator appeal queue did not return the pending appeal';
   end if;
+end $block$;
+do $block$
+begin
+  begin
+    perform public.review_protection_appeal(
+      (select id from test_ids where label='enforcement'),
+      null,
+      'A valid length reason for an appeal decision.'
+    );
+    raise exception 'null appeal outcome unexpectedly succeeded';
+  exception when sqlstate '22023' then null;
+  end;
 end $block$;
 select public.review_protection_appeal(
   (select id from test_ids where label='enforcement'),
