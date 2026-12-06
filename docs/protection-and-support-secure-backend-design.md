@@ -1,0 +1,125 @@
+# Protection Reports and Support — Secure Backend Design
+
+## Scope and status
+
+This document defines the next implementation slice for draft PR #49. It is a design artifact, not a deployed feature. No production schema, email provider, or user-facing workflow is changed by this document.
+
+## 1. Protection reports and moderation decisions
+
+### Data model
+
+Create `public.protection_reports` with:
+- `id uuid primary key default gen_random_uuid()`
+- `reporter_id uuid not null references auth.users(id)`
+- `reported_user_id uuid not null references auth.users(id)`
+- `job_id uuid null references public.jobs(id)`
+- `contract_id uuid null references public.contracts(id)`
+- `category text not null`
+- `description text not null`
+- `status text not null default 'submitted'` constrained to submitted, under_review, resolved, dismissed
+- `created_at`, `updated_at`
+- Check reporter and reported user differ; require at least one related job or contract only if the app's complaint entry point guarantees it. Do not invent a job link for general account reports.
+
+Create `public.protection_enforcement` with:
+- `id uuid primary key default gen_random_uuid()`
+- `report_id uuid not null references public.protection_reports(id)`
+- `target_user_id uuid not null references auth.users(id)`
+- `decision text not null` constrained to warning, no_violation, dismissed
+- `policy_category text null`
+- `reason text not null`
+- `decided_by uuid not null references auth.users(id)`
+- `decided_at timestamptz not null default now()`
+- `appeal_status text not null default 'not_requested'`
+- `appeal_reason text null`
+- `appeal_submitted_at timestamptz null`
+
+The report row is evidence of a report only. Enforcement is a separate, auditable decision. A report submission must never create a warning.
+
+### Authorization and notifications
+
+- Enable RLS on both tables and revoke direct table writes from anon/authenticated.
+- A report submission RPC must require `auth.uid()`, validate the reported user is not the caller, validate bounded text/category inputs, and insert only as the authenticated reporter.
+- Reporters may read only their own reports. Reported users receive no reporter identity or report description.
+- Moderation decisions must be created only after checking the caller against `public.app_admins` with `is_active = true` and an explicitly permitted moderation role. Do not trust user-editable `user_metadata`.
+- The decision RPC must lock the report row, validate current state, write the decision and audit fields atomically, and create a warning notification only when decision = warning.
+- The warning notification must use neutral, policy-specific wording and link to an authenticated enforcement detail/appeal screen. Never include reporter identity.
+- Appeals must be submitted by the target user and linked to the enforcement record. The appeal must not silently erase the original decision.
+
+### Required tests
+
+1. Anonymous report submission is rejected.
+2. Authenticated user can submit a report about another user.
+3. User cannot report themselves.
+4. Reporter can read their report; unrelated user cannot.
+5. Report submission creates no warning notification.
+6. Non-admin cannot create enforcement decisions.
+7. Inactive admin cannot create enforcement decisions.
+8. A warning decision creates exactly one notification for the target user.
+9. no_violation/dismissed decisions create no warning notification.
+10. Reporter identity and report description are not exposed to the reported user.
+11. Target user can submit an appeal; another user cannot.
+12. Repeated decision calls cannot duplicate warning notifications.
+
+## 2. Support conversations and replies
+
+### Data model
+
+Create `public.support_conversations` with:
+- `id uuid primary key default gen_random_uuid()`
+- `user_id uuid null references auth.users(id)` (null only for an unlinked inbound email awaiting safe identity verification)
+- `email_address text not null`
+- `subject text not null`
+- `status text not null default 'open'` constrained to open, waiting_for_user, resolved
+- `source text not null` constrained to in_app, inbound_email
+- `provider_message_id text null unique`
+- `created_at`, `updated_at`
+
+Create `public.support_messages` with:
+- `id uuid primary key default gen_random_uuid()`
+- `conversation_id uuid not null references public.support_conversations(id)`
+- `sender_type text not null` constrained to user, support, system
+- `sender_user_id uuid null references auth.users(id)`
+- `body text not null`
+- `provider_message_id text null unique`
+- `created_at timestamptz not null default now()`
+
+Support data is private. Enable RLS; revoke direct writes. Authenticated users can read only conversations whose `user_id = auth.uid()` and messages in those conversations. Support staff access must be through an audited, server-side authorization path, not a public client policy.
+
+### Inbound email and acknowledgement
+
+- Resend outbound API credentials do not provide inbound receiving by themselves.
+- Do not claim email intake is active until a receiving provider, verified inbound webhook, signature verification, and sender/domain configuration are supplied and tested.
+- The inbound webhook must verify provider signatures, deduplicate on provider message ID, validate payload size/content type, normalize sender/subject/body, and store the message transactionally.
+- Send exactly this acknowledgement after successful durable receipt: “We have received your email. Freelance Hub is reviewing your issue carefully.”
+- The acknowledgement must be sent once per provider message ID. Never send it before persistence succeeds.
+- Do not put API keys or webhook secrets in Android or the public dashboard.
+
+### Support replies and app notifications
+
+- Support replies are persisted before sending email or creating notification events.
+- A reply notification contains only a generic title/preview-free body and the conversation/message target ID; never include the complete reply or email address in push payload.
+- Tapping the notification opens an authenticated Support detail screen. The screen fetches the complete reply under the user's session and RLS.
+- Email sending failures must be recorded and retryable without duplicating the in-app reply or notification.
+- Separate Support from the existing user-to-user `messages` and `conversations` system.
+
+### Required tests
+
+1. User A cannot read User B's support conversation or messages.
+2. Unauthenticated users cannot read support content.
+3. Support reply is stored before notification is emitted.
+4. Push notification payload contains no full message body or email address.
+5. Duplicate inbound provider message ID is idempotently rejected/ignored.
+6. Acknowledgement is emitted only after successful persistence and at most once.
+7. Invalid provider signature is rejected.
+8. User can open and read their own reply after authenticating.
+9. User cannot open another user's support detail by changing an ID.
+10. Support reply remains available in-app if outbound email delivery fails.
+
+## 3. Implementation gates
+
+- Build and test the SQL migrations against isolated disposable PostgreSQL databases in CI.
+- Run Supabase security advisors before any production deployment.
+- Confirm the actual Owner/Moderation role model before enabling decision RPCs; current known `app_admins` roles are owner/admin, so the exact moderation permission model must be deliberately defined rather than assumed.
+- Confirm the inbound email provider and verified webhook configuration before enabling inbound email or acknowledgement.
+- Implement Android report submission, appeal, Support inbox, and authenticated detail screens only against the finalized API contract.
+- Do not deploy migrations, merge PR #49, send external email, or alter production until explicitly approved.
