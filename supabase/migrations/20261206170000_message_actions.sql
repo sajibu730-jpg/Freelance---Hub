@@ -75,6 +75,11 @@ with check (
   )
 );
 
+drop policy if exists message_reactions_own_delete on public.message_reactions;
+create policy message_reactions_own_delete
+on public.message_reactions for delete to authenticated
+using (user_id = auth.uid());
+
 drop policy if exists messages_sender_soft_delete on public.messages;
 create policy messages_sender_soft_delete
 on public.messages for update to authenticated
