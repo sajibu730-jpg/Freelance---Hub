@@ -188,7 +188,7 @@ do $$
 begin
   begin
     perform public.decide_protection_report(
-      :'first_report_id'::uuid,'warning',
+      (select id from test_ids where label='first'),'warning',
       'Duplicate decision should not be accepted.','fraud'
     );
     raise exception 'duplicate moderation decision unexpectedly succeeded';
@@ -239,12 +239,12 @@ select public.submit_protection_appeal(
 do $$
 begin
   if (select appeal_status from public.protection_enforcement
-      where id = :'enforcement_id'::uuid) <> 'submitted' then
+      where id = (select id from test_ids where label='enforcement')) <> 'submitted' then
     raise exception 'appeal status was not recorded';
   end if;
   begin
     perform public.submit_protection_appeal(
-      :'enforcement_id'::uuid,
+      (select id from test_ids where label='enforcement'),
       'A second appeal should not be accepted by the backend.'
     );
     raise exception 'duplicate appeal unexpectedly succeeded';
