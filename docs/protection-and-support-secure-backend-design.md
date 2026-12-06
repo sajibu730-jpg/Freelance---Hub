@@ -42,7 +42,9 @@ The report row is evidence of a report only. Enforcement is a separate, auditabl
 - Reporters may read only their own reports. Reported users receive no reporter identity or report description.
 - **Owner authority:** an active `public.app_admins` row with `role = 'owner'` may review reports and make moderation decisions, and may grant or revoke moderation permission for individual active Admin accounts.
 - **Admin authority:** an active `public.app_admins` row with `role = 'admin'` may review reports and make moderation decisions only while the Owner-granted `moderation` permission is active for that user. Being an Admin alone does not grant moderation authority.
-- Store grants in a dedicated `public.app_admin_permissions` table (user, permission key, granting Owner, grant/revoke timestamps and audit fields). Permit permission changes only through an Owner-authorized server-side RPC; revoke direct client writes and do not trust user-editable `user_metadata`.
+- Implemented in draft migration `20261206130000_owner_controlled_moderation_permissions.sql`: grants are stored as auditable rows in `public.app_admin_permissions` (Admin, permission key, granting Owner, grant/revoke timestamps and actors). Direct client table access is revoked and RLS is enabled without client policies.
+- Owner grant/revoke is exposed through `public.set_admin_moderation_permission(uuid, boolean)`; it verifies `auth.uid()` against an active Owner row in `public.app_admins`, permits only active Admin targets, serializes concurrent changes per target, and makes repeated grants idempotent. It does not trust user-editable `user_metadata`.
+- `public.can_moderate_protection_reports()` provides a read-only capability check: active Owner = allowed; active Admin = allowed only with an active Owner grant. The eventual decision RPC must repeat authorization server-side and must not rely on the UI check alone.
 - Permission checks must be performed server-side on every moderation action. Inactive Admins, Admins without an active grant, and ordinary users must be rejected. Revoking a grant must take effect immediately for subsequent requests.
 - The decision RPC must lock the report row, validate current state, write the decision and audit fields atomically, and create a warning notification only when decision = warning.
 - The warning notification must use neutral, policy-specific wording and link to an authenticated enforcement detail/appeal screen. Never include reporter identity.
@@ -132,7 +134,7 @@ Support data is private. Enable RLS; revoke direct writes. Authenticated users c
 
 - Build and test the SQL migrations against isolated disposable PostgreSQL databases in CI.
 - Run Supabase security advisors before any production deployment.
-- The Owner/Moderation permission model is now defined: active Owners have full moderation authority and can grant/revoke a dedicated moderation permission for each active Admin; Admins have no moderation authority unless that grant is active. Implement and test the permission table and Owner-only grant/revoke RPC before enabling decision RPCs.
+- Owner-controlled permission ledger and grant/revoke/capability RPCs are implemented as a draft migration and have an isolated PostgreSQL test wired into CI. This is not deployed. Next gates: confirm CI passes; then implement report submission, the moderation decision/appeal RPCs, their RLS and Android screens. The decision RPC must re-check active Owner or active Admin + active grant on every decision.
 - Confirm the inbound email provider and verified webhook configuration before enabling inbound email or acknowledgement.
 - Implement Android report submission, appeal, Support inbox, and authenticated detail screens only against the finalized API contract.
 - Implement and test the existing-job deadline edit path before claiming Deadline Changed is end-to-end complete.
