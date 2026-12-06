@@ -108,8 +108,15 @@ end $$;
 -- A report is not a warning and emits no notification.
 do $$
 begin
-  if exists(select 1 from public.notifications) then
-    raise exception 'complaint submission unexpectedly emitted a notification';
+  if (select count(*) from public.notifications where notification_type='protection_report_received') <> 1 then
+    raise exception 'reported user did not receive exactly one neutral report notification';
+  end if;
+  if (select user_id from public.notifications where notification_type='protection_report_received')
+       <> '10000000-0000-0000-0000-000000000002'::uuid then
+    raise exception 'complaint notification was not sent only to the reported user';
+  end if;
+  if exists(select 1 from public.notifications where notification_type='protection_warning') then
+    raise exception 'complaint submission incorrectly emitted a warning';
   end if;
   if exists(select 1 from public.protection_enforcement) then
     raise exception 'complaint submission unexpectedly created enforcement';
@@ -266,7 +273,7 @@ select public.decide_protection_report(
 do $$
 begin
   if (select count(*) from public.notifications where notification_type='protection_warning') <> 1 then
-    raise exception 'no-violation decision incorrectly emitted a warning';
+    raise exception 'no-violation decision incorrectly changed the existing warning count';
   end if;
 end $$;
 
