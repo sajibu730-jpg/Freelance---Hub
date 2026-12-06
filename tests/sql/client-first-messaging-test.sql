@@ -64,6 +64,8 @@ $$;
 
 select set_config('request.jwt.claim.sub','30000000-0000-0000-0000-000000000001',true);
 select public.start_client_conversation('20000000-0000-0000-0000-000000000001') as conversation_id \gset
+create temporary table test_conversation_ids(conversation_id uuid);
+insert into test_conversation_ids values (:'conversation_id');
 
 select set_config('request.jwt.claim.sub','40000000-0000-0000-0000-000000000001',true);
 do $$
