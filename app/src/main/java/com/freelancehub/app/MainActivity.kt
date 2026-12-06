@@ -2907,6 +2907,8 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
 
 @Composable fun RemoteJobDetailsScreen(j:RemoteJob,account:RemoteAccountRepository,marketplace:RemoteMarketplaceRepository,role:UserRole,back:()->Unit){
     var current by remember(j.id){mutableStateOf(j)}
+    var statusBusy by remember{mutableStateOf(false)}
+    val scope=rememberCoroutineScope()
     var proposalOpen by remember{mutableStateOf(false)}
     var workOpen by remember{mutableStateOf(false)}
     var reviewOpen by remember{mutableStateOf(false)}
@@ -2939,6 +2941,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
         Text(current.title,style=MaterialTheme.typography.headlineSmall)
         Text("Budget: ${current.budgetMinor/100.0} ${current.currency}")
         Text("Status: ${current.status}")
+        current.deadlineAt?.let { Text("Deadline: ${it.take(10)}") }
         Spacer(Modifier.height(10.dp));Text(current.description)
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
         Spacer(Modifier.height(20.dp))
@@ -2955,7 +2958,25 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
         }
         if(role==UserRole.CLIENT){
             Spacer(Modifier.height(8.dp))
-            Button(onClick={proposalsOpen=true},modifier=Modifier.fillMaxWidth()){Text("View proposals")}
+            if(me?.id==current.ownerId && current.status.equals("open",true)){
+                OutlinedButton(enabled=!statusBusy,onClick={
+                    statusBusy=true;error=""
+                    scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, "paused")}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status="paused");statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not pause job.";statusBusy=false}}}
+                },modifier=Modifier.fillMaxWidth()){Text(if(statusBusy)"Updating…" else "Pause job")}
+            }
+            if(me?.id==current.ownerId && current.status.equals("paused",true)){
+                OutlinedButton(enabled=!statusBusy,onClick={
+                    statusBusy=true;error=""
+                    scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, "open")}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status="open");statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not reopen job.";statusBusy=false}}}
+                },modifier=Modifier.fillMaxWidth()){Text(if(statusBusy)"Updating…" else "Reopen job")}
+            }
+            if(me?.id==current.ownerId && !current.status.equals("closed",true)){
+                OutlinedButton(enabled=!statusBusy,onClick={
+                    statusBusy=true;error=""
+                    scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, "closed")}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status="closed");statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not close job.";statusBusy=false}}}
+                },modifier=Modifier.fillMaxWidth()){Text(if(statusBusy)"Updating…" else "Close job")}
+            }
+            Button(onClick={proposalsOpen=true},modifier=Modifier.fillMaxWidth(),enabled=current.status.equals("open",true)){Text("View proposals")}
             if(current.status!=JobStatus.CLOSED){
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick={reviewOpen=true},modifier=Modifier.fillMaxWidth()){Text("Review submitted work")}
