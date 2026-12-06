@@ -2912,11 +2912,20 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     var deadlineDraft by remember(current.id){mutableStateOf(current.deadlineAt?.take(10).orEmpty())}
     var deadlineBusy by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
+    val communicationConfig=remember{RuntimeBackendConfig.current()}
+    val communicationTokenStore=remember{TokenStore(LocalContext.current.applicationContext)}
+    val communicationRepo=remember(communicationConfig){
+        if(communicationConfig.isConfigured()) RemoteCommunicationRepository(SecureApiClient(communicationConfig)){communicationTokenStore.readAccessToken()} else null
+    }
     var proposalOpen by remember{mutableStateOf(false)}
     var workOpen by remember{mutableStateOf(false)}
     var reviewOpen by remember{mutableStateOf(false)}
     var proposalsOpen by remember{mutableStateOf(false)}
     var assignedContract by remember{mutableStateOf<RemoteContract?>(null)}
+    var firstMessageOpen by remember{mutableStateOf(false)}
+    var firstMessageText by remember{mutableStateOf("")}
+    var firstMessageBusy by remember{mutableStateOf(false)}
+    var firstMessageNotice by remember{mutableStateOf("")}
     var alreadySubmitted by remember{mutableStateOf(false)}
     var proposalCheckLoaded by remember{mutableStateOf(false)}
     if(proposalOpen && role == UserRole.FREELANCER){RemoteProposalScreen(current,marketplace,back={proposalOpen=false}){proposalOpen=false};return}
@@ -2933,12 +2942,64 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                     runCatching{marketplace.hasSubmittedProposal(current.id,user.id)}
                         .onSuccess{alreadySubmitted=it;proposalCheckLoaded=true}
                         .onFailure{error=it.message?:"Unable to check your proposal status.";proposalCheckLoaded=true}
-                    runCatching{marketplace.getContractForJob(current.id)}
-                        .onSuccess{assignedContract=it}
-                        .onFailure{assignedContract=null}
                 }
+                runCatching{marketplace.getContractForJob(current.id)}
+                    .onSuccess{assignedContract=it}
+                    .onFailure{assignedContract=null}
             }.onFailure{error=it.message?:"Unable to load account."}
         }
+    }
+    if(firstMessageOpen){
+        AlertDialog(
+            onDismissRequest={if(!firstMessageBusy)firstMessageOpen=false},
+            title={Text("Message freelancer")},
+            text={
+                Column{
+                    Text("As the Client, you send the first message. The Freelancer can reply after receiving it.")
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value=firstMessageText,
+                        onValueChange={firstMessageText=it},
+                        label={Text("Write your first message")},
+                        minLines=3,
+                        enabled=!firstMessageBusy,
+                        modifier=Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton={
+                TextButton(
+                    enabled=!firstMessageBusy && firstMessageText.trim().isNotBlank() && communicationRepo!=null,
+                    onClick={
+                        firstMessageBusy=true
+                        firstMessageNotice=""
+                        scope.launch(Dispatchers.IO){
+                            runCatching{
+                                val contract=assignedContract ?: error("No active contract found.")
+                                if(contract.clientId!=me?.id || contract.freelancerId.isBlank()) error("This account cannot start this conversation.")
+                                val conversationId=communicationRepo!!.startClientConversation(current.id)
+                                communicationRepo.sendMessage(conversationId,firstMessageText.trim())
+                            }.onSuccess{
+                                withContext(Dispatchers.Main){
+                                    firstMessageNotice="Your first message was sent. The conversation is now available in Messages."
+                                    firstMessageText=""
+                                    firstMessageBusy=false
+                                    firstMessageOpen=false
+                                }
+                            }.onFailure{e->
+                                withContext(Dispatchers.Main){
+                                    error=e.message?:"Could not send the first message."
+                                    firstMessageBusy=false
+                                }
+                            }
+                        }
+                    }
+                ){Text(if(firstMessageBusy)"Sending…" else "Send first message")}
+            },
+            dismissButton={
+                TextButton(enabled=!firstMessageBusy,onClick={firstMessageOpen=false}){Text("Cancel")}
+            }
+        )
     }
     if(showDeadlineEdit){
         AlertDialog(
@@ -3041,6 +3102,14 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                     statusBusy=true;error=""
                     scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, "closed")}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status="closed");statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not close job.";statusBusy=false}}}
                 },modifier=Modifier.fillMaxWidth()){Text(if(statusBusy)"Updating…" else "Close job")}
+            }
+            if(me?.id==current.ownerId && assignedContract?.clientId==me?.id &&
+                assignedContract?.status.equals("active",ignoreCase=true)){
+                OutlinedButton(
+                    onClick={firstMessageOpen=true},
+                    modifier=Modifier.fillMaxWidth()
+                ){Text("Message assigned freelancer")}
+                if(firstMessageNotice.isNotBlank()) Text(firstMessageNotice,color=MaterialTheme.colorScheme.secondary)
             }
             Button(onClick={proposalsOpen=true},modifier=Modifier.fillMaxWidth()){Text("View proposals")}
             if(current.status!=JobStatus.CLOSED){
