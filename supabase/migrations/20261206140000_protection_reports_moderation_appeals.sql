@@ -5,8 +5,8 @@ create table if not exists public.protection_reports (
   id uuid primary key default gen_random_uuid(),
   reporter_id uuid not null references auth.users(id) on delete restrict,
   reported_user_id uuid not null references auth.users(id) on delete restrict,
-  job_id uuid null references public.jobs(id) on delete set null,
-  contract_id uuid null references public.contracts(id) on delete set null,
+  job_id uuid null references public.jobs(id) on delete restrict,
+  contract_id uuid null references public.contracts(id) on delete restrict,
   category text not null check (category in (
     'fraud', 'harassment', 'spam', 'non_delivery',
     'misrepresentation', 'policy_violation', 'other'
