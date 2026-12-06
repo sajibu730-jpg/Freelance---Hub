@@ -55,6 +55,15 @@ as $$
 declare
   v_body text;
 begin
+  if old.deadline_at is distinct from new.deadline_at then
+    -- A changed deadline starts a new reminder cycle. Do not leave the previous
+    -- deadline's sent marker attached to the new date.
+    update public.jobs
+       set deadline_reminder_sent_at = null
+     where id = new.id
+       and deadline_reminder_sent_at is not null;
+  end if;
+
   if old.deadline_at is distinct from new.deadline_at
      and new.deadline_at is not null
      and new.status in ('open','paused','in_progress') then
