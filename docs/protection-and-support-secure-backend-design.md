@@ -40,7 +40,10 @@ The report row is evidence of a report only. Enforcement is a separate, auditabl
 - Enable RLS on both tables and revoke direct table writes from anon/authenticated.
 - A report submission RPC must require `auth.uid()`, validate the reported user is not the caller, validate bounded text/category inputs, and insert only as the authenticated reporter.
 - Reporters may read only their own reports. Reported users receive no reporter identity or report description.
-- Moderation decisions must be created only after checking the caller against `public.app_admins` with `is_active = true` and an explicitly permitted moderation role. Do not trust user-editable `user_metadata`.
+- **Owner authority:** an active `public.app_admins` row with `role = 'owner'` may review reports and make moderation decisions, and may grant or revoke moderation permission for individual active Admin accounts.
+- **Admin authority:** an active `public.app_admins` row with `role = 'admin'` may review reports and make moderation decisions only while the Owner-granted `moderation` permission is active for that user. Being an Admin alone does not grant moderation authority.
+- Store grants in a dedicated `public.app_admin_permissions` table (user, permission key, granting Owner, grant/revoke timestamps and audit fields). Permit permission changes only through an Owner-authorized server-side RPC; revoke direct client writes and do not trust user-editable `user_metadata`.
+- Permission checks must be performed server-side on every moderation action. Inactive Admins, Admins without an active grant, and ordinary users must be rejected. Revoking a grant must take effect immediately for subsequent requests.
 - The decision RPC must lock the report row, validate current state, write the decision and audit fields atomically, and create a warning notification only when decision = warning.
 - The warning notification must use neutral, policy-specific wording and link to an authenticated enforcement detail/appeal screen. Never include reporter identity.
 - Appeals must be submitted by the target user and linked to the enforcement record. The appeal must not silently erase the original decision.
@@ -129,7 +132,7 @@ Support data is private. Enable RLS; revoke direct writes. Authenticated users c
 
 - Build and test the SQL migrations against isolated disposable PostgreSQL databases in CI.
 - Run Supabase security advisors before any production deployment.
-- Confirm the actual Owner/Moderation role model before enabling decision RPCs; current known `app_admins` roles are owner/admin, so the exact moderation permission model must be deliberately defined rather than assumed.
+- The Owner/Moderation permission model is now defined: active Owners have full moderation authority and can grant/revoke a dedicated moderation permission for each active Admin; Admins have no moderation authority unless that grant is active. Implement and test the permission table and Owner-only grant/revoke RPC before enabling decision RPCs.
 - Confirm the inbound email provider and verified webhook configuration before enabling inbound email or acknowledgement.
 - Implement Android report submission, appeal, Support inbox, and authenticated detail screens only against the finalized API contract.
 - Implement and test the existing-job deadline edit path before claiming Deadline Changed is end-to-end complete.
