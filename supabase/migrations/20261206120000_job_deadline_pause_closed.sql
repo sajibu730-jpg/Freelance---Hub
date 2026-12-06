@@ -124,13 +124,25 @@ revoke all on function public.notify_job_deadline_changed() from public, anon, a
 revoke all on function public.create_job_status_notifications() from public, anon, authenticated;
 
 -- Hourly scheduler: a job enters the 24-hour window once; reminder_sent_at makes it idempotent.
+-- pg_cron is optional in some Supabase projects. If unavailable, this migration
+-- remains safe and the function can be invoked by an approved external scheduler.
 do $
 begin
-  perform cron.unschedule(jobid) from cron.job where jobname = 'freelance-hub-job-deadline-reminders';
-  perform cron.schedule(
-    'freelance-hub-job-deadline-reminders',
-    '0 * * * *',
-    'select public.send_job_deadline_reminders();'
-  );
+  if to_regclass('cron.job') is not null
+     and to_regprocedure('cron.schedule(text,text,text)') is not null
+     and to_regprocedure('cron.unschedule(bigint)') is not null then
+    execute $sql$
+      select cron.unschedule(jobid)
+      from cron.job
+      where jobname = 'freelance-hub-job-deadline-reminders'
+    $sql$;
+    execute $sql$
+      select cron.schedule(
+        'freelance-hub-job-deadline-reminders',
+        '0 * * * *',
+        'select public.send_job_deadline_reminders();'
+      )
+    $sql$;
+  end if;
 end;
 $;
