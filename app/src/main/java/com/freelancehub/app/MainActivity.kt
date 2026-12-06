@@ -2640,7 +2640,7 @@ fun RemoteHomeScreen(
 @Composable fun RemotePostJobScreen(role:UserRole,marketplace:RemoteMarketplaceRepository,back:()->Unit,onPublished:()->Unit){
     var step by remember{mutableIntStateOf(1)}
     var title by remember{mutableStateOf("")};var budget by remember{mutableStateOf("")};var skills by remember{mutableStateOf("")};var desc by remember{mutableStateOf("")}
-    var category by remember{mutableStateOf("")};var experience by remember{mutableStateOf("Beginner")};var durationDays by remember{mutableStateOf("7")};var freelancersNeeded by remember{mutableStateOf("1")}
+    var category by remember{mutableStateOf("")};var experience by remember{mutableStateOf("Beginner")};var durationDays by remember{mutableStateOf("7")};var deadlineDate by remember{mutableStateOf("")};var freelancersNeeded by remember{mutableStateOf("1")}
     var categoryExpanded by remember{mutableStateOf(false)};var experienceExpanded by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf("")};var busy by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
@@ -2657,7 +2657,9 @@ fun RemoteHomeScreen(
     val duration=durationDays.trim().toIntOrNull()
     val freelancersCount=freelancersNeeded.toIntOrNull()
     val headValid=Validation.text(title,3,160)&&Validation.text(desc,20,10000)&&budgetMinor!=null&&budgetMinor>=0&&Validation.text(skills,1,1000)
-    val requirementsValid=category.isNotBlank()&&experience in experiences&&duration!=null&&duration in 1..3650&&freelancersCount!=null&&freelancersCount in 1..100
+    val parsedDeadline=runCatching{java.time.LocalDate.parse(deadlineDate.trim())}.getOrNull()
+    val deadlineAt=parsedDeadline?.atTime(23,59,59)?.toInstant(java.time.ZoneOffset.UTC)?.toString()
+    val requirementsValid=category.isNotBlank()&&experience in experiences&&duration!=null&&duration in 1..3650&&parsedDeadline!=null&&parsedDeadline.isAfter(java.time.LocalDate.now(java.time.ZoneOffset.UTC))&&freelancersCount!=null&&freelancersCount in 1..100
     val fieldShape=MaterialTheme.shapes.large
     Column(
         Modifier.fillMaxSize()
@@ -2786,6 +2788,13 @@ fun RemoteHomeScreen(
                         )
                         Spacer(Modifier.height(15.dp))
                         OutlinedTextField(
+                            value=deadlineDate,onValueChange={deadlineDate=it;error=""},
+                            label={Text("Job Deadline (YYYY-MM-DD)")},
+                            placeholder={Text("2027-01-31")},
+                            singleLine=true,shape=fieldShape,modifier=Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(15.dp))
+                        OutlinedTextField(
                             value=freelancersNeeded,onValueChange={freelancersNeeded=it.filter(Char::isDigit);error=""},
                             label={Text("Number of Freelancers Needed")},
                             singleLine=true,shape=fieldShape,modifier=Modifier.fillMaxWidth()
@@ -2826,6 +2835,7 @@ fun RemoteHomeScreen(
                             "Category" to category,
                             "Experience Level" to experience,
                             "Project Duration" to "$durationDays days",
+                            "Job Deadline" to deadlineDate,
                             "Freelancers Needed" to freelancersNeeded
                         ).forEach{(label,value)->
                             Row(Modifier.fillMaxWidth().padding(vertical=5.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
@@ -2875,7 +2885,7 @@ fun RemoteHomeScreen(
                                                     title=title.trim(),description=desc.trim(),budgetMinor=budgetMinor!!,
                                                     currency="USD",skills=skills.split(',').map{it.trim()}.filter{it.isNotBlank()},
                                                     category=category,experienceLevel=experience,durationDays=duration!!,
-                                                    freelancersNeeded=freelancersCount!!
+                                                    freelancersNeeded=freelancersCount!!,deadlineAt=deadlineAt!!
                                                 )
                                             )
                                         }.onSuccess{withContext(Dispatchers.Main){onPublished()}}
