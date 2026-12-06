@@ -4129,8 +4129,8 @@ fun RemoteCommunicationScreen(role: UserRole){
                                     scope.launch {
                                         runCatching { withContext(Dispatchers.IO) { repo.setMessageReaction(target.id, emoji) } }
                                             .onSuccess {
-                                                messages = messages.map { item ->
-                                                    if (item.id == target.id) item.copy(reactions = item.reactions + (emoji to ((item.reactions[emoji] ?: 0) + 1))) else item
+                                                activeConversation?.let { conversation ->
+                                                    messages = withContext(Dispatchers.IO) { repo.listMessages(conversation.id) }
                                                 }
                                                 messageActionTarget = null
                                             }
