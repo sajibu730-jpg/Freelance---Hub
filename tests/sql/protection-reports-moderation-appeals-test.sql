@@ -253,11 +253,12 @@ begin
 end $$;
 
 -- A no-violation decision must not emit a warning notification.
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 insert into test_ids values ('second', public.submit_protection_report(
   '10000000-0000-0000-0000-000000000002','other',
   'A separate complaint to test a no-violation outcome.'
 ));
-select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004',false);
 select public.decide_protection_report(
   (select id from test_ids where label='second'),'no_violation',
   'The available evidence does not establish a policy violation.',null
