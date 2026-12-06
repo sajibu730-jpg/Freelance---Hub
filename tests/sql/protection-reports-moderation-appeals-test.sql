@@ -148,7 +148,7 @@ do $$
 begin
   begin
     perform public.decide_protection_report(
-      :'first_report_id'::uuid,'warning',
+      (select id from test_ids where label='first'),'warning',
       'A valid reason for a moderation decision.','fraud'
     );
     raise exception 'ordinary user unexpectedly moderated a complaint';
@@ -223,7 +223,7 @@ do $$
 begin
   begin
     perform public.submit_protection_appeal(
-      :'enforcement_id'::uuid,
+      (select id from test_ids where label='enforcement'),
       'I respectfully disagree with the evidence and request a second review.'
     );
     raise exception 'unrelated user unexpectedly appealed';
@@ -258,7 +258,7 @@ select public.submit_protection_report(
 ) as second_report_id \gset
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
 select public.decide_protection_report(
-  :'second_report_id'::uuid,'no_violation',
+  (select id from test_ids where label='second'),'no_violation',
   'The available evidence does not establish a policy violation.',null
 );
 do $$
