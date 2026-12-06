@@ -61,6 +61,10 @@ declare
   v_freelancer_id uuid;
   v_client_started boolean;
 begin
+  if auth.uid() is distinct from new.sender_id then
+    raise exception 'Message sender must match the authenticated user';
+  end if;
+
   select c.client_id, c.freelancer_id
     into v_client_id, v_freelancer_id
   from public.conversations c
