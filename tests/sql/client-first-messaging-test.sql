@@ -1,4 +1,4 @@
-\set ON_ERROR_STOP on
+\\set ON_ERROR_STOP on
 begin;
 
 do $$
@@ -27,9 +27,11 @@ create table public.contracts (
 );
 create table public.conversations (
   id uuid primary key default gen_random_uuid(),
-  job_id uuid not null,
+  job_id uuid,
+  contract_id uuid,
   client_id uuid not null,
-  freelancer_id uuid not null
+  freelancer_id uuid not null,
+  created_at timestamptz not null default now()
 );
 create table public.messages (
   id uuid primary key default gen_random_uuid(),
@@ -39,7 +41,7 @@ create table public.messages (
   created_at timestamptz not null default now()
 );
 
-\ir ../../supabase/migrations/20261206150000_client_first_messaging.sql
+\\ir ../../supabase/migrations/20261206150000_client_first_messaging.sql
 
 insert into public.contracts(id, job_id, client_id, freelancer_id, status)
 values (
@@ -64,7 +66,7 @@ end
 $$;
 
 select set_config('request.jwt.claim.sub','30000000-0000-0000-0000-000000000001',true);
-select public.start_client_conversation('20000000-0000-0000-0000-000000000001') as conversation_id \gset
+select public.start_client_conversation('20000000-0000-0000-0000-000000000001') as conversation_id \\gset
 create temporary table test_conversation_ids(conversation_id uuid);
 insert into test_conversation_ids values (:'conversation_id');
 
@@ -97,6 +99,12 @@ begin
   end if;
   if (select count(*) from public.conversations) <> 1 then
     raise exception 'Expected exactly one conversation';
+  end if;
+  if not exists (
+    select 1 from public.conversations
+    where contract_id = '10000000-0000-0000-0000-000000000001'
+  ) then
+    raise exception 'Conversation must be linked to the active contract';
   end if;
 end
 $$;
