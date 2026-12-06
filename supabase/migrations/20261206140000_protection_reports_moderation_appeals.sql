@@ -100,12 +100,29 @@ begin
   end if;
 
   if p_job_id is not null then
+    -- The reporter and reported account must be the actual participants in a
+    -- conversation for this job; knowing a job id alone is not sufficient.
     select exists (
-      select 1 from public.jobs j
-      where j.id = p_job_id and j.owner_id in (v_reporter, p_reported_user_id)
+      select 1 from public.conversations c
+      where c.job_id = p_job_id
+        and (
+          (c.client_id = v_reporter and c.freelancer_id = p_reported_user_id)
+          or (c.client_id = p_reported_user_id and c.freelancer_id = v_reporter)
+        )
     ) into v_related;
     if not v_related then
-      raise exception 'The selected job is not related to this report' using errcode = '22023';
+      raise exception 'The selected job is not a shared conversation between these accounts' using errcode = '22023';
+    end if;
+  elsif p_contract_id is null then
+    -- Context-free report categories are still limited to accounts that have
+    -- actually communicated with the reporter.
+    select exists (
+      select 1 from public.conversations c
+      where (c.client_id = v_reporter and c.freelancer_id = p_reported_user_id)
+         or (c.client_id = p_reported_user_id and c.freelancer_id = v_reporter)
+    ) into v_related;
+    if not v_related then
+      raise exception 'You can report only an account you have interacted with' using errcode = '22023';
     end if;
   end if;
 
