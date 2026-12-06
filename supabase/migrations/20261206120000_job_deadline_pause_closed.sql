@@ -95,6 +95,10 @@ begin
        and j.deadline_at <= now() + interval '24 hours'
        and j.deadline_reminder_sent_at is null
        and j.status in ('open','in_progress')
+       and exists (
+         select 1 from public.proposals p
+         where p.job_id = j.id and p.status = 'accepted'
+       )
      returning j.id, j.title
   ), recipients as (
     select distinct d.id as job_id, d.title, p.freelancer_id
