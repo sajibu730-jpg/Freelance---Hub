@@ -52,7 +52,7 @@ $("mfa-login-submit").addEventListener("click",async()=>{
  }catch(err){status("mfa-login-status",err.message||"Authenticator verification failed.",true)}
  finally{$("mfa-login-submit").disabled=false}
 });
-function enter(user,access){currentUser=user;currentAccess=access;$("login").classList.add("hidden");$("dashboard").classList.remove("hidden");$("signout").classList.remove("hidden");const isOwner=access.role==="owner";$("owner-email").textContent=(user.email||"Verified account")+" · "+(isOwner?"Primary Owner":"Read-only invited access");document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("hidden",!isOwner&&b.dataset.tab!=="monitor"));if(isOwner){loadOverview();loadQueue();loadSettings();loadDevices();loadSecurity();loadModerationAccess()}document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab===(isOwner?"overview":"monitor")));["overview","ai","queue","settings","monitor","devices","moderation","security"].forEach(n=>$("panel-"+n).classList.toggle("hidden",n!==(isOwner?"overview":"monitor")));loadMonitorReports()}
+function enter(user,access){currentUser=user;currentAccess=access;$("login").classList.add("hidden");$("dashboard").classList.remove("hidden");$("signout").classList.remove("hidden");const isOwner=access.role==="owner",isModerator=access.role==="moderator";$("owner-email").textContent=(user.email||"Verified account")+" · "+(isOwner?"Primary Owner":isModerator?"Authorized Moderator":"Read-only invited access");document.querySelectorAll("[data-tab]").forEach(b=>{const t=b.dataset.tab;const visible=isOwner||(isModerator&&(t==="monitor"||t==="moderation"))||(!isModerator&&!isOwner&&t==="monitor");b.classList.toggle("hidden",!visible)});if(isOwner){loadOverview();loadQueue();loadSettings();loadDevices();loadSecurity()}if(isOwner||isModerator)loadModerationAccess();const firstTab=isOwner?"overview":isModerator?"moderation":"monitor";document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab===firstTab));["overview","ai","queue","settings","monitor","devices","moderation","security"].forEach(n=>$("panel-"+n).classList.toggle("hidden",n!==firstTab));loadMonitorReports()}
 $("forgot-password").addEventListener("click",async()=>{const email=$("email").value.trim();if(!email){status("reset-status","Enter your Owner email above first.",true);$("email").focus();return}$("forgot-password").disabled=true;status("reset-status","Sending password-reset code…");try{const {error}=await supabase.auth.resetPasswordForEmail(email);if(error)throw error;$("reset-code-box").classList.remove("hidden");status("reset-status","A password-reset code was requested. Check Inbox and Spam, then enter the code below.");}catch(err){status("reset-status",err.message||"Could not send reset code.",true)}finally{$("forgot-password").disabled=false}});
 $("verify-reset-code").addEventListener("click",async()=>{const email=$("email").value.trim(),token=$("reset-code").value.trim();if(!email||!token){status("reset-status","Enter your Owner email and the code from your email.",true);return}$("verify-reset-code").disabled=true;status("reset-status","Verifying reset code…");try{const {data,error}=await supabase.auth.verifyOtp({email,token,type:"recovery"});if(error)throw error;if(!data.session)throw Error("Code verified but no reset session was created. Request a new code.");$("reset-code-box").classList.add("hidden");$("password-reset").classList.remove("hidden");status("reset-status","Code verified. Choose a new password.");}catch(err){status("reset-status",err.message||"Invalid or expired reset code.",true)}finally{$("verify-reset-code").disabled=false}});
 const recoveryLink=new URLSearchParams(location.hash.replace(/^#/,"")).get("type")==="recovery";
@@ -66,7 +66,7 @@ document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()
 let moderationAuthorized=false;
 async function loadModerationAccess(){
  const tab=document.querySelector('[data-tab="moderation"]');
- if(!currentUser||currentAccess?.role!=="owner"){tab?.classList.add("hidden");return}
+ if(!currentUser||!["owner","moderator"].includes(currentAccess?.role)){tab?.classList.add("hidden");return}
  try{const {data,error}=await supabase.rpc("can_moderate_protection_reports");if(error)throw error;moderationAuthorized=data===true;tab?.classList.toggle("hidden",!moderationAuthorized);if(moderationAuthorized)loadModeration();else status("moderation-status","This account does not have moderation permission.",true)}
  catch(err){moderationAuthorized=false;tab?.classList.add("hidden");status("moderation-status",err.message||"Could not verify moderation permission.",true)}
 }
@@ -76,7 +76,7 @@ function moderationCard(title,body){
  const content=document.createElement("p");content.textContent=body;card.appendChild(content);return card
 }
 async function loadModeration(){
- if(!moderationAuthorized||!currentUser)return;
+ if(!moderationAuthorized||!currentUser||!["owner","moderator"].includes(currentAccess?.role))return;
  status("moderation-status","Loading complaints…");status("moderation-appeals-status","Loading appeals…");
  const [reports,appeals]=await Promise.all([
   supabase.rpc("list_protection_reports",{p_status:null}),
