@@ -2979,7 +2979,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                                 val contract=assignedContract ?: throw IllegalStateException("No active contract found.")
                                 if(contract.clientId!=me?.id || contract.freelancerId.isBlank()) throw IllegalStateException("This account cannot start this conversation.")
                                 val conversationId=communicationRepo!!.startClientConversation(current.id)
-                                communicationRepo.sendMessage(conversationId,firstMessageText.trim())
+                                communicationRepo.sendMessage(conversationId,MessageTranslator.translateToEnglish(firstMessageText.trim()))
                             }.onSuccess{
                                 withContext(Dispatchers.Main){
                                     firstMessageNotice="Your first message was sent. The conversation is now available in Messages."
@@ -4102,7 +4102,7 @@ fun RemoteCommunicationScreen(role: UserRole){
                     if (text.isBlank()) return@Button
                     sending = true; error = ""
                     scope.launch {
-                        runCatching { withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, text, replyTarget?.id) } }
+                        runCatching { withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, MessageTranslator.translateToEnglish(text), replyTarget?.id) } }
                             .onSuccess { sent -> messages = messages + sent; body = ""; replyTarget = null }
                             .onFailure { error = it.message ?: "Unable to send message." }
                         sending = false
