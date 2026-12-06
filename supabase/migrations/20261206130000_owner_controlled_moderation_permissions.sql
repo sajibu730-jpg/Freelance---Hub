@@ -143,3 +143,54 @@ $$;
 
 revoke all on function public.can_moderate_protection_reports() from public, anon;
 grant execute on function public.can_moderate_protection_reports() to authenticated;
+
+
+-- Owner-only list for the Dashboard permission manager. The permission ledger
+-- itself remains private; callers receive only active Admin identities and
+-- the current moderation grant state.
+create or replace function public.list_admin_moderation_permissions()
+returns table (
+  admin_user_id uuid,
+  admin_email text,
+  moderation_enabled boolean,
+  granted_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_actor uuid := auth.uid();
+begin
+  if v_actor is null then
+    raise exception 'Authentication required' using errcode = '28000';
+  end if;
+  if not exists (
+    select 1 from public.app_admins a
+    where a.user_id = v_actor and a.is_active = true and a.role = 'owner'
+  ) then
+    raise exception 'Only an active Owner can view Admin moderation permissions' using errcode = '42501';
+  end if;
+
+  return query
+    select a.user_id, u.email::text,
+           (p.id is not null), p.granted_at
+    from public.app_admins a
+    join auth.users u on u.id = a.user_id
+    left join lateral (
+      select ap.id, ap.granted_at
+      from public.app_admin_permissions ap
+      where ap.admin_user_id = a.user_id
+        and ap.permission_key = 'moderation'
+        and ap.revoked_at is null
+      order by ap.granted_at desc
+      limit 1
+    ) p on true
+    where a.role = 'admin' and a.is_active = true
+    order by coalesce(u.email, a.user_id::text);
+end;
+$$;
+
+revoke all on function public.list_admin_moderation_permissions() from public, anon;
+grant execute on function public.list_admin_moderation_permissions() to authenticated;
