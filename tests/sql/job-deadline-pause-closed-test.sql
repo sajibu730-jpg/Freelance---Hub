@@ -40,7 +40,25 @@ do $$ begin
  if (select count(*) from public.notifications where notification_type='job_deadline_reminder') <> 1 then raise exception 'deadline reminder should notify accepted freelancer once'; end if;
 end $$;
 select public.send_job_deadline_reminders();
-do $$ begin
+do $ begin
  if (select count(*) from public.notifications where notification_type='job_deadline_reminder') <> 1 then raise exception 'duplicate deadline reminder'; end if;
-end $$;
-select 'PASS: pause/close, deadline change, and one-time reminder' as result;
+end $;
+-- Changing the deadline after a reminder resets the marker for the new deadline.
+update public.jobs
+   set deadline_at = now() + interval '18 hours'
+ where id='10000000-0000-0000-0000-000000000001';
+do $ begin
+ if (select deadline_reminder_sent_at from public.jobs where id='10000000-0000-0000-0000-000000000001') is not null then
+   raise exception 'deadline change did not reset reminder marker';
+ end if;
+ if (select count(*) from public.notifications where notification_type='job_deadline_changed') <> 4 then
+   raise exception 'second deadline change notification missing';
+ end if;
+end $;
+select public.send_job_deadline_reminders();
+do $ begin
+ if (select count(*) from public.notifications where notification_type='job_deadline_reminder') <> 2 then
+   raise exception 'new deadline reminder cycle did not run';
+ end if;
+end $;
+select 'PASS: pause/close, deadline change, reminder reset, and one-time reminders' as result;
