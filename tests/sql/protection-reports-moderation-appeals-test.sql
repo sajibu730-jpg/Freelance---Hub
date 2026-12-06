@@ -131,7 +131,7 @@ begin
     raise exception 'short report unexpectedly succeeded';
   exception when sqlstate '22023' then null;
   end;
-end $$;
+end $block$;
 
 -- A report emits a neutral receipt notification, but never a warning or enforcement record.
 do $$
