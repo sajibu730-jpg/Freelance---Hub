@@ -117,11 +117,13 @@ Support data is private. Enable RLS; revoke direct writes. Authenticated users c
 
 ## 3. Job deadline edit audit
 
-- The current remote Job Post flow collects a date and sends `deadline_at` as an ISO-8601 UTC timestamp.
+- The remote Job Post flow collects an explicit date and sends `deadline_at` as an ISO-8601 UTC timestamp.
 - The remote Job Details screen displays `deadline_at` and provides owner-only Pause/Reopen/Close controls.
-- A repository-wide inspection of the current Android `MainActivity.kt` found no separate remote Job Edit screen or job-update method. The text “Edit Job Requirements” belongs to the Post Job preview step, not a persisted edit workflow.
-- Therefore, the backend Deadline Changed trigger exists in the draft migration, but a user-facing edit path that changes `deadline_at` is not yet implemented or verified. Do not mark Deadline Changed complete until an owner can edit an existing job, save the new deadline, and verify the recipient notification.
-- The date-only Job Post field currently maps to 23:59:59 UTC. A future edit UI must preserve the same explicit timezone rule or use a user-selected timezone consistently.
+- The owner-only “Edit deadline” dialog is now implemented for the owner’s jobs in `open`, `paused`, or `in_progress` status. It accepts a date in `YYYY-MM-DD` format and maps it to 23:59:59 UTC, matching the Post Job rule.
+- `RemoteMarketplaceRepository.updateJobDeadline` validates the job UUID and future timestamp, performs an authenticated PATCH, requests the server representation, and verifies that exactly one returned row has the requested deadline.
+- CI Run #1163 built the Android APK successfully and passed the isolated PostgreSQL draft tests for commit `70524b207f076b55f1cd5f27d95851251161c03d`.
+- This confirms compilation, not end-to-end production behavior. The migration is not deployed, no live Deadline Changed notification has been tested, and physical-device testing remains required.
+- Do not mark Deadline Changed end-to-end complete until the migration is approved/deployed and an owner edits an existing job, saves a new deadline, and verifies the recipient notification.
 
 ## 4. Implementation gates
 
