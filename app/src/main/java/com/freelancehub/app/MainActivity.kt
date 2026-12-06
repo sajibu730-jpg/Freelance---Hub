@@ -3973,6 +3973,9 @@ fun RemoteCommunicationScreen(role: UserRole){
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     var body by remember { mutableStateOf("") }
+    var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var messageActionBusy by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -4050,11 +4053,29 @@ fun RemoteCommunicationScreen(role: UserRole){
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 items(messages) { message ->
-                    ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    ElevatedCard(
+                        onClick = { if (!message.deleted) messageActionTarget = message },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    ) {
                         Column(Modifier.padding(12.dp)) {
                             Text(message.senderName.ifBlank { message.senderId }, style = MaterialTheme.typography.titleSmall)
-                            Text(message.body)
-                            
+                            if (message.deleted) {
+                                Text("This message was deleted", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodyMedium)
+                            } else {
+                                message.replyToMessageId?.let { replyId ->
+                                    messages.firstOrNull { it.id == replyId }?.let { original ->
+                                        Text(
+                                            "Replying to: " + if (original.deleted) "Deleted message" else original.body.take(100),
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                                Text(message.body)
+                                if (message.reactions.isNotEmpty()) {
+                                    Text(message.reactions.entries.joinToString("   ") { "${it.key} ${it.value}" }, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
                         }
                     }
                 }
@@ -4068,21 +4089,93 @@ fun RemoteCommunicationScreen(role: UserRole){
                     style = MaterialTheme.typography.bodyMedium
                 )
             } else {
-                OutlinedTextField(body, { body = it }, label = { Text("Write a message") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                replyTarget?.let { target ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Replying to: " + target.body.take(70), style = MaterialTheme.typography.labelMedium)
+                        TextButton(onClick = { replyTarget = null }) { Text("Cancel") }
+                    }
+                }
+                OutlinedTextField(body, { body = it }, label = { Text(if (replyTarget == null) "Write a message" else "Write a reply") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = {
                     val text = body.trim()
                     if (text.isBlank()) return@Button
                     sending = true; error = ""
                     scope.launch {
-                        runCatching { withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, text) } }
-                            .onSuccess { sent -> messages = messages + sent; body = "" }
+                        runCatching { withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, text, replyTarget?.id) } }
+                            .onSuccess { sent -> messages = messages + sent; body = ""; replyTarget = null }
                             .onFailure { error = it.message ?: "Unable to send message." }
                         sending = false
                     }
                 }, enabled = !sending && body.trim().isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(if (sending) "Sending…" else "Send") }
             }
         }
+    }
+
+    messageActionTarget?.let { target ->
+        val activeConversation = selected
+        AlertDialog(
+            onDismissRequest = { if (!messageActionBusy) messageActionTarget = null },
+            title = { Text("Message options") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("React to this message")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("👍", "❤️", "😂", "😮", "😢", "🙏").forEach { emoji ->
+                            TextButton(
+                                enabled = !messageActionBusy,
+                                onClick = {
+                                    messageActionBusy = true
+                                    scope.launch {
+                                        runCatching { withContext(Dispatchers.IO) { repo.setMessageReaction(target.id, emoji) } }
+                                            .onSuccess {
+                                                messages = messages.map { item ->
+                                                    if (item.id == target.id) item.copy(reactions = item.reactions + (emoji to ((item.reactions[emoji] ?: 0) + 1))) else item
+                                                }
+                                                messageActionTarget = null
+                                            }
+                                            .onFailure { error = it.message ?: "Unable to add reaction." }
+                                        messageActionBusy = false
+                                    }
+                                }
+                            ) { Text(emoji) }
+                        }
+                    }
+                    Text("Choose Reply to respond to this specific message.")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !messageActionBusy && !target.deleted,
+                    onClick = {
+                        replyTarget = target
+                        messageActionTarget = null
+                    }
+                ) { Text("Reply") }
+            },
+            dismissButton = {
+                Row {
+                    if (activeConversation != null && target.senderId != activeConversation.participantId && !target.deleted) {
+                        TextButton(
+                            enabled = !messageActionBusy,
+                            onClick = {
+                                messageActionBusy = true
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { repo.deleteMessage(target.id) } }
+                                        .onSuccess {
+                                            messages = messages.map { item -> if (item.id == target.id) item.copy(deleted = true) else item }
+                                            messageActionTarget = null
+                                        }
+                                        .onFailure { error = it.message ?: "Unable to delete message." }
+                                    messageActionBusy = false
+                                }
+                            }
+                        ) { Text("Delete") }
+                    }
+                    TextButton(enabled = !messageActionBusy, onClick = { messageActionTarget = null }) { Text("Close") }
+                }
+            }
+        )
     }
 
     reportTarget?.let { target ->
