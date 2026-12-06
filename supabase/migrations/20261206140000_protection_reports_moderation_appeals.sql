@@ -330,3 +330,112 @@ grant execute on function public.submit_protection_report(uuid, text, text, uuid
 grant execute on function public.list_protection_reports(text) to authenticated;
 grant execute on function public.decide_protection_report(uuid, text, text, text) to authenticated;
 grant execute on function public.submit_protection_appeal(uuid, text) to authenticated;
+
+
+-- Appeal review is a separate, permission-gated action. Keep the original warning
+-- immutable and record whether the appeal upheld or overturned that warning.
+alter table public.protection_enforcement
+  add column if not exists appeal_outcome text
+    check (appeal_outcome in ('upheld', 'overturned')),
+  add column if not exists appeal_review_reason text;
+
+create or replace function public.list_protection_appeals()
+returns table (
+  enforcement_id uuid,
+  report_id uuid,
+  target_user_id uuid,
+  category text,
+  original_reason text,
+  appeal_reason text,
+  appeal_submitted_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  if not public.can_moderate_protection_reports() then
+    raise exception 'Moderation permission required' using errcode = '42501';
+  end if;
+  return query
+    select e.id, e.report_id, e.target_user_id, r.category,
+           e.reason, e.appeal_reason, e.appeal_submitted_at
+    from public.protection_enforcement e
+    join public.protection_reports r on r.id = e.report_id
+    where e.appeal_status = 'submitted'
+    order by e.appeal_submitted_at asc;
+end;
+$$;
+
+create or replace function public.review_protection_appeal(
+  p_enforcement_id uuid,
+  p_outcome text,
+  p_review_reason text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_actor uuid := auth.uid();
+  v_target uuid;
+  v_status text;
+begin
+  if v_actor is null then
+    raise exception 'Authentication required' using errcode = '28000';
+  end if;
+  if not public.can_moderate_protection_reports() then
+    raise exception 'Moderation permission required' using errcode = '42501';
+  end if;
+  if p_outcome not in ('upheld', 'overturned') then
+    raise exception 'Invalid appeal outcome' using errcode = '22023';
+  end if;
+  if p_review_reason is null or char_length(btrim(p_review_reason)) not between 10 and 2000 then
+    raise exception 'Review reason must contain 10 to 2000 characters' using errcode = '22023';
+  end if;
+
+  select e.target_user_id, e.appeal_status
+    into v_target, v_status
+  from public.protection_enforcement e
+  where e.id = p_enforcement_id
+  for update;
+
+  if not found then
+    raise exception 'Appeal record not found' using errcode = 'P0002';
+  end if;
+  if v_status <> 'submitted' then
+    raise exception 'Appeal has already been reviewed or was not submitted' using errcode = '55000';
+  end if;
+
+  update public.protection_enforcement
+     set appeal_status = 'reviewed',
+         appeal_outcome = p_outcome,
+         appeal_review_reason = btrim(p_review_reason),
+         appeal_reviewed_by = v_actor,
+         appeal_reviewed_at = now()
+   where id = p_enforcement_id;
+
+  insert into public.notifications(
+    user_id, notification_type, title, body, target_type, target_id
+  ) values (
+    v_target,
+    'protection_appeal_reviewed',
+    case when p_outcome = 'overturned' then 'Your warning was withdrawn' else 'Your appeal was reviewed' end,
+    case when p_outcome = 'overturned'
+      then 'Your appeal was accepted. The previous warning has been overturned. Open Freelance Hub to review the decision.'
+      else 'Your appeal was reviewed and the original warning remains in effect. Open Freelance Hub to review the decision.'
+    end,
+    'protection_enforcement',
+    p_enforcement_id
+  );
+
+  return p_enforcement_id;
+end;
+$$;
+
+revoke all on function public.list_protection_appeals() from public, anon;
+revoke all on function public.review_protection_appeal(uuid, text, text) from public, anon;
+grant execute on function public.list_protection_appeals() to authenticated;
+grant execute on function public.review_protection_appeal(uuid, text, text) to authenticated;
