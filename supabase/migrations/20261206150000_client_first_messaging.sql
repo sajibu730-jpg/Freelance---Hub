@@ -8,6 +8,7 @@ set search_path = pg_catalog, public
 as $$
 declare
   v_client_id uuid := auth.uid();
+  v_contract_id uuid;
   v_freelancer_id uuid;
   v_conversation_id uuid;
 begin
@@ -15,8 +16,8 @@ begin
     raise exception 'Authentication required';
   end if;
 
-  select c.freelancer_id
-    into v_freelancer_id
+  select c.id, c.freelancer_id
+    into v_contract_id, v_freelancer_id
   from public.contracts c
   where c.job_id = p_job_id
     and c.client_id = v_client_id
@@ -25,22 +26,32 @@ begin
   limit 1
   for update;
 
-  if v_freelancer_id is null then
+  if v_contract_id is null or v_freelancer_id is null then
     raise exception 'Only the Client on an active contract can start this conversation';
   end if;
 
   select c.id
     into v_conversation_id
   from public.conversations c
-  where c.job_id = p_job_id
-    and c.client_id = v_client_id
-    and c.freelancer_id = v_freelancer_id
+  where c.contract_id = v_contract_id
+     or (
+       c.contract_id is null
+       and c.job_id = p_job_id
+       and c.client_id = v_client_id
+       and c.freelancer_id = v_freelancer_id
+     )
+  order by c.created_at desc
   limit 1;
 
   if v_conversation_id is null then
-    insert into public.conversations(job_id, client_id, freelancer_id)
-    values (p_job_id, v_client_id, v_freelancer_id)
+    insert into public.conversations(contract_id, job_id, client_id, freelancer_id)
+    values (v_contract_id, p_job_id, v_client_id, v_freelancer_id)
     returning id into v_conversation_id;
+  else
+    update public.conversations
+       set contract_id = v_contract_id
+     where id = v_conversation_id
+       and contract_id is null;
   end if;
 
   return v_conversation_id;
