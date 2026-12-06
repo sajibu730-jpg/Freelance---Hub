@@ -74,7 +74,9 @@ The report row is evidence of a report only. Enforcement is a separate, auditabl
 - `decide_protection_report` rechecks active Owner or active Admin + active Owner grant on every call, locks the report, records the decision/reason/actor/time, and prevents a second decision. Only a `warning` decision creates `protection_warning`.
 - The warned user can read their enforcement detail and submit one appeal. The appeal is retained on the enforcement record; it does not erase the original decision.
 - Isolated PostgreSQL test: `tests/sql/protection-reports-moderation-appeals-test.sql`, wired into the draft CI workflow. CI result is pending.
-- This backend is not deployed. Android complaint entry, notification deep-link/detail, moderation dashboard, appeal UI, physical-device tests, and final end-to-end verification remain pending.
+- Android now exposes **Report user** from a message conversation. The form submits through the authenticated `submit_protection_report` RPC, validates category and description locally, and uses the conversation participant ID plus linked job ID. The database independently verifies both accounts are participants in that conversation.
+- Warning notification rows now include their type and target metadata in the Android model. Opening a `protection_warning` detail offers **Appeal this warning**; the appeal is submitted through the authenticated `submit_protection_appeal` RPC and the original warning remains in the audit record.
+- This work is still draft-only. The latest CI run must pass; Android physical-device tests, a real backend deployment, moderation dashboard/decision UI, and end-to-end notification delivery remain pending.
 
 ## 2. Support conversations and replies
 
