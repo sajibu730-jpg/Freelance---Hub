@@ -84,3 +84,9 @@ Work is being developed on `feat/expanded-notification-events` in draft PR #49. 
 - A received support email produces the acknowledgement only after receipt is confirmed.
 - A successfully sent Support reply produces a notification; opening it displays the exact sent reply to the correct account only.
 - Existing notification UI, read/unread behavior, date/time formatting, delete behavior, and app icon remain unchanged.
+
+## Android/API route audit (2026-12-06)
+- The Android `ApiContract` declares `/v1/protection-reports`, `/v1/protection-appeals`, and `/v1/protection-enforcement/{enforcementId}` path constants. These are declarations only; they do not prove that a server route, database table, or handler exists.
+- The inspected `AppRepository` contains local SharedPreferences-backed proposal/work-submission flows and local notification helpers. Those local helpers are not a safe substitute for authoritative server-side complaint, moderation, or Support events.
+- No actual inbound Support email receiver, Support conversation/reply API, or authenticated Support reply detail route was found in the inspected Android/backend files.
+- Therefore complaint/moderation/support events remain blocked on locating or approving the authoritative server workflow. Do not wire notification events to client-side-only state or route constants.
