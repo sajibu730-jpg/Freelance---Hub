@@ -2975,8 +2975,8 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                         firstMessageNotice=""
                         scope.launch(Dispatchers.IO){
                             runCatching{
-                                val contract=assignedContract ?: error("No active contract found.")
-                                if(contract.clientId!=me?.id || contract.freelancerId.isBlank()) error("This account cannot start this conversation.")
+                                val contract=assignedContract ?: throw IllegalStateException("No active contract found.")
+                                if(contract.clientId!=me?.id || contract.freelancerId.isBlank()) throw IllegalStateException("This account cannot start this conversation.")
                                 val conversationId=communicationRepo!!.startClientConversation(current.id)
                                 communicationRepo.sendMessage(conversationId,firstMessageText.trim())
                             }.onSuccess{
