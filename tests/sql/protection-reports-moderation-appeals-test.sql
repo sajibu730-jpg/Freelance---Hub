@@ -287,6 +287,55 @@ begin
   end;
 end $$;
 
+
+-- Only a moderator can review an appeal; an upheld or overturned result is
+-- recorded once and the target receives a separate appeal-result notification.
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000005',false);
+do $block$
+begin
+  begin
+    perform public.review_protection_appeal(
+      (select id from test_ids where label='enforcement'),
+      'overturned',
+      'The appeal review reason is long enough.'
+    );
+    raise exception 'unprivileged user unexpectedly reviewed an appeal';
+  exception when insufficient_privilege then null;
+  end;
+end $block$;
+
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004',false);
+do $block$
+begin
+  if (select count(*) from public.list_protection_appeals()) <> 1 then
+    raise exception 'moderator appeal queue did not return the pending appeal';
+  end if;
+end $block$;
+select public.review_protection_appeal(
+  (select id from test_ids where label='enforcement'),
+  'overturned',
+  'The submitted evidence does not support the original warning.'
+);
+do $block$
+begin
+  if (select appeal_outcome from public.protection_enforcement
+      where id = (select id from test_ids where label='enforcement')) <> 'overturned' then
+    raise exception 'appeal outcome was not saved';
+  end if;
+  if (select count(*) from public.notifications where notification_type='protection_appeal_reviewed') <> 1 then
+    raise exception 'appeal result notification was not created exactly once';
+  end if;
+  begin
+    perform public.review_protection_appeal(
+      (select id from test_ids where label='enforcement'),
+      'upheld',
+      'A duplicate appeal review should not be accepted.'
+    );
+    raise exception 'duplicate appeal review unexpectedly succeeded';
+  exception when sqlstate '55000' then null;
+  end;
+end $block$;
+
 -- A no-violation decision must not emit a warning notification.
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 insert into test_ids values ('second', public.submit_protection_report(
