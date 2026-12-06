@@ -29,12 +29,12 @@ jobs:
           import re
           from pathlib import Path
           html = Path("owner-dashboard/index.html").read_text(encoding="utf-8")
-          match = re.search(r'<script type="module">\\s*(.*?)\\s*</script>', html, re.S)
+          match = re.search(r'<script type="module">\s*(.*?)\s*</script>', html, re.S)
           if not match:
               raise SystemExit("Owner Dashboard module script was not found")
           Path("/tmp/owner-dashboard-check.mjs").write_text(match.group(1), encoding="utf-8")
-          ids = set(re.findall(r'\\bid="([^"]+)"', html))
-          refs = set(re.findall(r'\\$\\("([^"]+)"\\)', match.group(1)))
+          ids = set(re.findall(r'\bid="([^"]+)"', html))
+          refs = set(re.findall(r'\$\\("([^"]+)"\\)', match.group(1)))
           missing = sorted(refs - ids)
           if missing:
               raise SystemExit("Missing Owner Dashboard element IDs: " + ", ".join(missing))
