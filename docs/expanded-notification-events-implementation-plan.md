@@ -1,70 +1,80 @@
 # Expanded Notification Events — Implementation Plan
 
 ## Status
-Planning and implementation boundary only. This document does not deploy SQL, Edge Functions, email providers, or change Production data. Runtime work must be added in reviewed migrations/functions and pass isolated tests before any deployment.
+Work is being developed on `feat/expanded-notification-events` in draft PR #49. No Production schema/function has been deployed and the PR has not been merged.
 
-## Existing event coverage found in the default branch
-Existing database trigger migrations cover:
+## Verified live database facts (read-only inspection)
+- `profiles.signup_completed_at` exists and is set by the Android signup flow only after all six mandatory pages succeed.
+- `notifications` has `user_id`, `notification_type`, `title`, `body`, `target_type`, and `target_id`.
+- An AFTER INSERT trigger on `notifications` calls the private push dispatcher; the dispatcher posts to the existing Firebase push Edge Function.
+- The push webhook secret is present in Vault (presence only was checked; the value was not read).
+- Existing notification RLS restricts users to their own rows.
+- `work_analyses` has a `completed` status; it links through `work_submissions` and `contracts` to both Client and Freelancer.
+- `jobs` has `duration_days`, but no explicit deadline column. Its status constraint currently allows draft/open/in_progress/completed/cancelled only; Pause/Closed cannot safely be assumed to exist as statuses.
+- Live schema has no `protection_reports`, `protection_enforcement`, `support_conversations`, or `support_messages` tables. No parallel replacement system has been created.
+
+## Existing event coverage found in live triggers
 - Proposal submitted and proposal accepted/rejected.
-- New message.
-- Job lifecycle updates (in progress/completed/cancelled).
-- New job posted.
+- New job posted and job status changes to in_progress/completed/cancelled.
 - Contract created/completed/cancelled/disputed.
 - Freelancer review received.
 - Client work review decision (approved/revision requested).
+- Notification inserts are wired to the existing Firebase push dispatch trigger.
 
-The current Android repository also contains local-only notification calls. These are not proof of cross-device push delivery. Existing Notifications UI and Android icon are user-confirmed as correct and must not be redesigned as part of this work.
-
-## Additional approved events
-
+## Implemented in this draft PR (not deployed)
 ### A. Account welcome
-- Trigger only after the mandatory signup flow is fully completed (not merely after an Auth user is created).
-- Recipient: the new account owner, whether Client or Freelancer.
-- Channels: in-app notification and Android push.
-- Idempotency: one welcome event per completed account.
+- Migration `20261206090000_completed_signup_welcome_notification.sql` creates one Welcome notification on the NULL-to-non-NULL `signup_completed_at` transition.
+- Duplicate guard prevents repeat Welcome notifications.
+- The notification insert uses the existing notification-to-push trigger path.
+- Isolated test: `tests/sql/completed-signup-welcome-test.sql` (not yet executed).
 
-### B. Complaint submitted
-- Trigger when a Client submits a complaint/report about a Freelancer.
-- Recipient: the reported Freelancer.
-- Message must be neutral: a complaint has been submitted and is under review. Do not expose reporter private data or imply guilt.
-- Channels: in-app and Android push.
-- Do not notify on draft/failed submissions.
+### B. Work analysis completed
+- Migration `20261206100000_work_analysis_completed_notifications.sql` sends one notification to both Client and Freelancer when an analysis first transitions to `completed`.
+- It links the notification to the submission and uses the existing push dispatch path.
+- Isolated test: `tests/sql/work-analysis-completed-notifications-test.sql` (not yet executed).
 
-### C. Rules violation warning
-- Trigger only after an authorized moderation/Owner decision records a warning; never infer a violation from an unreviewed complaint.
-- Recipient: the affected Client or Freelancer.
-- Include the policy category and a concise explanation; do not expose reporter identity.
-- Channels: in-app and Android push.
-- Record the warning actor, reason/category, and timestamp in an auditable moderation record.
+## Additional approved events still pending schema/handler design
+### C. Complaint submitted
+- Notify only the reported Freelancer when a Client complaint is successfully submitted.
+- Neutral wording: complaint received and under review; do not expose reporter private data or imply guilt.
+- Current live schema inspection did not find a production complaint/report table or handler. Reuse the actual approved report workflow once located; do not invent a duplicate system.
 
-### D. Support email acknowledgement
-- Trigger when a user's inbound support email is successfully received and associated with a verified account email.
-- Send an acknowledgement email: “We have received your email. Freelance Hub is reviewing your issue carefully.”
-- This requires a verified inbound-email mechanism/webhook and a configured sending provider. Do not pretend a normal outbound-only Resend key can receive mail.
-- Prevent spoofing: associate the sender only with a verified account email; unmatched senders receive a generic acknowledgement or manual review, not account data.
+### D. Rules violation warning
+- Trigger only after an authorized moderation/Owner decision is recorded; never infer a violation from an unreviewed complaint.
+- Include policy category and concise explanation; do not expose reporter identity.
+- Current live schema inspection did not find a production enforcement table/handler. Existing API route constants alone are not an authoritative backend.
+ 
+### E. Support email acknowledgement
+- Required acknowledgement: “We have received your email. Freelance Hub is reviewing your issue carefully.”
+- Requires verified inbound email receiving/webhook and a configured sending provider. An outbound Resend API key alone does not receive email.
+- No support inbox/conversation tables or inbound webhook were found in the inspected live schema.
 
-### E. Support reply notification
-- Trigger only after a Support/Owner reply email has been successfully accepted by the sending provider.
-- Recipient: the user who opened the support conversation.
-- Channels: in-app and Android push.
-- Tapping the notification opens an authenticated support-reply detail view showing the actual sent message.
-- Store message metadata and content with strict participant/Owner authorization. Never put the full email body or sensitive details in the Android push payload; push should say a reply is available.
-- Keep inbound user messages and outbound Support replies in a distinct support conversation, separate from Messages/chat.
+### F. Support reply notification
+- After a Support/Owner reply is successfully accepted by the email provider, notify the correct user in-app and by Android push.
+- Tapping opens an authenticated detail view with the complete reply.
+- Store message content securely; never put full email body in push payload.
+- Keep Support separate from chat Messages.
+- No support conversation/reply backend was found in the inspected live schema.
+
+### G. Job deadline changes/reminders and Pause/Closed
+- Current live jobs schema has duration_days but no deadline column; derive or add a canonical deadline only after product semantics are agreed.
+- Existing status constraint does not include paused/closed. Do not map these to cancelled/completed or change status constraints without a reviewed product migration.
+- Reminder scheduling needs a verified scheduler/cron path; not implemented in this draft.
 
 ## Required engineering gates
-1. Inspect the actual current notifications, profiles, reports/complaints, moderation, and support schemas before writing migrations.
-2. Reuse existing tables where safe; do not create duplicate report/support systems.
-3. Use narrowly scoped trigger functions and idempotency protections. Any SECURITY DEFINER function must use a fixed search_path, validate trusted identities, and have EXECUTE revoked from public/anon/authenticated unless a reviewed caller path requires it.
-4. Verify RLS for every new exposed table. Users can read only their own support conversations/replies and their own notifications; only authorized Owner/Support roles can create official warnings/replies.
-5. Ensure notification inserts reach the existing push delivery path without leaking support content.
-6. Add isolated PostgreSQL/RLS/trigger tests and Edge Function tests. Build Android and verify deep-link/detail routing.
-7. No Production schema/function deployment, provider configuration, email send, or merge without explicit Owner approval.
-8. Final VERIFIED requires CI plus physical APK installation and real-device tests for both Client and Freelancer accounts.
+1. Reuse real report/support schema and handlers; do not create duplicate systems.
+2. Use narrowly scoped trigger functions, fixed search_path, idempotency, and least privilege.
+3. Verify RLS for every new exposed table.
+4. Confirm push dispatch and Android deep-link/detail routing without exposing sensitive content.
+5. Run isolated PostgreSQL tests and CI, build APK, and verify on physical Client and Freelancer devices.
+6. No Production schema/function deployment, provider configuration, email send, or merge without explicit Owner approval.
+7. Final VERIFIED requires CI plus physical APK installation and real-device tests.
 
 ## Acceptance criteria
 - Exactly one Welcome notification per fully completed signup.
+- Work-analysis completion notifies both contract participants once.
 - Complaint event notifies only the reported Freelancer, with neutral wording.
 - Only an authorized, recorded moderation warning generates a rules-violation notification.
 - A received support email produces the acknowledgement only after receipt is confirmed.
 - A successfully sent Support reply produces a notification; opening it displays the exact sent reply to the correct account only.
-- Existing notification card UI, read/unread behavior, date/time formatting, delete behavior, and app icon remain unchanged.
+- Existing notification UI, read/unread behavior, date/time formatting, delete behavior, and app icon remain unchanged.
