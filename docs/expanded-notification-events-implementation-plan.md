@@ -26,12 +26,12 @@ Work is being developed on `feat/expanded-notification-events` in draft PR #49. 
 - Migration `20261206090000_completed_signup_welcome_notification.sql` creates one Welcome notification on the NULL-to-non-NULL `signup_completed_at` transition.
 - Duplicate guard prevents repeat Welcome notifications.
 - The notification insert uses the existing notification-to-push trigger path.
-- Isolated test: `tests/sql/completed-signup-welcome-test.sql` (not yet executed).
+- Isolated test: `tests/sql/completed-signup-welcome-test.sql` (passed in GitHub Actions run #1141).
 
 ### B. Work analysis completed
 - Migration `20261206100000_work_analysis_completed_notifications.sql` sends one notification to both Client and Freelancer when an analysis first transitions to `completed`.
 - It links the notification to the submission and uses the existing push dispatch path.
-- Isolated test: `tests/sql/work-analysis-completed-notifications-test.sql` (not yet executed).
+- Isolated test: `tests/sql/work-analysis-completed-notifications-test.sql` (passed in GitHub Actions run #1141).
 
 ## Additional approved events still pending schema/handler design
 ### C. Complaint submitted
@@ -60,6 +60,12 @@ Work is being developed on `feat/expanded-notification-events` in draft PR #49. 
 - Current live jobs schema has duration_days but no deadline column; derive or add a canonical deadline only after product semantics are agreed.
 - Existing status constraint does not include paused/closed. Do not map these to cancelled/completed or change status constraints without a reviewed product migration.
 - Reminder scheduling needs a verified scheduler/cron path; not implemented in this draft.
+
+## Verification update
+- GitHub Actions run #1141 for commit `17d35f3b8c28a29c8274fb3e50549ec3ef873592` completed successfully.
+- `Build APK` job: success (debug APK and Owner Dashboard APK artifacts uploaded by CI).
+- `Isolated PostgreSQL draft tests` job: success (existing freelancer review test plus both new Notification SQL tests).
+- CI success is not physical-device verification; no APK has yet been installed and tested on Client and Freelancer phones for this change.
 
 ## Required engineering gates
 1. Reuse real report/support schema and handlers; do not create duplicate systems.
