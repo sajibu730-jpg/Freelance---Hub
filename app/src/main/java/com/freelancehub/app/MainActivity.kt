@@ -4127,10 +4127,10 @@ fun RemoteCommunicationScreen(role: UserRole){
                                 onClick = {
                                     messageActionBusy = true
                                     scope.launch {
-                                        runCatching { withContext(Dispatchers.IO) { repo.setMessageReaction(target.id, emoji) } }
+                                        runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).setMessageReaction(target.id, emoji) } }
                                             .onSuccess {
                                                 activeConversation?.let { conversation ->
-                                                    messages = withContext(Dispatchers.IO) { repo.listMessages(conversation.id) }
+                                                    messages = withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversation.id) }
                                                 }
                                                 messageActionTarget = null
                                             }
@@ -4161,7 +4161,7 @@ fun RemoteCommunicationScreen(role: UserRole){
                             onClick = {
                                 messageActionBusy = true
                                 scope.launch {
-                                    runCatching { withContext(Dispatchers.IO) { repo.deleteMessage(target.id) } }
+                                    runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).deleteMessage(target.id) } }
                                         .onSuccess {
                                             messages = messages.map { item -> if (item.id == target.id) item.copy(deleted = true) else item }
                                             messageActionTarget = null
