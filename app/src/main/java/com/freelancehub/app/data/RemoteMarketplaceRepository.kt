@@ -55,6 +55,24 @@ fun listJobs(limit: Int = 20, cursor: String? = null): List<RemoteJob> {
         return parseJob(JSONObject(String(response, StandardCharsets.UTF_8)))
     }
 
+    fun updateJobStatus(jobId: String, status: String) {
+        require(jobId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Invalid job id" }
+        val normalized = status.trim().lowercase()
+        require(normalized in setOf("open", "paused", "closed")) { "Invalid job status" }
+        val token = accessTokenProvider()?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Please sign in again.")
+        val payload = JSONObject().put("status", normalized)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        client.readJsonResponse(
+            client.openJsonPatch(
+                "/rest/v1/jobs?id=eq.$jobId",
+                payload,
+                token,
+                SecureApiClient.newIdempotencyKey()
+            )
+        )
+    }
+
     fun hasSubmittedProposal(jobId: String, freelancerId: String): Boolean {
         require(jobId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Invalid job id" }
         require(freelancerId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Invalid freelancer id" }
@@ -392,7 +410,8 @@ fun listJobs(limit: Int = 20, cursor: String? = null): List<RemoteJob> {
         currency = x.optString("currency", "USD"),
         status = x.optString("status", JobStatus.OPEN),
         ownerId = x.optString("owner_id", ""),
-        skills = parseStringList(x.optJSONArray("skills"))
+        skills = parseStringList(x.optJSONArray("skills")),
+        deadlineAt = x.optString("deadline_at").takeIf { it.isNotBlank() }
     )
 
     private fun parseStringList(array: JSONArray?): List<String> = if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optString(it, null)?.trim() }.filter { it.isNotBlank() }
@@ -412,7 +431,8 @@ data class RemoteJob(
     val currency: String,
     val status: String,
     val ownerId: String,
-    val skills: List<String> = emptyList()
+    val skills: List<String> = emptyList(),
+    val deadlineAt: String? = null
 )
 
 data class RemoteJobCreate(
