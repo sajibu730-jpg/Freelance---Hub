@@ -2,8 +2,15 @@
 -- Run only against a disposable database. No production data is used.
 \set ON_ERROR_STOP on
 
-create role authenticated nologin;
-create role anon nologin;
+do $
+begin
+  if not exists (select 1 from pg_roles where rolname = 'authenticated') then
+    create role authenticated nologin;
+  end if;
+  if not exists (select 1 from pg_roles where rolname = 'anon') then
+    create role anon nologin;
+  end if;
+end $;
 create schema auth;
 create table auth.users(id uuid primary key);
 create or replace function auth.uid()
