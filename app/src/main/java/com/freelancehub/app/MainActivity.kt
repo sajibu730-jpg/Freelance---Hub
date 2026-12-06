@@ -2908,6 +2908,9 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
 @Composable fun RemoteJobDetailsScreen(j:RemoteJob,account:RemoteAccountRepository,marketplace:RemoteMarketplaceRepository,role:UserRole,back:()->Unit){
     var current by remember(j.id){mutableStateOf(j)}
     var statusBusy by remember{mutableStateOf(false)}
+    var showDeadlineEdit by remember{mutableStateOf(false)}
+    var deadlineDraft by remember(current.id){mutableStateOf(current.deadlineAt?.take(10).orEmpty())}
+    var deadlineBusy by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     var proposalOpen by remember{mutableStateOf(false)}
     var workOpen by remember{mutableStateOf(false)}
@@ -2937,11 +2940,74 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
             }.onFailure{error=it.message?:"Unable to load account."}
         }
     }
+    if(showDeadlineEdit){
+        AlertDialog(
+            onDismissRequest={if(!deadlineBusy)showDeadlineEdit=false},
+            title={Text("Change job deadline")},
+            text={
+                Column{
+                    Text("Enter the new deadline using YYYY-MM-DD. It will be saved as 23:59:59 UTC.")
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value=deadlineDraft,
+                        onValueChange={deadlineDraft=it.trim()},
+                        label={Text("Job Deadline (YYYY-MM-DD)")},
+                        placeholder={Text("2027-01-31")},
+                        singleLine=true,
+                        enabled=!deadlineBusy
+                    )
+                }
+            },
+            confirmButton={
+                TextButton(
+                    enabled=!deadlineBusy && runCatching {
+                        val date=java.time.LocalDate.parse(deadlineDraft.trim())
+                        date.isAfter(java.time.LocalDate.now(java.time.ZoneOffset.UTC))
+                    }.getOrDefault(false),
+                    onClick={
+                        val instant=java.time.LocalDate.parse(deadlineDraft.trim())
+                            .atTime(23,59,59).toInstant(java.time.ZoneOffset.UTC)
+                        deadlineBusy=true
+                        error=""
+                        scope.launch(Dispatchers.IO){
+                            runCatching{marketplace.updateJobDeadline(current.id,instant.toString())}
+                                .onSuccess{
+                                    withContext(Dispatchers.Main){
+                                        current=current.copy(deadlineAt=instant.toString())
+                                        deadlineBusy=false
+                                        showDeadlineEdit=false
+                                    }
+                                }
+                                .onFailure{e->
+                                    withContext(Dispatchers.Main){
+                                        error=e.message?:"Could not update job deadline."
+                                        deadlineBusy=false
+                                    }
+                                }
+                        }
+                    }
+                ){Text(if(deadlineBusy)"Saving…" else "Save deadline")}
+            },
+            dismissButton={
+                TextButton(enabled=!deadlineBusy,onClick={showDeadlineEdit=false}){Text("Cancel")}
+            }
+        )
+    }
     Column(Modifier.fillMaxSize().padding(20.dp)){
         Text(current.title,style=MaterialTheme.typography.headlineSmall)
         Text("Budget: ${current.budgetMinor/100.0} ${current.currency}")
         Text("Status: ${current.status}")
         current.deadlineAt?.let { Text("Deadline: ${it.take(10)}") }
+        if(role==UserRole.CLIENT && me?.id==current.ownerId &&
+            current.status.lowercase() in setOf("open","paused","in_progress")){
+            TextButton(
+                enabled=!deadlineBusy,
+                onClick={
+                    deadlineDraft=current.deadlineAt?.take(10).orEmpty()
+                    showDeadlineEdit=true
+                }
+            ){Text("Edit deadline")}
+        }
         Spacer(Modifier.height(10.dp));Text(current.description)
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
         Spacer(Modifier.height(20.dp))
