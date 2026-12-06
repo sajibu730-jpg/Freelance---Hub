@@ -190,10 +190,7 @@ data class RemoteMessage(
     val senderName: String,
     val body: String,
     val createdAt: String,
-    val read: Boolean,
-    val notificationType: String = "",
-    val targetType: String = "",
-    val targetId: String? = null
+    val read: Boolean
 )
 
 data class RemoteNotification(
@@ -201,5 +198,8 @@ data class RemoteNotification(
     val title: String,
     val message: String,
     val createdAt: String,
-    val read: Boolean
+    val read: Boolean,
+    val notificationType: String = "",
+    val targetType: String = "",
+    val targetId: String? = null
 )
