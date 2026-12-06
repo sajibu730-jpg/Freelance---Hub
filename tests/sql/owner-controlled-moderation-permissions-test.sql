@@ -81,12 +81,12 @@ select public.set_admin_moderation_permission(
   '10000000-0000-0000-0000-000000000002', true
 );
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
-do $
+do $block$
 begin
   if public.can_moderate_protection_reports() is distinct from true then
     raise exception 'Owner-granted active Admin must be allowed to moderate';
   end if;
-end $;
+end $block$;
 
 -- Admin can use the moderation capability but cannot enumerate the Owner's
 -- permission ledger; the Owner receives a safe list for the Dashboard UI.
