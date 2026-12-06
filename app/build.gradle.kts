@@ -63,6 +63,17 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // Package native ML Kit libraries only for the target device ABI.
+    // All supported ABIs remain available as separate APKs; no app features are removed.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = false
+        }
+    }
 }
 
 dependencies {
