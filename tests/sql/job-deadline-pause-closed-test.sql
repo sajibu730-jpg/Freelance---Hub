@@ -14,8 +14,6 @@ create table public.notifications(
  id bigint generated always as identity primary key, user_id uuid not null, notification_type text not null,
  title text not null, body text not null, target_type text, target_id uuid
 );
-create table public.extensions(extname text);
-insert into pg_catalog.pg_extension(extname) values ('pg_cron') on conflict do nothing;
 \i supabase/migrations/20261206120000_job_deadline_pause_closed.sql
 create trigger trg_notify_job_status after update of status on public.jobs for each row execute function public.create_job_status_notifications();
 insert into public.jobs(id,owner_id,title,status) values
