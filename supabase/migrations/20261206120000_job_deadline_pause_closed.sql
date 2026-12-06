@@ -126,7 +126,7 @@ revoke all on function public.create_job_status_notifications() from public, ano
 -- Hourly scheduler: a job enters the 24-hour window once; reminder_sent_at makes it idempotent.
 -- pg_cron is optional in some Supabase projects. If unavailable, this migration
 -- remains safe and the function can be invoked by an approved external scheduler.
-do $
+do $$
 begin
   if to_regclass('cron.job') is not null
      and to_regprocedure('cron.schedule(text,text,text)') is not null
@@ -145,4 +145,4 @@ begin
     $sql$;
   end if;
 end;
-$;
+$$;
