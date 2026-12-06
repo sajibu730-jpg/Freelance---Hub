@@ -65,7 +65,7 @@ class RemoteCommunicationRepository(
         requireUuid(conversationId)
         require(limit in 1..50)
         val token = requireAccessToken()
-        val path = "/rest/v1/messages?select=id,conversation_id,sender_id,body,read_at,created_at" +
+        val path = "/rest/v1/messages?select=id,conversation_id,sender_id,body,read_at,created_at,deleted_at,reply_to_message_id,message_reactions(emoji,user_id)" +
             "&conversation_id=eq.$conversationId&order=created_at.asc&limit=$limit"
         val rows = JSONArray(String(
             client.readJsonResponse(client.openGet(path, token)),
@@ -74,7 +74,7 @@ class RemoteCommunicationRepository(
         return (0 until rows.length()).map { parseMessage(rows.getJSONObject(it)) }
     }
 
-    fun sendMessage(conversationId: String, body: String): RemoteMessage {
+    fun sendMessage(conversationId: String, body: String, replyToMessageId: String? = null): RemoteMessage {
         requireUuid(conversationId)
         val token = requireAccessToken()
         val normalized = MessageValidation.normalize(body)
@@ -86,12 +86,13 @@ class RemoteCommunicationRepository(
             .put("conversation_id", conversationId)
             .put("sender_id", senderId)
             .put("body", normalized)
+            .apply { if (replyToMessageId != null) { requireUuid(replyToMessageId); put("reply_to_message_id", replyToMessageId) } }
             .toString()
             .toByteArray(StandardCharsets.UTF_8)
 
         val response = client.readJsonResponse(
             client.openJsonPost(
-                "/rest/v1/messages?select=id,conversation_id,sender_id,body,read_at,created_at",
+                "/rest/v1/messages?select=id,conversation_id,sender_id,body,read_at,created_at,deleted_at,reply_to_message_id,message_reactions(emoji,user_id)",
                 payload,
                 token,
                 SecureApiClient.newIdempotencyKey()
@@ -102,6 +103,33 @@ class RemoteCommunicationRepository(
             "The server did not return the saved message. Check Prefer: return=representation."
         }
         return parseMessage(rows.getJSONObject(0))
+    }
+
+    fun deleteMessage(messageId: String): Boolean {
+        requireUuid(messageId)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("deleted_at", java.time.Instant.now().toString())
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        client.readJsonResponse(client.openJsonPatch(
+            "/rest/v1/messages?id=eq.$messageId",
+            payload, token, SecureApiClient.newIdempotencyKey()
+        ))
+        return true
+    }
+
+    fun setMessageReaction(messageId: String, emoji: String): Boolean {
+        requireUuid(messageId)
+        require(emoji in listOf("👍", "❤️", "😂", "😮", "😢", "🙏"))
+        val token = requireAccessToken()
+        val userId = currentUserId(token)
+        val payload = JSONObject().put("message_id", messageId)
+            .put("user_id", userId).put("emoji", emoji)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        client.readJsonResponse(client.openJsonPost(
+            "/rest/v1/message_reactions?on_conflict=message_id,user_id",
+            payload, token, SecureApiClient.newIdempotencyKey()
+        ))
+        return true
     }
 
     // Message UPDATE is not attempted until a secure read-receipt RLS policy exists.
@@ -182,9 +210,15 @@ class RemoteCommunicationRepository(
         conversationId = x.getString("conversation_id"),
         senderId = x.getString("sender_id"),
         senderName = "",
-        body = x.getString("body"),
+        body = x.optString("body", ""),
         createdAt = x.optString("created_at", ""),
-        read = !x.isNull("read_at")
+        read = !x.isNull("read_at"),
+        deleted = !x.isNull("deleted_at"),
+        replyToMessageId = x.optString("reply_to_message_id", "").takeIf { it.isNotBlank() && it != "null" },
+        reactions = buildList {
+            val a = x.optJSONArray("message_reactions") ?: JSONArray()
+            for (i in 0 until a.length()) add(a.getJSONObject(i).optString("emoji"))
+        }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
     )
 
     private fun requireUuid(value: String) {
@@ -211,7 +245,10 @@ data class RemoteMessage(
     val senderName: String,
     val body: String,
     val createdAt: String,
-    val read: Boolean
+    val read: Boolean,
+    val deleted: Boolean = false,
+    val replyToMessageId: String? = null,
+    val reactions: Map<String, Int> = emptyMap()
 )
 
 data class RemoteNotification(
