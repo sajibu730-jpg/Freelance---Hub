@@ -97,3 +97,5 @@ jobs:
           PGDATABASE=freelance_hub_job_lifecycle_test psql -v ON_ERROR_STOP=1 -f tests/sql/job-deadline-pause-closed-test.sql
           createdb freelance_hub_moderation_permissions_test
           PGDATABASE=freelance_hub_moderation_permissions_test psql -v ON_ERROR_STOP=1 -f tests/sql/owner-controlled-moderation-permissions-test.sql
+          createdb freelance_hub_protection_reports_test
+          PGDATABASE=freelance_hub_protection_reports_test psql -v ON_ERROR_STOP=1 -f tests/sql/protection-reports-moderation-appeals-test.sql
