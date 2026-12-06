@@ -1,0 +1,271 @@
+-- Isolated PostgreSQL tests for complaints, moderation decisions, warnings, and appeals.
+-- Run only in a disposable CI database. No Production data or credentials are used.
+\set ON_ERROR_STOP on
+
+do $roles$
+begin
+  if not exists (select 1 from pg_roles where rolname = 'authenticated') then
+    create role authenticated nologin;
+  end if;
+  if not exists (select 1 from pg_roles where rolname = 'anon') then
+    create role anon nologin;
+  end if;
+end
+$roles$;
+
+create schema auth;
+create table auth.users(id uuid primary key);
+create or replace function auth.uid()
+returns uuid language sql stable
+as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+
+create table public.app_admins(
+  user_id uuid not null,
+  role text not null,
+  is_active boolean not null default true
+);
+create table public.jobs(
+  id uuid primary key,
+  owner_id uuid not null
+);
+create table public.contracts(
+  id uuid primary key,
+  client_id uuid not null
+);
+create table public.work_submissions(
+  id uuid primary key,
+  contract_id uuid not null,
+  freelancer_id uuid not null
+);
+create table public.notifications(
+  id bigint generated always as identity primary key,
+  user_id uuid not null,
+  notification_type text not null,
+  title text not null,
+  body text not null,
+  target_type text,
+  target_id uuid
+);
+
+insert into auth.users(id) values
+('10000000-0000-0000-0000-000000000001'), -- reporter
+('10000000-0000-0000-0000-000000000002'), -- reported freelancer
+('10000000-0000-0000-0000-000000000003'), -- Owner
+('10000000-0000-0000-0000-000000000004'), -- Admin
+('10000000-0000-0000-0000-000000000005'); -- unrelated user
+insert into public.app_admins(user_id,role,is_active) values
+('10000000-0000-0000-0000-000000000003','owner',true),
+('10000000-0000-0000-0000-000000000004','admin',true);
+insert into public.jobs(id,owner_id) values
+('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001');
+
+\i supabase/migrations/20261206130000_owner_controlled_moderation_permissions.sql
+\i supabase/migrations/20261206140000_protection_reports_moderation_appeals.sql
+
+-- Anonymous callers cannot submit complaints.
+select set_config('request.jwt.claim.sub','',false);
+do $$
+begin
+  begin
+    perform public.submit_protection_report(
+      '10000000-0000-0000-0000-000000000002','other',
+      'This is a sufficiently detailed report for testing.',null,null
+    );
+    raise exception 'anonymous report submission unexpectedly succeeded';
+  exception when sqlstate '28000' then null;
+  end;
+end $$;
+
+-- Authenticated reporter can submit a complaint about another account.
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select public.submit_protection_report(
+  '10000000-0000-0000-0000-000000000002','fraud',
+  'The freelancer misrepresented the completed work and supplied false evidence.',
+  '20000000-0000-0000-0000-000000000001',null
+) as first_report_id \gset
+
+-- Self-report and malformed text are rejected.
+do $$
+begin
+  begin
+    perform public.submit_protection_report(
+      '10000000-0000-0000-0000-000000000001','other',
+      'This description is long enough to pass validation.',null,null
+    );
+    raise exception 'self-report unexpectedly succeeded';
+  exception when sqlstate '22023' then null;
+  end;
+  begin
+    perform public.submit_protection_report(
+      '10000000-0000-0000-0000-000000000002','other','too short',null,null
+    );
+    raise exception 'short report unexpectedly succeeded';
+  exception when sqlstate '22023' then null;
+  end;
+end $$;
+
+-- A report is not a warning and emits no notification.
+do $$
+begin
+  if exists(select 1 from public.notifications) then
+    raise exception 'complaint submission unexpectedly emitted a notification';
+  end if;
+  if exists(select 1 from public.protection_enforcement) then
+    raise exception 'complaint submission unexpectedly created enforcement';
+  end if;
+end $$;
+
+-- Reporter may read their own report; the reported user and unrelated user may not.
+set role authenticated;
+do $$
+begin
+  if (select count(*) from public.protection_reports) <> 1 then
+    raise exception 'reporter cannot read their own complaint';
+  end if;
+end $$;
+reset role;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+set role authenticated;
+do $$
+begin
+  if (select count(*) from public.protection_reports) <> 0 then
+    raise exception 'reported user was exposed the complaint or reporter identity';
+  end if;
+end $$;
+reset role;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000005',false);
+set role authenticated;
+do $$
+begin
+  if (select count(*) from public.protection_reports) <> 0 then
+    raise exception 'unrelated user read a complaint';
+  end if;
+end $$;
+reset role;
+
+-- Non-admin cannot make a moderation decision.
+do $$
+begin
+  begin
+    perform public.decide_protection_report(
+      :'first_report_id'::uuid,'warning',
+      'A valid reason for a moderation decision.','fraud'
+    );
+    raise exception 'ordinary user unexpectedly moderated a complaint';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
+-- Active Owner grants moderation permission to an active Admin.
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
+select public.set_admin_moderation_permission(
+  '10000000-0000-0000-0000-000000000004',true
+);
+
+-- Owner records a warning. Exactly one warning notification is emitted.
+select public.decide_protection_report(
+  :'first_report_id'::uuid,'warning',
+  'The evidence confirms a violation of the platform policy.','fraud'
+) as enforcement_id \gset
+
+do $$
+begin
+  if (select count(*) from public.protection_enforcement where decision='warning') <> 1 then
+    raise exception 'warning decision was not audited exactly once';
+  end if;
+  if (select count(*) from public.notifications where notification_type='protection_warning') <> 1 then
+    raise exception 'warning notification was not created exactly once';
+  end if;
+  if (select user_id from public.notifications where notification_type='protection_warning')
+       <> '10000000-0000-0000-0000-000000000002'::uuid then
+    raise exception 'warning notification was not sent to the reported user';
+  end if;
+end $$;
+
+-- A repeated decision is rejected and cannot duplicate the warning.
+do $$
+begin
+  begin
+    perform public.decide_protection_report(
+      :'first_report_id'::uuid,'warning',
+      'Duplicate decision should not be accepted.','fraud'
+    );
+    raise exception 'duplicate moderation decision unexpectedly succeeded';
+  exception when sqlstate '55000' then null;
+  end;
+  if (select count(*) from public.notifications where notification_type='protection_warning') <> 1 then
+    raise exception 'duplicate warning notification was created';
+  end if;
+end $$;
+
+-- The target can read their enforcement detail, but another user cannot.
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+set role authenticated;
+do $$
+begin
+  if (select count(*) from public.protection_enforcement) <> 1 then
+    raise exception 'target cannot read their enforcement detail';
+  end if;
+end $$;
+reset role;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000005',false);
+set role authenticated;
+do $$
+begin
+  if (select count(*) from public.protection_enforcement) <> 0 then
+    raise exception 'unrelated user read an enforcement detail';
+  end if;
+end $$;
+reset role;
+
+-- Only the warned user can appeal; only one appeal is accepted.
+do $$
+begin
+  begin
+    perform public.submit_protection_appeal(
+      :'enforcement_id'::uuid,
+      'I respectfully disagree with the evidence and request a second review.'
+    );
+    raise exception 'unrelated user unexpectedly appealed';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+select public.submit_protection_appeal(
+  :'enforcement_id'::uuid,
+  'I respectfully disagree with the evidence and request a second review.'
+);
+do $$
+begin
+  if (select appeal_status from public.protection_enforcement
+      where id = :'enforcement_id'::uuid) <> 'submitted' then
+    raise exception 'appeal status was not recorded';
+  end if;
+  begin
+    perform public.submit_protection_appeal(
+      :'enforcement_id'::uuid,
+      'A second appeal should not be accepted by the backend.'
+    );
+    raise exception 'duplicate appeal unexpectedly succeeded';
+  exception when sqlstate '55000' then null;
+  end;
+end $$;
+
+-- A no-violation decision must not emit a warning notification.
+select public.submit_protection_report(
+  '10000000-0000-0000-0000-000000000002','other',
+  'A separate complaint to test a no-violation outcome.'
+) as second_report_id \gset
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
+select public.decide_protection_report(
+  :'second_report_id'::uuid,'no_violation',
+  'The available evidence does not establish a policy violation.',null
+);
+do $$
+begin
+  if (select count(*) from public.notifications where notification_type='protection_warning') <> 1 then
+    raise exception 'no-violation decision incorrectly emitted a warning';
+  end if;
+end $$;
+
+select 'PASS: complaint privacy, Owner/Admin permission gate, audited decisions, one-time warnings, and target-only appeals' as result;
