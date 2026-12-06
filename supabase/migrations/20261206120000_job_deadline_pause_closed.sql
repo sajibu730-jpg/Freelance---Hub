@@ -120,17 +120,13 @@ revoke all on function public.notify_job_deadline_changed() from public, anon, a
 revoke all on function public.create_job_status_notifications() from public, anon, authenticated;
 
 -- Hourly scheduler: a job enters the 24-hour window once; reminder_sent_at makes it idempotent.
-do $$
+do $
 begin
-  if exists (select 1 from pg_extension where extname = 'pg_cron') then
-    perform cron.unschedule(jobid) from cron.job where jobname = 'freelance-hub-job-deadline-reminders';
-    perform cron.schedule(
-      'freelance-hub-job-deadline-reminders',
-      '0 * * * *',
-      'select public.send_job_deadline_reminders();'
-    );
-  else
-    raise exception 'pg_cron is not enabled; enable pg_cron before applying this migration';
-  end if;
+  perform cron.unschedule(jobid) from cron.job where jobname = 'freelance-hub-job-deadline-reminders';
+  perform cron.schedule(
+    'freelance-hub-job-deadline-reminders',
+    '0 * * * *',
+    'select public.send_job_deadline_reminders();'
+  );
 end;
-$$;
+$;
