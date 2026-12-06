@@ -96,7 +96,9 @@ fun listJobs(limit: Int = 20, cursor: String? = null): List<RemoteJob> {
             )
         )
         val rows = JSONArray(String(response, StandardCharsets.UTF_8))
-        if (rows.length() != 1 || rows.getJSONObject(0).optString("deadline_at") != parsed.toString()) {
+        val savedDeadline = rows.optJSONObject(0)?.optString("deadline_at").orEmpty()
+        val savedInstant = runCatching { java.time.Instant.parse(savedDeadline) }.getOrNull()
+        if (rows.length() != 1 || savedInstant != parsed) {
             throw IllegalStateException("The server did not confirm the job deadline update.")
         }
     }
