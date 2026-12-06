@@ -70,7 +70,7 @@ do $$
 begin
   begin
     insert into public.messages(conversation_id, sender_id, body)
-    values (:'conversation_id', auth.uid(), 'Freelancer tries to start the chat');
+    values ((select conversation_id from test_conversation_ids), auth.uid(), 'Freelancer tries to start the chat');
     raise exception 'Freelancer unexpectedly sent the first message';
   exception when others then
     if sqlerrm = 'Freelancer unexpectedly sent the first message' then raise; end if;
@@ -81,11 +81,11 @@ $$;
 
 select set_config('request.jwt.claim.sub','30000000-0000-0000-0000-000000000001',true);
 insert into public.messages(conversation_id, sender_id, body)
-values (:'conversation_id', auth.uid(), 'Hello, I would like to discuss the active contract.');
+values ((select conversation_id from test_conversation_ids), auth.uid(), 'Hello, I would like to discuss the active contract.');
 
 select set_config('request.jwt.claim.sub','40000000-0000-0000-0000-000000000001',true);
 insert into public.messages(conversation_id, sender_id, body)
-values (:'conversation_id', auth.uid(), 'Thank you. I can reply now.');
+values ((select conversation_id from test_conversation_ids), auth.uid(), 'Thank you. I can reply now.');
 
 do $$
 begin
