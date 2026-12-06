@@ -196,7 +196,8 @@ begin
     select r.id, r.reporter_id, r.reported_user_id, r.job_id, r.contract_id,
            r.category, r.description, r.status, r.created_at
     from public.protection_reports r
-    where p_status is null or r.status = p_status
+    where (p_status is null and r.status in ('submitted', 'under_review'))
+       or r.status = p_status
     order by r.created_at asc;
 end;
 $$;
