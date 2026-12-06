@@ -102,6 +102,8 @@ with check (
   )
 );
 
+grant update (deleted_at) on public.messages to authenticated;
+
 create or replace function public.protect_message_soft_delete()
 returns trigger
 language plpgsql
