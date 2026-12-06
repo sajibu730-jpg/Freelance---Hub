@@ -224,14 +224,15 @@ begin
   if not public.can_moderate_protection_reports() then
     raise exception 'Moderation permission required' using errcode = '42501';
   end if;
-  if p_decision not in ('warning', 'no_violation', 'dismissed') then
+  if p_decision is null or p_decision not in ('warning', 'no_violation', 'dismissed') then
     raise exception 'Invalid moderation decision' using errcode = '22023';
   end if;
   if p_reason is null or char_length(btrim(p_reason)) not between 10 and 2000 then
     raise exception 'Decision reason must contain 10 to 2000 characters' using errcode = '22023';
   end if;
-  if p_decision = 'warning' and coalesce(nullif(btrim(p_policy_category), ''), '') = '' then
-    raise exception 'A policy category is required for a warning' using errcode = '22023';
+  if p_decision = 'warning' and coalesce(nullif(btrim(p_policy_category), ''), '') not in
+      ('fraud', 'harassment', 'spam', 'non_delivery', 'misrepresentation', 'policy_violation', 'other') then
+    raise exception 'A valid policy category is required for a warning' using errcode = '22023';
   end if;
 
   select * into v_report
@@ -390,7 +391,7 @@ begin
   if not public.can_moderate_protection_reports() then
     raise exception 'Moderation permission required' using errcode = '42501';
   end if;
-  if p_outcome not in ('upheld', 'overturned') then
+  if p_outcome is null or p_outcome not in ('upheld', 'overturned') then
     raise exception 'Invalid appeal outcome' using errcode = '22023';
   end if;
   if p_review_reason is null or char_length(btrim(p_review_reason)) not between 10 and 2000 then
