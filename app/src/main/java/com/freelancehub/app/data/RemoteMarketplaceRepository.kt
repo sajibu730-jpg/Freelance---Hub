@@ -46,6 +46,7 @@ fun listJobs(limit: Int = 20, cursor: String? = null): List<RemoteJob> {
             .put("category", input.category)
             .put("experience_level", input.experienceLevel)
             .put("duration_days", input.durationDays)
+            .put("deadline_at", input.deadlineAt)
             .put("freelancers_needed", input.freelancersNeeded)
             .toString().toByteArray(StandardCharsets.UTF_8)
         val response = client.readJsonResponse(
@@ -423,7 +424,8 @@ data class RemoteJobCreate(
     val category: String = "Other",
     val experienceLevel: String = "Beginner",
     val durationDays: Int = 7,
-    val freelancersNeeded: Int = 1
+    val freelancersNeeded: Int = 1,
+    val deadlineAt: String
 )
 
 data class RemoteProposal(
