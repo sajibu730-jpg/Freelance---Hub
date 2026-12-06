@@ -32,6 +32,12 @@ create table public.contracts(
   id uuid primary key,
   client_id uuid not null
 );
+create table public.conversations(
+  id uuid primary key,
+  job_id uuid not null,
+  client_id uuid not null,
+  freelancer_id uuid not null
+);
 create table public.work_submissions(
   id uuid primary key,
   contract_id uuid not null,
@@ -58,6 +64,11 @@ insert into public.app_admins(user_id,role,is_active) values
 ('10000000-0000-0000-0000-000000000004','admin',true);
 insert into public.jobs(id,owner_id) values
 ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001');
+insert into public.conversations(id,job_id,client_id,freelancer_id) values
+('30000000-0000-0000-0000-000000000001',
+ '20000000-0000-0000-0000-000000000001',
+ '10000000-0000-0000-0000-000000000001',
+ '10000000-0000-0000-0000-000000000002');
 
 \i supabase/migrations/20261206130000_owner_controlled_moderation_permissions.sql
 \i supabase/migrations/20261206140000_protection_reports_moderation_appeals.sql
