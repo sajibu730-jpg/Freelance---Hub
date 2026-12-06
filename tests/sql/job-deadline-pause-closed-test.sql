@@ -17,6 +17,7 @@ create table public.notifications(
 create table public.extensions(extname text);
 insert into pg_catalog.pg_extension(extname) values ('pg_cron') on conflict do nothing;
 \i supabase/migrations/20261206120000_job_deadline_pause_closed.sql
+create trigger trg_notify_job_status after update of status on public.jobs for each row execute function public.create_job_status_notifications();
 insert into public.jobs(id,owner_id,title,status) values
 ('10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','Test job','open');
 insert into public.proposals values
