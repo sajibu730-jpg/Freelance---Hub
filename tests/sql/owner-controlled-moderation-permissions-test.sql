@@ -12,7 +12,7 @@ begin
   end if;
 end $roles$;
 create schema auth;
-create table auth.users(id uuid primary key);
+create table auth.users(id uuid primary key, email text);
 create or replace function auth.uid()
 returns uuid
 language sql
@@ -81,12 +81,33 @@ select public.set_admin_moderation_permission(
   '10000000-0000-0000-0000-000000000002', true
 );
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
-do $$
+do $
 begin
   if public.can_moderate_protection_reports() is distinct from true then
     raise exception 'Owner-granted active Admin must be allowed to moderate';
   end if;
-end $$;
+end $;
+
+-- Admin can use the moderation capability but cannot enumerate the Owner's
+-- permission ledger; the Owner receives a safe list for the Dashboard UI.
+do $block$
+begin
+  begin
+    perform * from public.list_admin_moderation_permissions();
+    raise exception 'Admin unexpectedly listed Owner moderation permissions';
+  exception when insufficient_privilege then null;
+  end;
+end $block$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+do $block$
+begin
+  if (select count(*) from public.list_admin_moderation_permissions()
+      where admin_user_id='10000000-0000-0000-0000-000000000002'
+        and moderation_enabled) <> 1 then
+    raise exception 'Owner permission list did not show the active Admin grant';
+  end if;
+end $block$;
+
 
 -- Repeating grant is idempotent: only one active grant row remains.
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
