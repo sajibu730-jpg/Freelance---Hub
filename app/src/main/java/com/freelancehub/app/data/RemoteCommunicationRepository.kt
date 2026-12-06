@@ -40,6 +40,27 @@ class RemoteCommunicationRepository(
         }
     }
 
+    fun startClientConversation(jobId: String): String {
+        requireUuid(jobId)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("p_job_id", jobId)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        val response = client.readJsonResponse(
+            client.openJsonPost(
+                "/rest/v1/rpc/start_client_conversation",
+                payload,
+                token,
+                SecureApiClient.newIdempotencyKey()
+            )
+        )
+        val raw = String(response, StandardCharsets.UTF_8).trim()
+        val id = if (raw.startsWith("\"")) raw.trim('"') else runCatching {
+            JSONObject(raw).optString("start_client_conversation")
+        }.getOrDefault(raw)
+        requireUuid(id)
+        return id
+    }
+
     fun listMessages(conversationId: String, limit: Int = 50, cursor: String? = null): List<RemoteMessage> {
         requireUuid(conversationId)
         require(limit in 1..50)
