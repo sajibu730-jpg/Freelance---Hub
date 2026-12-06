@@ -134,7 +134,19 @@ begin
     v_reporter, p_reported_user_id, p_job_id, p_contract_id, p_category, btrim(p_description)
   ) returning id into v_report_id;
 
-  -- A complaint is only a report. It never creates enforcement or a warning.
+  -- Notify only the reported account with neutral wording. This is not a warning,
+  -- does not disclose the reporter or description, and creates no enforcement row.
+  insert into public.notifications(
+    user_id, notification_type, title, body, target_type, target_id
+  ) values (
+    p_reported_user_id,
+    'protection_report_received',
+    'A report has been submitted',
+    'A concern about your account has been submitted and is under review. No decision has been made.',
+    'protection_report',
+    v_report_id
+  );
+
   return v_report_id;
 end;
 $$;
