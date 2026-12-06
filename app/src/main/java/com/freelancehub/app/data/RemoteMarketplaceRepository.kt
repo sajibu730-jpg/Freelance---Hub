@@ -63,14 +63,19 @@ fun listJobs(limit: Int = 20, cursor: String? = null): List<RemoteJob> {
             ?: throw IllegalStateException("Please sign in again.")
         val payload = JSONObject().put("status", normalized)
             .toString().toByteArray(StandardCharsets.UTF_8)
-        client.readJsonResponse(
+        val response = client.readJsonResponse(
             client.openJsonPatch(
-                "/rest/v1/jobs?id=eq.$jobId",
+                "/rest/v1/jobs?id=eq.$jobId&select=id,status",
                 payload,
                 token,
-                SecureApiClient.newIdempotencyKey()
+                SecureApiClient.newIdempotencyKey(),
+                preferRepresentation = true
             )
         )
+        val rows = JSONArray(String(response, StandardCharsets.UTF_8))
+        if (rows.length() != 1 || rows.getJSONObject(0).optString("status") != normalized) {
+            throw IllegalStateException("The server did not confirm the job status update.")
+        }
     }
 
     fun hasSubmittedProposal(jobId: String, freelancerId: String): Boolean {
