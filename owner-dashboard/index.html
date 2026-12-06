@@ -15,6 +15,7 @@
 <div class="request"><strong>Decision safety</strong><p class="hint">A submitted complaint is not a violation finding. Only an authorized moderator can decide it. A warning notification is sent only after a warning decision is saved. Appeal review is a separate decision and is also recorded by the database.</p></div>
 <h3 class="section-title">Complaints</h3><div id="moderation-status" class="status">Checking moderation permission…</div><div id="moderation-reports"></div>
 <h3 class="section-title">Freelancer Appeals</h3><div id="moderation-appeals-status" class="status"></div><div id="moderation-appeals"></div>
+<div id="admin-permissions-panel" class="request hidden"><h3 class="section-title">Admin Moderation Access</h3><p class="hint">Only the Primary Owner can grant or revoke this permission. Admin accounts can moderate only while this permission remains active.</p><div id="admin-permissions-status" class="status"></div><div id="admin-permissions-list"></div></div>
 </section><section id="panel-security" class="card hidden">
 <div class="head"><div><h2>Owner Security</h2><p class="muted">Authenticator MFA · Recovery Codes · Trusted Browser Inventory</p></div><button id="refresh-security" class="secondary">Refresh</button></div>
 <div class="request"><strong>Important protection rule</strong><p class="hint">TOTP MFA is the primary second factor. Recovery codes are one-time emergency codes. Registering a browser is an inventory record only; it does not make a device a login factor or automatically block stolen sessions.</p></div>
@@ -75,8 +76,24 @@ function moderationCard(title,body){
  const heading=document.createElement("strong");heading.textContent=title;card.appendChild(heading);
  const content=document.createElement("p");content.textContent=body;card.appendChild(content);return card
 }
+async function loadAdminModerationPermissions(){
+ const panel=$("admin-permissions-panel");if(currentAccess?.role!=="owner"){panel.classList.add("hidden");return}panel.classList.remove("hidden");status("admin-permissions-status","Loading active Admin accounts…");
+ const {data,error}=await supabase.rpc("list_admin_moderation_permissions");if(error){status("admin-permissions-status",error.message,true);return}
+ const host=$("admin-permissions-list");host.replaceChildren();const rows=data||[];
+ if(!rows.length){host.textContent="No active Admin accounts are registered."}
+ for(const item of rows){
+  const card=document.createElement("article");card.className="request";
+  const name=document.createElement("strong");name.textContent=item.admin_email||item.admin_user_id;
+  const info=document.createElement("p");info.className="hint";info.textContent=item.admin_user_id+" · "+(item.moderation_enabled?"Moderation enabled":"Moderation disabled")+(item.granted_at?" · Granted "+new Date(item.granted_at).toLocaleString():"");
+  const action=document.createElement("button");action.className=item.moderation_enabled?"danger":"success";action.textContent=item.moderation_enabled?"Revoke moderation":"Grant moderation";
+  action.addEventListener("click",async()=>{const enabled=!item.moderation_enabled;if(!confirm((enabled?"Grant":"Revoke")+" moderation permission for "+(item.admin_email||item.admin_user_id)+"?"))return;action.disabled=true;try{const {error}=await supabase.rpc("set_admin_moderation_permission",{p_admin_user_id:item.admin_user_id,p_enabled:enabled});if(error)throw error;status("admin-permissions-status",enabled?"Moderation permission granted.":"Moderation permission revoked.");await loadAdminModerationPermissions()}catch(err){status("admin-permissions-status",err.message||"Could not update Admin permission.",true);action.disabled=false}});
+  card.append(name,info,action);host.appendChild(card);
+ }
+ status("admin-permissions-status",rows.length+" active Admin account(s) loaded");
+}
 async function loadModeration(){
  if(!moderationAuthorized||!currentUser||!["owner","moderator"].includes(currentAccess?.role))return;
+ if(currentAccess.role==="owner")loadAdminModerationPermissions();else $("admin-permissions-panel").classList.add("hidden");
  status("moderation-status","Loading complaints…");status("moderation-appeals-status","Loading appeals…");
  const [reports,appeals]=await Promise.all([
   supabase.rpc("list_protection_reports",{p_status:null}),
