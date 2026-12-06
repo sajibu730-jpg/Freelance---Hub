@@ -68,7 +68,7 @@ let moderationAuthorized=false;
 async function loadModerationAccess(){
  const tab=document.querySelector('[data-tab="moderation"]');
  if(!currentUser||!["owner","moderator"].includes(currentAccess?.role)){tab?.classList.add("hidden");return}
- try{const {data,error}=await supabase.rpc("can_moderate_protection_reports");if(error)throw error;moderationAuthorized=data===true;tab?.classList.toggle("hidden",!moderationAuthorized);if(moderationAuthorized)loadModeration();else status("moderation-status","This account does not have moderation permission.",true)}
+ try{const {data,error}=await supabase.rpc("can_moderate_protection_reports");if(error)throw error;moderationAuthorized=data===true;tab?.classList.toggle("hidden",!moderationAuthorized);if(moderationAuthorized)loadModeration();else{status("moderation-status","This account does not have moderation permission.",true);$("moderation-reports").replaceChildren();$("moderation-appeals").replaceChildren();$("panel-moderation").classList.add("hidden");if(currentAccess?.role==="moderator"){$("panel-monitor").classList.remove("hidden");document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab==="monitor"))}}}
  catch(err){moderationAuthorized=false;tab?.classList.add("hidden");$("moderation-reports").replaceChildren();$("moderation-appeals").replaceChildren();$("panel-moderation").classList.add("hidden");if(currentAccess?.role==="moderator"){$("panel-monitor").classList.remove("hidden");document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab==="monitor"))}status("moderation-status",err.message||"Could not verify moderation permission.",true)}
 }
 function moderationCard(title,body){
