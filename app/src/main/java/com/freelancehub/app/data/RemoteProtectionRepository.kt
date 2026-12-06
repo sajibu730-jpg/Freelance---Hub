@@ -77,7 +77,9 @@ class RemoteProtectionRepository(
                 org.json.JSONTokener(raw).nextValue() as String
             } else raw
         }.getOrDefault(raw)
-        requireUuid(value)
+        require(value.matches(
+            Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+        )) { message }
         return value
     }
 
