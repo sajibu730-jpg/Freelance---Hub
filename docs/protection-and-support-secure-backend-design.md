@@ -2,7 +2,7 @@
 
 ## Scope and status
 
-This document defines the next implementation slice for draft PR #49. It is a design artifact, not a deployed feature. No production schema, email provider, or user-facing workflow is changed by this document.
+This document tracks the draft implementation in PR #49. It is not a deployed feature. No production schema or email provider is changed by this work.
 
 ## 1. Protection reports and moderation decisions
 
@@ -44,11 +44,11 @@ The report row is evidence of a report only. Enforcement is a separate, auditabl
 - **Admin authority:** an active `public.app_admins` row with `role = 'admin'` may review reports and make moderation decisions only while the Owner-granted `moderation` permission is active for that user. Being an Admin alone does not grant moderation authority.
 - Implemented in draft migration `20261206130000_owner_controlled_moderation_permissions.sql`: grants are stored as auditable rows in `public.app_admin_permissions` (Admin, permission key, granting Owner, grant/revoke timestamps and actors). Direct client table access is revoked and RLS is enabled without client policies.
 - Owner grant/revoke is exposed through `public.set_admin_moderation_permission(uuid, boolean)`; it verifies `auth.uid()` against an active Owner row in `public.app_admins`, permits only active Admin targets, serializes concurrent changes per target, and makes repeated grants idempotent. It does not trust user-editable `user_metadata`.
-- `public.can_moderate_protection_reports()` provides a read-only capability check: active Owner = allowed; active Admin = allowed only with an active Owner grant. The eventual decision RPC must repeat authorization server-side and must not rely on the UI check alone.
+- `public.can_moderate_protection_reports()` provides a read-only capability check: active Owner = allowed; active Admin = allowed only with an active Owner grant. The decision RPC repeats authorization server-side and does not rely on the UI check alone.
 - Permission checks must be performed server-side on every moderation action. Inactive Admins, Admins without an active grant, and ordinary users must be rejected. Revoking a grant must take effect immediately for subsequent requests.
-- The decision RPC must lock the report row, validate current state, write the decision and audit fields atomically, and create a warning notification only when decision = warning.
+- The decision RPC locks the report row, validates current state and allowed policy categories, writes the decision/reason/actor/time atomically, and creates a warning notification only when decision = warning.
 - The warning notification must use neutral, policy-specific wording and link to an authenticated enforcement detail/appeal screen. Never include reporter identity.
-- Appeals must be submitted by the target user and linked to the enforcement record. The appeal must not silently erase the original decision.
+- Appeals are submitted by the target user and linked to the enforcement record. A moderator separately reviews the appeal, records `upheld` or `overturned` plus a reason and reviewer/time, and sends a result notification. The original warning record is retained.
 
 ### Required tests
 
@@ -63,7 +63,7 @@ The report row is evidence of a report only. Enforcement is a separate, auditabl
 9. no_violation/dismissed decisions create no warning notification.
 10. Reporter identity and report description are not exposed to the reported user.
 11. Target user can submit an appeal; another user cannot.
-12. Repeated decision calls cannot duplicate warning notifications.
+12. Repeated decision calls cannot duplicate warning notifications.\n13. Only an authorized moderator can review an appeal; a repeated appeal review is rejected.\n14. Null decisions/outcomes and unknown warning policy categories are rejected.\n15. Only the Owner can list and change Admin moderation grants.
 
 ### Complaint/moderation backend implementation status (draft, not deployed)
 
@@ -73,10 +73,10 @@ The report row is evidence of a report only. Enforcement is a separate, auditabl
 - Reporters can read only their own reports. Reported users cannot read the report row or reporter details. Moderators can list reports only through the permission-checked RPC.
 - `decide_protection_report` rechecks active Owner or active Admin + active Owner grant on every call, locks the report, records the decision/reason/actor/time, and prevents a second decision. Only a `warning` decision creates `protection_warning`.
 - The warned user can read their enforcement detail and submit one appeal. The appeal is retained on the enforcement record; it does not erase the original decision.
-- Isolated PostgreSQL test: `tests/sql/protection-reports-moderation-appeals-test.sql`, wired into the draft CI workflow. CI result is pending.
+- Isolated PostgreSQL tests cover report privacy, Owner/Admin permission checks, warning decisions, appeal submission/review, result notifications, and invalid decision values. CI run #1212 passed before the latest null/invalid-input hardening; a fresh run is pending.
 - Android now exposes **Report user** from a message conversation. The form submits through the authenticated `submit_protection_report` RPC, validates category and description locally, and uses the conversation participant ID plus linked job ID. The database independently verifies both accounts are participants in that conversation.
 - Warning notification rows now include their type and target metadata in the Android model. Opening a `protection_warning` detail offers **Appeal this warning**; the appeal is submitted through the authenticated `submit_protection_appeal` RPC and the original warning remains in the audit record.
-- This work is still draft-only. The latest CI run must pass; Android physical-device tests, a real backend deployment, moderation dashboard/decision UI, and end-to-end notification delivery remain pending.
+- The Owner Dashboard now includes a Moderation tab for authorized Owner/Moderator accounts: pending complaints, linked job/contract identifiers, decision reason/category controls, pending appeals, and appeal outcome controls. The Primary Owner also has a grant/revoke list for active Admin accounts. The browser UI checks capability before showing the queue, and every database RPC independently rechecks permission.\n- Evidence-file upload/preview is not implemented; moderators currently review written complaint details and linked job/contract references.\n- This work is still draft-only. Android physical-device tests, real backend deployment, actual notification delivery, and complete end-to-end tests remain pending. Do not merge PR #49 or deploy the migrations until the Owner explicitly approves.
 
 ## 2. Support conversations and replies
 
