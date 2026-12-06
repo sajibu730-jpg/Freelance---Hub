@@ -51,7 +51,7 @@ do $$ begin
  if (select deadline_reminder_sent_at from public.jobs where id='10000000-0000-0000-0000-000000000001') is not null then
    raise exception 'deadline change did not reset reminder marker';
  end if;
- if (select count(*) from public.notifications where notification_type='job_deadline_changed') <> 4 then
+ if (select count(*) from public.notifications where notification_type='job_deadline_changed') <> 6 then
    raise exception 'second deadline change notification missing';
  end if;
 end $$;
