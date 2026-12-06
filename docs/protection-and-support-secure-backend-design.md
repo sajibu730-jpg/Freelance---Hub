@@ -115,11 +115,20 @@ Support data is private. Enable RLS; revoke direct writes. Authenticated users c
 9. User cannot open another user's support detail by changing an ID.
 10. Support reply remains available in-app if outbound email delivery fails.
 
-## 3. Implementation gates
+## 3. Job deadline edit audit
+
+- The current remote Job Post flow collects a date and sends `deadline_at` as an ISO-8601 UTC timestamp.
+- The remote Job Details screen displays `deadline_at` and provides owner-only Pause/Reopen/Close controls.
+- A repository-wide inspection of the current Android `MainActivity.kt` found no separate remote Job Edit screen or job-update method. The text “Edit Job Requirements” belongs to the Post Job preview step, not a persisted edit workflow.
+- Therefore, the backend Deadline Changed trigger exists in the draft migration, but a user-facing edit path that changes `deadline_at` is not yet implemented or verified. Do not mark Deadline Changed complete until an owner can edit an existing job, save the new deadline, and verify the recipient notification.
+- The date-only Job Post field currently maps to 23:59:59 UTC. A future edit UI must preserve the same explicit timezone rule or use a user-selected timezone consistently.
+
+## 4. Implementation gates
 
 - Build and test the SQL migrations against isolated disposable PostgreSQL databases in CI.
 - Run Supabase security advisors before any production deployment.
 - Confirm the actual Owner/Moderation role model before enabling decision RPCs; current known `app_admins` roles are owner/admin, so the exact moderation permission model must be deliberately defined rather than assumed.
 - Confirm the inbound email provider and verified webhook configuration before enabling inbound email or acknowledgement.
 - Implement Android report submission, appeal, Support inbox, and authenticated detail screens only against the finalized API contract.
+- Implement and test the existing-job deadline edit path before claiming Deadline Changed is end-to-end complete.
 - Do not deploy migrations, merge PR #49, send external email, or alter production until explicitly approved.
