@@ -2956,7 +2956,11 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
             title={Text("Message freelancer")},
             text={
                 Column{
-                    Text("As the Client, you send the first message. The Freelancer can reply after receiving it.")
+                    Text("As the Client, you send the first message. The Freelancer can reply after receiving it. Your message will be translated into English before it is sent.")
+                    if (error.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value=firstMessageText,
@@ -2995,7 +2999,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                             }
                         }
                     }
-                ){Text(if(firstMessageBusy)"Sending…" else "Send first message")}
+                ){Text(if(firstMessageBusy)"Translating & sending…" else "Send first message")}
             },
             dismissButton={
                 TextButton(enabled=!firstMessageBusy,onClick={firstMessageOpen=false}){Text("Cancel")}
@@ -4107,7 +4111,7 @@ fun RemoteCommunicationScreen(role: UserRole){
                             .onFailure { error = it.message ?: "Unable to send message." }
                         sending = false
                     }
-                }, enabled = !sending && body.trim().isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(if (sending) "Sending…" else "Send") }
+                }, enabled = !sending && body.trim().isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(if (sending) "Translating & sending…" else "Send") }
             }
         }
     }
