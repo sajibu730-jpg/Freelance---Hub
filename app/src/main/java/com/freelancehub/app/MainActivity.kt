@@ -2067,7 +2067,7 @@ Scaffold(bottomBar={
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
-            tab==3->RemoteCommunicationScreen()
+            tab==3->RemoteCommunicationScreen(role)
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }}
     }
@@ -3890,7 +3890,7 @@ Button(
 }
 
 @Composable
-fun RemoteCommunicationScreen(){
+fun RemoteCommunicationScreen(role: UserRole){
     val context = LocalContext.current
     val config = remember { RuntimeBackendConfig.current() }
     val tokenStore = remember { TokenStore(context.applicationContext) }
@@ -3900,7 +3900,6 @@ fun RemoteCommunicationScreen(){
         ) { tokenStore.readAccessToken() } else null
     }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
-    var notifications by remember { mutableStateOf<List<RemoteNotification>>(emptyList()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     var body by remember { mutableStateOf("") }
@@ -3923,8 +3922,8 @@ fun RemoteCommunicationScreen(){
         if (repo == null) return@LaunchedEffect
         loading = true
         error = ""
-        runCatching { withContext(Dispatchers.IO) { repo.listConversations() to repo.listNotifications() } }
-            .onSuccess { (c, n) -> conversations = c; notifications = n }
+        runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
+            .onSuccess { c -> conversations = c }
             .onFailure { error = it.message ?: "Unable to load communication data." }
         loading = false
     }
@@ -3938,7 +3937,7 @@ fun RemoteCommunicationScreen(){
     }
 
     Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Messages & Notifications", style = MaterialTheme.typography.headlineSmall)
+        Text("Messages", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
         if (repo == null) {
             Text("Production backend is not configured. Remote communication is disabled.", color = MaterialTheme.colorScheme.error)
@@ -3958,21 +3957,6 @@ fun RemoteCommunicationScreen(){
                         if (conversation.jobId.isNotBlank()) Text("Job: ${conversation.jobId}")
                         if (conversation.lastMessage.isNotBlank()) Text(conversation.lastMessage.take(120), style = MaterialTheme.typography.bodySmall)
                         if (conversation.unreadCount > 0) Text("${conversation.unreadCount} unread", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text("Notifications", style = MaterialTheme.typography.titleLarge)
-            notifications.take(10).forEach { n ->
-                ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(n.title, style = MaterialTheme.typography.titleMedium)
-                        Text(n.message)
-                        if (!n.read) TextButton(onClick = {
-                            scope.launch { runCatching { withContext(Dispatchers.IO) { repo.markNotificationRead(n.id) } }
-                                .onSuccess { notifications = notifications.map { x -> if (x.id == n.id) x.copy(read = true) else x } }
-                                .onFailure { error = it.message ?: "Unable to mark notification as read." } }
-                        }) { Text("Mark read") }
                     }
                 }
             }
@@ -4005,19 +3989,29 @@ fun RemoteCommunicationScreen(){
                     }
                 }
             }
-            OutlinedTextField(body, { body = it }, label = { Text("Write a message") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = {
-                val text = body.trim()
-                if (text.isBlank()) return@Button
-                sending = true; error = ""
-                scope.launch {
-                    runCatching { withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, text) } }
-                        .onSuccess { sent -> messages = messages + sent; body = "" }
-                        .onFailure { error = it.message ?: "Unable to send message." }
-                    sending = false
-                }
-            }, enabled = !sending && body.trim().isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(if (sending) "Sending…" else "Send") }
+            val clientHasStarted = messages.any { it.senderId == if (role == UserRole.FREELANCER) conversation.participantId else "" }
+            val canReply = role == UserRole.CLIENT || clientHasStarted
+            if (!canReply) {
+                Text(
+                    "The client must send the first message. You can reply after the client messages you.",
+                    color = MaterialTheme.colorScheme.secondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            } else {
+                OutlinedTextField(body, { body = it }, label = { Text("Write a message") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = {
+                    val text = body.trim()
+                    if (text.isBlank()) return@Button
+                    sending = true; error = ""
+                    scope.launch {
+                        runCatching { withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, text) } }
+                            .onSuccess { sent -> messages = messages + sent; body = "" }
+                            .onFailure { error = it.message ?: "Unable to send message." }
+                        sending = false
+                    }
+                }, enabled = !sending && body.trim().isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(if (sending) "Sending…" else "Send") }
+            }
         }
     }
 
