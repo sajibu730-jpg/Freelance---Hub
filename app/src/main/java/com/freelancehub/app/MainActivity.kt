@@ -2976,7 +2976,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                     scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, "closed")}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status="closed");statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not close job.";statusBusy=false}}}
                 },modifier=Modifier.fillMaxWidth()){Text(if(statusBusy)"Updating…" else "Close job")}
             }
-            Button(onClick={proposalsOpen=true},modifier=Modifier.fillMaxWidth(),enabled=current.status.equals("open",true)){Text("View proposals")}
+            Button(onClick={proposalsOpen=true},modifier=Modifier.fillMaxWidth()){Text("View proposals")}
             if(current.status!=JobStatus.CLOSED){
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick={reviewOpen=true},modifier=Modifier.fillMaxWidth()){Text("Review submitted work")}
