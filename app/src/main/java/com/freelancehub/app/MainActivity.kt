@@ -2913,7 +2913,8 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     var deadlineBusy by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     val communicationConfig=remember{RuntimeBackendConfig.current()}
-    val communicationTokenStore=remember{TokenStore(LocalContext.current.applicationContext)}
+    val communicationContext=LocalContext.current.applicationContext
+    val communicationTokenStore=remember(communicationContext){TokenStore(communicationContext)}
     val communicationRepo=remember(communicationConfig){
         if(communicationConfig.isConfigured()) RemoteCommunicationRepository(SecureApiClient(communicationConfig)){communicationTokenStore.readAccessToken()} else null
     }
