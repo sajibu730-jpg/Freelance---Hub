@@ -105,7 +105,7 @@ begin
   end;
 end $$;
 
--- A report is not a warning and emits no notification.
+-- A report emits a neutral receipt notification, but never a warning or enforcement record.
 do $$
 begin
   if (select count(*) from public.notifications where notification_type='protection_report_received') <> 1 then
