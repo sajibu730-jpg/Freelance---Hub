@@ -65,6 +65,17 @@ The report row is evidence of a report only. Enforcement is a separate, auditabl
 11. Target user can submit an appeal; another user cannot.
 12. Repeated decision calls cannot duplicate warning notifications.
 
+### Complaint/moderation backend implementation status (draft, not deployed)
+
+- Migration: `supabase/migrations/20261206140000_protection_reports_moderation_appeals.sql`.
+- `submit_protection_report` authenticates the reporter, rejects self-reports, validates category/description and any supplied job/contract relationship, and records the report without creating enforcement.
+- On successful receipt, only the reported account receives a neutral `protection_report_received` notification. It contains no reporter identity or complaint description and explicitly states that no decision has been made. This is distinct from a warning.
+- Reporters can read only their own reports. Reported users cannot read the report row or reporter details. Moderators can list reports only through the permission-checked RPC.
+- `decide_protection_report` rechecks active Owner or active Admin + active Owner grant on every call, locks the report, records the decision/reason/actor/time, and prevents a second decision. Only a `warning` decision creates `protection_warning`.
+- The warned user can read their enforcement detail and submit one appeal. The appeal is retained on the enforcement record; it does not erase the original decision.
+- Isolated PostgreSQL test: `tests/sql/protection-reports-moderation-appeals-test.sql`, wired into the draft CI workflow. CI result is pending.
+- This backend is not deployed. Android complaint entry, notification deep-link/detail, moderation dashboard, appeal UI, physical-device tests, and final end-to-end verification remain pending.
+
 ## 2. Support conversations and replies
 
 ### Data model
