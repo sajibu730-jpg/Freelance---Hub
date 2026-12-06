@@ -58,6 +58,7 @@ begin
     raise exception 'Freelancer unexpectedly created a conversation';
   exception when others then
     if sqlerrm = 'Freelancer unexpectedly created a conversation' then raise; end if;
+    if sqlerrm not like '%Only the Client on an active contract%' then raise; end if;
   end;
 end
 $$;
