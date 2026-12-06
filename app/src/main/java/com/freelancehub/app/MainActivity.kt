@@ -4121,6 +4121,16 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
     var menuNotificationId by remember { mutableStateOf<String?>(null) }
     var confirmDeleteNotification by remember { mutableStateOf<RemoteNotification?>(null) }
     var selectedNotification by remember { mutableStateOf<RemoteNotification?>(null) }
+    var appealTarget by remember { mutableStateOf<RemoteNotification?>(null) }
+    var appealReason by remember { mutableStateOf("") }
+    var submittingAppeal by remember { mutableStateOf(false) }
+    var appealSubmittedFor by remember { mutableStateOf<String?>(null) }
+    var appealMessage by remember { mutableStateOf("") }
+    val protectionRepo = remember(config) {
+        if (config.isConfigured()) RemoteProtectionRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
     val scope = rememberCoroutineScope()
 
     fun loadNotifications() {
@@ -4207,6 +4217,27 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                             style = MaterialTheme.typography.labelMedium,
                             color = muted
                         )
+                        if (selectedNotification!!.notificationType == "protection_warning" &&
+                            selectedNotification!!.targetType == "protection_enforcement" &&
+                            !selectedNotification!!.targetId.isNullOrBlank()
+                        ) {
+                            Spacer(Modifier.height(14.dp))
+                            if (appealSubmittedFor == selectedNotification!!.targetId) {
+                                Text("Your appeal has been submitted for review.", color = androidx.compose.ui.graphics.Color(0xFF18794E))
+                            } else {
+                                Button(
+                                    onClick = {
+                                        appealReason = ""
+                                        appealMessage = ""
+                                        appealTarget = selectedNotification
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Appeal this warning") }
+                            }
+                        }
+                        if (appealMessage.isNotBlank()) {
+                            Text(appealMessage, color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             } else {
@@ -4336,6 +4367,57 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
             },
             dismissButton = {
                 TextButton(onClick = { confirmDeleteNotification = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    appealTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!submittingAppeal) appealTarget = null },
+            title = { Text("Appeal warning") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Explain why you believe this warning should be reviewed. Your appeal will be attached to the original moderation record.")
+                    OutlinedTextField(
+                        value = appealReason,
+                        onValueChange = { appealReason = it.take(3000) },
+                        label = { Text("Your appeal") },
+                        minLines = 4,
+                        supportingText = { Text("${appealReason.length}/3000 (minimum 20)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !submittingAppeal && appealReason.trim().length in 20..3000,
+                    onClick = {
+                        val enforcementId = target.targetId ?: return@TextButton
+                        val protection = protectionRepo
+                        if (protection == null) {
+                            appealMessage = "Appeal service is not configured."
+                            return@TextButton
+                        }
+                        submittingAppeal = true
+                        appealMessage = ""
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    protection.submitAppeal(enforcementId, appealReason)
+                                }
+                            }.onSuccess {
+                                appealSubmittedFor = enforcementId
+                                appealTarget = null
+                            }.onFailure {
+                                appealMessage = it.message ?: "Unable to submit appeal."
+                            }
+                            submittingAppeal = false
+                        }
+                    }
+                ) { Text(if (submittingAppeal) "Submitting…" else "Submit appeal") }
+            },
+            dismissButton = {
+                TextButton(enabled = !submittingAppeal, onClick = { appealTarget = null }) { Text("Cancel") }
             }
         )
     }
