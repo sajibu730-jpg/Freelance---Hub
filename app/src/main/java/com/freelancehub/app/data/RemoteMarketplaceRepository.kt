@@ -78,6 +78,29 @@ fun listJobs(limit: Int = 20, cursor: String? = null): List<RemoteJob> {
         }
     }
 
+    fun updateJobDeadline(jobId: String, deadlineAt: String) {
+        require(jobId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Invalid job id" }
+        val parsed = java.time.Instant.parse(deadlineAt)
+        require(parsed.isAfter(java.time.Instant.now())) { "Choose a future deadline." }
+        val token = accessTokenProvider()?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Please sign in again.")
+        val payload = JSONObject().put("deadline_at", parsed.toString())
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        val response = client.readJsonResponse(
+            client.openJsonPatch(
+                "/rest/v1/jobs?id=eq.$jobId&select=id,deadline_at",
+                payload,
+                token,
+                SecureApiClient.newIdempotencyKey(),
+                preferRepresentation = true
+            )
+        )
+        val rows = JSONArray(String(response, StandardCharsets.UTF_8))
+        if (rows.length() != 1 || rows.getJSONObject(0).optString("deadline_at") != parsed.toString()) {
+            throw IllegalStateException("The server did not confirm the job deadline update.")
+        }
+    }
+
     fun hasSubmittedProposal(jobId: String, freelancerId: String): Boolean {
         require(jobId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Invalid job id" }
         require(freelancerId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Invalid freelancer id" }
