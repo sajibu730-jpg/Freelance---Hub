@@ -70,6 +70,14 @@ android {
 
     buildTypes {
         getByName("debug") {
+            // Enable R8 shrinking/optimization for the distributable debug APK.
+            // This removes unreachable bytecode/resources without removing app features.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             if (ciDebugKeystorePath.isNotBlank()) {
                 signingConfig = signingConfigs.getByName("ciDebug")
             }
