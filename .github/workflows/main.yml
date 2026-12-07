@@ -7,6 +7,7 @@ on:
     branches:
       - main
       - feat/separate-messages-client-first
+      - test/apk-size-release-shrinking
   pull_request:
     branches:
       - main
