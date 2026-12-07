@@ -54,17 +54,42 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Prepare and validate stable CI debug keystore
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.FREELANCE_HUB_DEBUG_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.FREELANCE_HUB_DEBUG_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" ]]; then
+            echo "::error::Required repository secrets for stable CI debug signing are missing."
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/freelance-hub-ci-debug.p12"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storetype PKCS12 \
+            -storepass "$KEYSTORE_PASSWORD" -alias freelance-hub-ci-debug >/dev/null
+          echo "FREELANCE_HUB_DEBUG_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "Stable CI debug keystore validated."
+
       - name: Build APK
         env:
           FREELANCE_HUB_API_URL: https://imffbmwdlenhmhxopwoq.supabase.co
           FREELANCE_HUB_PROJECT_ID: imffbmwdlenhmhxopwoq
           FREELANCE_HUB_SUPABASE_ANON_KEY: ${{ secrets.FREELANCE_HUB_SUPABASE_ANON_KEY }}
+          FREELANCE_HUB_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.FREELANCE_HUB_DEBUG_KEYSTORE_PASSWORD }}
+          FREELANCE_HUB_DEBUG_KEYSTORE_ALIAS: freelance-hub-ci-debug
         run: gradle assembleDebug :owner-console:assembleDebug --stacktrace
+
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/freelance-hub-ci-debug.p12"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Freelance-Hub-debug-apk
+          name: Freelance-Hub-debug-apk-${{ github.event_name == 'pull_request' && 'PR-VALIDATION-ONLY' || 'STABLE-SIGNING' }}
           path: app/build/outputs/apk/debug/*.apk
 
       - name: Upload Owner Dashboard APK
