@@ -10,6 +10,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/separate-messages-client-first
   workflow_dispatch:
 
 permissions:
