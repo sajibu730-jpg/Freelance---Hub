@@ -7,6 +7,7 @@ on:
     branches:
       - main
       - feat/separate-messages-client-first
+      - fix/stable-ci-debug-signing
   pull_request:
     branches:
       - main
