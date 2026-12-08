@@ -67,6 +67,34 @@ class RemoteAccountRepository(
         )
     }
 
+    /** Loads another account's safe public profile fields (Client or Freelancer). */
+    fun getPublicProfile(profileId: String): RemotePublicProfile {
+        require(profileId.matches(Regex("^[0-9a-fA-F-]{36}$")))
+        val token = accessTokenProvider()
+            ?: throw IllegalStateException("Please sign in to view profiles")
+        val payload = JSONObject().put("p_profile_id", profileId)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        val bytes = client.readJsonResponse(
+            client.openJsonPost(
+                "/rest/v1/rpc/get_public_profile",
+                payload,
+                token,
+                SecureApiClient.newIdempotencyKey()
+            )
+        )
+        val value = JSONObject(String(bytes, StandardCharsets.UTF_8))
+        return RemotePublicProfile(
+            id = value.getString("id"),
+            displayName = value.optString("display_name"),
+            photoPath = value.optString("photo_url").takeIf { it.isNotBlank() },
+            coverPhotoUrl = value.optString("cover_photo_url").takeIf { it.isNotBlank() },
+            country = value.optString("country"),
+            bio = value.optString("bio"),
+            capabilities = value.optString("capabilities"),
+            skills = value.optString("skills")
+        )
+    }
+
     /** Loads the explicitly public profile payload through the authenticated RPC. */
     fun getPublicFreelancerProfile(freelancerId: String): RemotePublicFreelancerProfile {
         require(freelancerId.matches(Regex("^[0-9a-fA-F-]{36}$")))
@@ -440,4 +468,17 @@ data class RemotePublicFreelancerReview(
     val rating: Int,
     val reviewText: String,
     val createdAt: String
+)
+
+
+/** Public fields only. Private contact details are intentionally absent. */
+data class RemotePublicProfile(
+    val id: String,
+    val displayName: String,
+    val photoPath: String?,
+    val coverPhotoUrl: String?,
+    val country: String,
+    val bio: String,
+    val capabilities: String,
+    val skills: String
 )
