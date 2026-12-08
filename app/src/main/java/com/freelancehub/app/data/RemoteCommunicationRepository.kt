@@ -138,6 +138,47 @@ class RemoteCommunicationRepository(
         }
     }
 
+    data class UserBlockStatus(val iBlockedThem: Boolean, val theyBlockedMe: Boolean)
+
+    fun getUserBlockStatus(otherUserId: String): UserBlockStatus {
+        requireUuid(otherUserId)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("p_other_user_id", otherUserId)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        val bytes = client.readJsonResponse(client.openJsonPost(
+            "/rest/v1/rpc/get_user_block_status", payload, token,
+            SecureApiClient.newIdempotencyKey()
+        ))
+        val rows = JSONArray(String(bytes, StandardCharsets.UTF_8))
+        val row = rows.optJSONObject(0) ?: throw IllegalStateException("Unable to read block status.")
+        return UserBlockStatus(
+            iBlockedThem = row.optBoolean("i_blocked_them"),
+            theyBlockedMe = row.optBoolean("they_blocked_me")
+        )
+    }
+
+    fun blockUser(otherUserId: String) {
+        requireUuid(otherUserId)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("p_other_user_id", otherUserId)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        client.readJsonResponse(client.openJsonPost(
+            "/rest/v1/rpc/block_user", payload, token,
+            SecureApiClient.newIdempotencyKey()
+        ))
+    }
+
+    fun unblockUser(otherUserId: String) {
+        requireUuid(otherUserId)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("p_other_user_id", otherUserId)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        client.readJsonResponse(client.openJsonPost(
+            "/rest/v1/rpc/unblock_user", payload, token,
+            SecureApiClient.newIdempotencyKey()
+        ))
+    }
+
     fun deleteMessage(messageId: String): Boolean {
         requireUuid(messageId)
         val token = requireAccessToken()
