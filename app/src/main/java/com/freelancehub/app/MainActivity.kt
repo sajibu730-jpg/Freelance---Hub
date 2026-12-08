@@ -3192,7 +3192,11 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
 
     LaunchedEffect(j.id){
         runCatching{refreshProposals()}
-            .onFailure{e->error=    if (showFullFreelancerProfile && selectedFreelancerProfile != null) {
+            .onFailure{e->error=e.message?:"Unable to load proposals."}
+        loading=false
+    }
+
+    if (showFullFreelancerProfile && selectedFreelancerProfile != null) {
         RemotePublicFreelancerProfileScreen(
             freelancerId = selectedFreelancerProfile!!.id,
             account = account,
