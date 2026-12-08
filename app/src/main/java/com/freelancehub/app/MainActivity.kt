@@ -3135,7 +3135,15 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     var selectedFreelancerProfile by remember{mutableStateOf<RemotePublicFreelancerProfile?>(null)}
     var accepting by remember{mutableStateOf(false)}
     var success by remember{mutableStateOf("")}
+    var profileMessageBusy by remember{mutableStateOf(false)}
+    var profileMessageNotice by remember{mutableStateOf("")}
     val scope=rememberCoroutineScope()
+    val messageConfig=remember{RuntimeBackendConfig.current()}
+    val messageContext=LocalContext.current.applicationContext
+    val messageTokenStore=remember(messageContext){TokenStore(messageContext)}
+    val profileMessageRepo=remember(messageConfig){
+        if(messageConfig.isConfigured()) RemoteCommunicationRepository(SecureApiClient(messageConfig)){messageTokenStore.readAccessToken()} else null
+    }
 
     suspend fun refreshProposals(){
         val loaded = withContext(Dispatchers.IO){ marketplace.listProposalsForJob(j.id) }
@@ -3218,9 +3226,36 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                             }
                         }
                     }
+                    if(profileMessageNotice.isNotBlank()) {
+                        Text(profileMessageNotice,color=MaterialTheme.colorScheme.primary)
+                    }
                 }
             },
-            confirmButton={TextButton(onClick={selectedFreelancerProfile=null}){Text("Close")}}
+            confirmButton={
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        enabled=!profileMessageBusy && j.status.equals("open",true) && profileMessageRepo!=null,
+                        onClick={
+                            profileMessageBusy=true
+                            profileMessageNotice=""
+                            scope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        profileMessageRepo?.startClientConversation(j.id)
+                                            ?: error("Messaging is not configured.")
+                                    }
+                                }.onSuccess {
+                                    profileMessageNotice="Conversation created. Open Profile → Messages to continue."
+                                }.onFailure {
+                                    profileMessageNotice=it.message ?: "Unable to start this conversation."
+                                }
+                                profileMessageBusy=false
+                            }
+                        }
+                    ) { Text(if(profileMessageBusy) "Starting…" else "Message") }
+                    TextButton(onClick={selectedFreelancerProfile=null}){Text("Close")}
+                }
+            }
         )
     }
 
