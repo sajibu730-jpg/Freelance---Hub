@@ -110,7 +110,7 @@ begin
 end $$;
 
 -- Freelancer blocks Client: both existing-conversation send directions must fail.
-do $
+do $$
 begin
   begin
     insert into public.messages(conversation_id,sender_id,body)
@@ -120,10 +120,10 @@ begin
     if sqlerrm='Blocked Freelancer unexpectedly sent a message' then raise; end if;
     if sqlerrm not like '%one user has blocked the other%' then raise; end if;
   end;
-end $;
+end $$;
 
 select set_config('request.jwt.claim.sub','30000000-0000-0000-0000-000000000001',true);
-do $
+do $$
 begin
   begin
     insert into public.messages(conversation_id,sender_id,body)
@@ -133,10 +133,10 @@ begin
     if sqlerrm='Blocked Client unexpectedly sent a message' then raise; end if;
     if sqlerrm not like '%one user has blocked the other%' then raise; end if;
   end;
-end $;
+end $$;
 
 -- Client cannot start another conversation while Freelancer's block is active.
-do $
+do $$
 begin
   begin
     perform public.start_client_conversation('20000000-0000-0000-0000-000000000001');
