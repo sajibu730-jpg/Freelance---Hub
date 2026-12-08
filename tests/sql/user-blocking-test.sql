@@ -64,7 +64,7 @@ begin
     if sqlerrm not like '%one user has blocked the other%' then raise; end if;
   end;
 end $;
-do $$
+do $
 declare s record;
 begin
   select * into s from public.get_user_block_status('40000000-0000-0000-0000-000000000001');
