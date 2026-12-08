@@ -5070,6 +5070,7 @@ fun RemotePublicClientProfileScreen(
     var messageBusy by remember { mutableStateOf(false) }
     var messageNotice by remember { mutableStateOf("") }
     var openedConversationId by remember { mutableStateOf<String?>(null) }
+    var messagingBlocked by remember(clientId) { mutableStateOf(false) }
 
     LaunchedEffect(clientId) {
         withContext(Dispatchers.IO) {
@@ -5082,7 +5083,8 @@ fun RemotePublicClientProfileScreen(
                         }.getOrNull()
                     }
                     val c = loaded.coverPhotoUrl?.let { url -> loadRemoteCoverBitmap(url) }
-                    withContext(Dispatchers.Main) { profile = loaded; photo = p; cover = c; loading = false }
+                    val blocked = runCatching { messageRepo?.getUserBlockStatus(clientId)?.let { it.iBlockedThem || it.theyBlockedMe } ?: false }.getOrDefault(false)
+                    withContext(Dispatchers.Main) { profile = loaded; photo = p; cover = c; messagingBlocked = blocked; loading = false }
                 }
                 .onFailure { e ->
                     withContext(Dispatchers.Main) { error = e.message ?: "Unable to load Client profile."; loading = false }
@@ -5147,11 +5149,12 @@ fun RemotePublicClientProfileScreen(
         }
         TextButton(onClick = back) { Text("Back") }
         if (profile != null) {
+            RemoteBlockControls(clientId, messageRepo) { status -> messagingBlocked = status.iBlockedThem || status.theyBlockedMe }
             if (messageNotice.isNotBlank()) {
                 Text(messageNotice, color = MaterialTheme.colorScheme.error)
             }
             Button(
-                enabled = !messageBusy && messageRepo != null,
+                enabled = !messageBusy && messageRepo != null && !messagingBlocked,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     messageBusy = true
@@ -5193,6 +5196,7 @@ fun RemotePublicFreelancerProfileScreen(
     var messageBusy by remember { mutableStateOf(false) }
     var messageNotice by remember { mutableStateOf("") }
     var openedConversationId by remember { mutableStateOf<String?>(null) }
+    var messagingBlocked by remember(freelancerId) { mutableStateOf(false) }
     var profile by remember(freelancerId) { mutableStateOf<RemotePublicFreelancerProfile?>(null) }
     var loading by remember(freelancerId) { mutableStateOf(true) }
     var error by remember(freelancerId) { mutableStateOf("") }
@@ -5202,7 +5206,10 @@ fun RemotePublicFreelancerProfileScreen(
     LaunchedEffect(freelancerId) {
         withContext(Dispatchers.IO) {
             runCatching { account.getPublicFreelancerProfile(freelancerId) }
-                .onSuccess { loaded -> withContext(Dispatchers.Main) { profile = loaded; loading = false } }
+                .onSuccess { loaded ->
+                    val blocked = runCatching { messageRepo?.getUserBlockStatus(freelancerId)?.let { it.iBlockedThem || it.theyBlockedMe } ?: false }.getOrDefault(false)
+                    withContext(Dispatchers.Main) { profile = loaded; messagingBlocked = blocked; loading = false }
+                }
                 .onFailure { failure -> withContext(Dispatchers.Main) { error = failure.message ?: "Unable to load freelancer profile."; loading = false } }
         }
     }
@@ -5354,9 +5361,10 @@ fun RemotePublicFreelancerProfileScreen(
             }
         }
         TextButton(onClick = back) { Text("Back") }
+        RemoteBlockControls(freelancerId, messageRepo) { status -> messagingBlocked = status.iBlockedThem || status.theyBlockedMe }
         if (messageNotice.isNotBlank()) Text(messageNotice, color = MaterialTheme.colorScheme.error)
         Button(
-            enabled = !messageBusy && messageRepo != null &&
+            enabled = !messageBusy && messageRepo != null && !messagingBlocked &&
                 (viewerRole == UserRole.FREELANCER || !jobId.isNullOrBlank()),
             modifier = Modifier.fillMaxWidth(),
             onClick = {
@@ -5381,6 +5389,85 @@ fun RemotePublicFreelancerProfileScreen(
         ) { Text(if (messageBusy) "Opening…" else "Message") }
     }
 }
+@Composable
+private fun RemoteBlockControls(
+    targetUserId: String,
+    repository: RemoteCommunicationRepository?,
+    onStatusChanged: (RemoteCommunicationRepository.UserBlockStatus) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var status by remember(targetUserId) { mutableStateOf<RemoteCommunicationRepository.UserBlockStatus?>(null) }
+    var busy by remember(targetUserId) { mutableStateOf(false) }
+    var notice by remember(targetUserId) { mutableStateOf("") }
+    var confirmAction by remember(targetUserId) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(targetUserId, repository) {
+        val loaded = runCatching { withContext(Dispatchers.IO) {
+            requireNotNull(repository) { "Messaging is not configured." }.getUserBlockStatus(targetUserId)
+        } }
+        loaded.onSuccess { status = it; onStatusChanged(it) }
+            .onFailure { notice = it.message ?: "Unable to load block status." }
+    }
+
+    val current = status
+    if (current != null) {
+        if (current.theyBlockedMe) {
+            Text("This user has blocked you. Messaging is unavailable.", color = MaterialTheme.colorScheme.error)
+        }
+        if (current.iBlockedThem) {
+            Text("You have blocked this user. Messaging is unavailable.")
+        }
+        OutlinedButton(
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { confirmAction = if (current.iBlockedThem) "unblock" else "block" }
+        ) {
+            Text(if (current.iBlockedThem) "Unblock User" else "Block User")
+        }
+    }
+    if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.error)
+    confirmAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) confirmAction = null },
+            title = { Text(if (action == "block") "Block this user?" else "Unblock this user?") },
+            text = {
+                Text(
+                    if (action == "block")
+                        "This will stop messaging between both accounts. You can unblock this user later."
+                    else "This user will be able to message you again, subject to the Client-first messaging rule."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            val result = runCatching {
+                                withContext(Dispatchers.IO) {
+                                    val repo = requireNotNull(repository) { "Messaging is not configured." }
+                                    if (action == "block") repo.blockUser(targetUserId) else repo.unblockUser(targetUserId)
+                                    repo.getUserBlockStatus(targetUserId)
+                                }
+                            }
+                            result.onSuccess {
+                                status = it
+                                onStatusChanged(it)
+                                notice = if (action == "block") "User blocked." else "User unblocked."
+                                confirmAction = null
+                            }.onFailure { notice = it.message ?: "Unable to update block status." }
+                            busy = false
+                        }
+                    }
+                ) { Text(if (busy) "Please wait…" else if (action == "block") "Block" else "Unblock") }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { confirmAction = null }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
 private fun formatMemberSince(createdAt: String): String {
     if (createdAt.isBlank()) return "Date unavailable"
     return runCatching {
