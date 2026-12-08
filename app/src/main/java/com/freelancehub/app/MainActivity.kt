@@ -2927,7 +2927,16 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     var firstMessageText by remember{mutableStateOf("")}
     var firstMessageBusy by remember{mutableStateOf(false)}
     var firstMessageNotice by remember{mutableStateOf("")}
+    var openedFirstMessageConversationId by remember{mutableStateOf<String?>(null)}
     var alreadySubmitted by remember{mutableStateOf(false)}
+    if (openedFirstMessageConversationId != null) {
+        RemoteCommunicationScreen(
+            role = UserRole.CLIENT,
+            initialConversationId = openedFirstMessageConversationId,
+            onBack = { openedFirstMessageConversationId = null }
+        )
+        return
+    }
     var proposalCheckLoaded by remember{mutableStateOf(false)}
     if (showClientProfile && role == UserRole.FREELANCER) {
         RemotePublicClientProfileScreen(
@@ -2992,12 +3001,14 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                                 if(contract.clientId!=me?.id || contract.freelancerId.isBlank()) throw IllegalStateException("This account cannot start this conversation.")
                                 val conversationId=communicationRepo!!.startClientConversation(current.id)
                                 communicationRepo.sendMessage(conversationId,MessageTranslator.translateToEnglish(firstMessageText.trim()))
-                            }.onSuccess{
+                                conversationId
+                            }.onSuccess{conversationId->
                                 withContext(Dispatchers.Main){
-                                    firstMessageNotice="Your first message was sent. The conversation is now available in Messages."
+                                    firstMessageNotice=""
                                     firstMessageText=""
                                     firstMessageBusy=false
                                     firstMessageOpen=false
+                                    openedFirstMessageConversationId=conversationId
                                 }
                             }.onFailure{e->
                                 withContext(Dispatchers.Main){
