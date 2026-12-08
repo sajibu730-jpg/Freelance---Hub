@@ -2067,7 +2067,7 @@ Scaffold(bottomBar={
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
-            tab==3->RemoteCommunicationScreen()
+            tab==3->RemoteCommunicationScreen(role)
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }}
     }
@@ -2912,11 +2912,21 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     var deadlineDraft by remember(current.id){mutableStateOf(current.deadlineAt?.take(10).orEmpty())}
     var deadlineBusy by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
+    val communicationConfig=remember{RuntimeBackendConfig.current()}
+    val communicationContext=LocalContext.current.applicationContext
+    val communicationTokenStore=remember(communicationContext){TokenStore(communicationContext)}
+    val communicationRepo=remember(communicationConfig){
+        if(communicationConfig.isConfigured()) RemoteCommunicationRepository(SecureApiClient(communicationConfig)){communicationTokenStore.readAccessToken()} else null
+    }
     var proposalOpen by remember{mutableStateOf(false)}
     var workOpen by remember{mutableStateOf(false)}
     var reviewOpen by remember{mutableStateOf(false)}
     var proposalsOpen by remember{mutableStateOf(false)}
     var assignedContract by remember{mutableStateOf<RemoteContract?>(null)}
+    var firstMessageOpen by remember{mutableStateOf(false)}
+    var firstMessageText by remember{mutableStateOf("")}
+    var firstMessageBusy by remember{mutableStateOf(false)}
+    var firstMessageNotice by remember{mutableStateOf("")}
     var alreadySubmitted by remember{mutableStateOf(false)}
     var proposalCheckLoaded by remember{mutableStateOf(false)}
     if(proposalOpen && role == UserRole.FREELANCER){RemoteProposalScreen(current,marketplace,back={proposalOpen=false}){proposalOpen=false};return}
@@ -2933,12 +2943,68 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                     runCatching{marketplace.hasSubmittedProposal(current.id,user.id)}
                         .onSuccess{alreadySubmitted=it;proposalCheckLoaded=true}
                         .onFailure{error=it.message?:"Unable to check your proposal status.";proposalCheckLoaded=true}
-                    runCatching{marketplace.getContractForJob(current.id)}
-                        .onSuccess{assignedContract=it}
-                        .onFailure{assignedContract=null}
                 }
+                runCatching{marketplace.getContractForJob(current.id)}
+                    .onSuccess{assignedContract=it}
+                    .onFailure{assignedContract=null}
             }.onFailure{error=it.message?:"Unable to load account."}
         }
+    }
+    if(firstMessageOpen){
+        AlertDialog(
+            onDismissRequest={if(!firstMessageBusy)firstMessageOpen=false},
+            title={Text("Message freelancer")},
+            text={
+                Column{
+                    Text("As the Client, you send the first message. The Freelancer can reply after receiving it. Your message will be translated into English before it is sent.")
+                    if (error.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value=firstMessageText,
+                        onValueChange={firstMessageText=it},
+                        label={Text("Write your first message")},
+                        minLines=3,
+                        enabled=!firstMessageBusy,
+                        modifier=Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton={
+                TextButton(
+                    enabled=!firstMessageBusy && firstMessageText.trim().isNotBlank() && communicationRepo!=null,
+                    onClick={
+                        firstMessageBusy=true
+                        firstMessageNotice=""
+                        scope.launch(Dispatchers.IO){
+                            runCatching{
+                                val contract=assignedContract ?: throw IllegalStateException("No active contract found.")
+                                if(contract.clientId!=me?.id || contract.freelancerId.isBlank()) throw IllegalStateException("This account cannot start this conversation.")
+                                val conversationId=communicationRepo!!.startClientConversation(current.id)
+                                communicationRepo.sendMessage(conversationId,MessageTranslator.translateToEnglish(firstMessageText.trim()))
+                            }.onSuccess{
+                                withContext(Dispatchers.Main){
+                                    firstMessageNotice="Your first message was sent. The conversation is now available in Messages."
+                                    firstMessageText=""
+                                    firstMessageBusy=false
+                                    firstMessageOpen=false
+                                }
+                            }.onFailure{e->
+                                withContext(Dispatchers.Main){
+                                    error=e.message?:"Could not send the first message."
+                                    firstMessageBusy=false
+                                }
+                            }
+                        }
+                    }
+                ){Text(if(firstMessageBusy)"Translating & sending…" else "Send first message")}
+            },
+            dismissButton={
+                TextButton(enabled=!firstMessageBusy,onClick={firstMessageOpen=false}){Text("Cancel")}
+            }
+        )
     }
     if(showDeadlineEdit){
         AlertDialog(
@@ -3041,6 +3107,14 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                     statusBusy=true;error=""
                     scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, "closed")}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status="closed");statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not close job.";statusBusy=false}}}
                 },modifier=Modifier.fillMaxWidth()){Text(if(statusBusy)"Updating…" else "Close job")}
+            }
+            if(me?.id==current.ownerId && assignedContract?.clientId==me?.id &&
+                assignedContract?.status.equals("active",ignoreCase=true)){
+                OutlinedButton(
+                    onClick={firstMessageOpen=true},
+                    modifier=Modifier.fillMaxWidth()
+                ){Text("Message assigned freelancer")}
+                if(firstMessageNotice.isNotBlank()) Text(firstMessageNotice,color=MaterialTheme.colorScheme.secondary)
             }
             Button(onClick={proposalsOpen=true},modifier=Modifier.fillMaxWidth()){Text("View proposals")}
             if(current.status!=JobStatus.CLOSED){
@@ -3890,7 +3964,7 @@ Button(
 }
 
 @Composable
-fun RemoteCommunicationScreen(){
+fun RemoteCommunicationScreen(role: UserRole){
     val context = LocalContext.current
     val config = remember { RuntimeBackendConfig.current() }
     val tokenStore = remember { TokenStore(context.applicationContext) }
@@ -3900,10 +3974,12 @@ fun RemoteCommunicationScreen(){
         ) { tokenStore.readAccessToken() } else null
     }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
-    var notifications by remember { mutableStateOf<List<RemoteNotification>>(emptyList()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     var body by remember { mutableStateOf("") }
+    var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var messageActionBusy by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -3923,8 +3999,8 @@ fun RemoteCommunicationScreen(){
         if (repo == null) return@LaunchedEffect
         loading = true
         error = ""
-        runCatching { withContext(Dispatchers.IO) { repo.listConversations() to repo.listNotifications() } }
-            .onSuccess { (c, n) -> conversations = c; notifications = n }
+        runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
+            .onSuccess { c -> conversations = c }
             .onFailure { error = it.message ?: "Unable to load communication data." }
         loading = false
     }
@@ -3938,7 +4014,7 @@ fun RemoteCommunicationScreen(){
     }
 
     Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Messages & Notifications", style = MaterialTheme.typography.headlineSmall)
+        Text("Messages", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
         if (repo == null) {
             Text("Production backend is not configured. Remote communication is disabled.", color = MaterialTheme.colorScheme.error)
@@ -3958,21 +4034,6 @@ fun RemoteCommunicationScreen(){
                         if (conversation.jobId.isNotBlank()) Text("Job: ${conversation.jobId}")
                         if (conversation.lastMessage.isNotBlank()) Text(conversation.lastMessage.take(120), style = MaterialTheme.typography.bodySmall)
                         if (conversation.unreadCount > 0) Text("${conversation.unreadCount} unread", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text("Notifications", style = MaterialTheme.typography.titleLarge)
-            notifications.take(10).forEach { n ->
-                ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(n.title, style = MaterialTheme.typography.titleMedium)
-                        Text(n.message)
-                        if (!n.read) TextButton(onClick = {
-                            scope.launch { runCatching { withContext(Dispatchers.IO) { repo.markNotificationRead(n.id) } }
-                                .onSuccess { notifications = notifications.map { x -> if (x.id == n.id) x.copy(read = true) else x } }
-                                .onFailure { error = it.message ?: "Unable to mark notification as read." } }
-                        }) { Text("Mark read") }
                     }
                 }
             }
@@ -3996,29 +4057,129 @@ fun RemoteCommunicationScreen(){
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 items(messages) { message ->
-                    ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    ElevatedCard(
+                        onClick = { if (!message.deleted) messageActionTarget = message },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    ) {
                         Column(Modifier.padding(12.dp)) {
                             Text(message.senderName.ifBlank { message.senderId }, style = MaterialTheme.typography.titleSmall)
-                            Text(message.body)
-                            
+                            if (message.deleted) {
+                                Text("This message was deleted", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodyMedium)
+                            } else {
+                                message.replyToMessageId?.let { replyId ->
+                                    messages.firstOrNull { it.id == replyId }?.let { original ->
+                                        Text(
+                                            "Replying to: " + if (original.deleted) "Deleted message" else original.body.take(100),
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                                Text(message.body)
+                                if (message.reactions.isNotEmpty()) {
+                                    Text(message.reactions.entries.joinToString("   ") { "${it.key} ${it.value}" }, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
                         }
                     }
                 }
             }
-            OutlinedTextField(body, { body = it }, label = { Text("Write a message") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = {
-                val text = body.trim()
-                if (text.isBlank()) return@Button
-                sending = true; error = ""
-                scope.launch {
-                    runCatching { withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, text) } }
-                        .onSuccess { sent -> messages = messages + sent; body = "" }
-                        .onFailure { error = it.message ?: "Unable to send message." }
-                    sending = false
+            val clientHasStarted = messages.any { it.senderId == if (role == UserRole.FREELANCER) conversation.participantId else "" }
+            val canReply = role == UserRole.CLIENT || clientHasStarted
+            if (!canReply) {
+                Text(
+                    "The client must send the first message. You can reply after the client messages you.",
+                    color = MaterialTheme.colorScheme.secondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            } else {
+                replyTarget?.let { target ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Replying to: " + target.body.take(70), style = MaterialTheme.typography.labelMedium)
+                        TextButton(onClick = { replyTarget = null }) { Text("Cancel") }
+                    }
                 }
-            }, enabled = !sending && body.trim().isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(if (sending) "Sending…" else "Send") }
+                OutlinedTextField(body, { body = it }, label = { Text(if (replyTarget == null) "Write a message" else "Write a reply") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = {
+                    val text = body.trim()
+                    if (text.isBlank()) return@Button
+                    sending = true; error = ""
+                    scope.launch {
+                        runCatching { withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, MessageTranslator.translateToEnglish(text), replyTarget?.id) } }
+                            .onSuccess { sent -> messages = messages + sent; body = ""; replyTarget = null }
+                            .onFailure { error = it.message ?: "Unable to send message." }
+                        sending = false
+                    }
+                }, enabled = !sending && body.trim().isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(if (sending) "Translating & sending…" else "Send") }
+            }
         }
+    }
+
+    messageActionTarget?.let { target ->
+        val activeConversation = selected
+        AlertDialog(
+            onDismissRequest = { if (!messageActionBusy) messageActionTarget = null },
+            title = { Text("Message options") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("React to this message")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("👍", "❤️", "😂", "😮", "😢", "🙏").forEach { emoji ->
+                            TextButton(
+                                enabled = !messageActionBusy,
+                                onClick = {
+                                    messageActionBusy = true
+                                    scope.launch {
+                                        runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).setMessageReaction(target.id, emoji) } }
+                                            .onSuccess {
+                                                activeConversation?.let { conversation ->
+                                                    messages = withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversation.id) }
+                                                }
+                                                messageActionTarget = null
+                                            }
+                                            .onFailure { error = it.message ?: "Unable to add reaction." }
+                                        messageActionBusy = false
+                                    }
+                                }
+                            ) { Text(emoji) }
+                        }
+                    }
+                    Text("Choose Reply to respond to this specific message.")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !messageActionBusy && !target.deleted,
+                    onClick = {
+                        replyTarget = target
+                        messageActionTarget = null
+                    }
+                ) { Text("Reply") }
+            },
+            dismissButton = {
+                Row {
+                    if (activeConversation != null && target.senderId != activeConversation.participantId && !target.deleted) {
+                        TextButton(
+                            enabled = !messageActionBusy,
+                            onClick = {
+                                messageActionBusy = true
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).deleteMessage(target.id) } }
+                                        .onSuccess {
+                                            messages = messages.map { item -> if (item.id == target.id) item.copy(deleted = true) else item }
+                                            messageActionTarget = null
+                                        }
+                                        .onFailure { error = it.message ?: "Unable to delete message." }
+                                    messageActionBusy = false
+                                }
+                            }
+                        ) { Text("Delete") }
+                    }
+                    TextButton(enabled = !messageActionBusy, onClick = { messageActionTarget = null }) { Text("Close") }
+                }
+            }
+        )
     }
 
     reportTarget?.let { target ->
