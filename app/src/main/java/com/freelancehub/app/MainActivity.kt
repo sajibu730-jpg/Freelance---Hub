@@ -5047,6 +5047,18 @@ fun RemotePublicClientProfileScreen(
     var cover by remember(clientId) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var loading by remember(clientId) { mutableStateOf(true) }
     var error by remember(clientId) { mutableStateOf("") }
+    val messageContext = LocalContext.current.applicationContext
+    val messageConfig = remember { RuntimeBackendConfig.current() }
+    val messageTokenStore = remember(messageContext) { TokenStore(messageContext) }
+    val messageRepo = remember(messageConfig) {
+        if (messageConfig.isConfigured()) RemoteCommunicationRepository(SecureApiClient(messageConfig)) {
+            messageTokenStore.readAccessToken()
+        } else null
+    }
+    val messageScope = rememberCoroutineScope()
+    var messageBusy by remember { mutableStateOf(false) }
+    var messageNotice by remember { mutableStateOf("") }
+    var openedConversationId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(clientId) {
         withContext(Dispatchers.IO) {
@@ -5065,6 +5077,15 @@ fun RemotePublicClientProfileScreen(
                     withContext(Dispatchers.Main) { error = e.message ?: "Unable to load Client profile."; loading = false }
                 }
         }
+    }
+
+    if (openedConversationId != null) {
+        RemoteCommunicationScreen(
+            role = UserRole.FREELANCER,
+            initialConversationId = openedConversationId,
+            onBack = { openedConversationId = null }
+        )
+        return
     }
 
     Column(
@@ -5114,6 +5135,30 @@ fun RemotePublicClientProfileScreen(
             }
         }
         TextButton(onClick = back) { Text("Back") }
+        if (profile != null) {
+            if (messageNotice.isNotBlank()) {
+                Text(messageNotice, color = MaterialTheme.colorScheme.error)
+            }
+            Button(
+                enabled = !messageBusy && messageRepo != null,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    messageBusy = true
+                    messageNotice = ""
+                    messageScope.launch {
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                val repo = requireNotNull(messageRepo) { "Messaging is not configured." }
+                                repo.findReplyableConversationWith(clientId)?.id
+                                    ?: throw IllegalStateException("Please wait for the Client to message you first.")
+                            }
+                        }.onSuccess { openedConversationId = it }
+                            .onFailure { messageNotice = it.message ?: "Unable to open this conversation." }
+                        messageBusy = false
+                    }
+                }
+            ) { Text(if (messageBusy) "Opening…" else "Message") }
+        }
     }
 }
 
