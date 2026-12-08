@@ -3508,9 +3508,11 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
 
     LaunchedEffect(Unit){reload()}
     if (showFreelancerProfile && contract != null) {
-        RemotePublicFreelancerProfileScreen(contract!!.freelancerId, account) {
-            showFreelancerProfile = false
-        }
+        RemotePublicFreelancerProfileScreen(
+            freelancerId = contract!!.freelancerId, account = account,
+            back = { showFreelancerProfile = false }, jobId = j.id,
+            viewerRole = UserRole.CLIENT
+        )
         return
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)){
@@ -5054,8 +5056,22 @@ private fun loadRemoteCoverBitmap(rawUrl: String): android.graphics.Bitmap? {
 fun RemotePublicFreelancerProfileScreen(
     freelancerId: String,
     account: RemoteAccountRepository,
-    back: () -> Unit
+    back: () -> Unit,
+    jobId: String? = null,
+    viewerRole: UserRole = UserRole.FREELANCER
 ) {
+    val messageContext = LocalContext.current.applicationContext
+    val messageConfig = remember { RuntimeBackendConfig.current() }
+    val messageTokenStore = remember(messageContext) { TokenStore(messageContext) }
+    val messageRepo = remember(messageConfig) {
+        if (messageConfig.isConfigured()) RemoteCommunicationRepository(SecureApiClient(messageConfig)) {
+            messageTokenStore.readAccessToken()
+        } else null
+    }
+    val messageScope = rememberCoroutineScope()
+    var messageBusy by remember { mutableStateOf(false) }
+    var messageNotice by remember { mutableStateOf("") }
+    var openedConversationId by remember { mutableStateOf<String?>(null) }
     var profile by remember(freelancerId) { mutableStateOf<RemotePublicFreelancerProfile?>(null) }
     var loading by remember(freelancerId) { mutableStateOf(true) }
     var error by remember(freelancerId) { mutableStateOf("") }
@@ -5090,6 +5106,12 @@ fun RemotePublicFreelancerProfileScreen(
                 }
             }
         }
+    }
+
+    if (openedConversationId != null) {
+        RemoteCommunicationScreen(role = viewerRole, initialConversationId = openedConversationId,
+            onBack = { openedConversationId = null })
+        return
     }
 
     Column(
@@ -5210,9 +5232,34 @@ fun RemotePublicFreelancerProfileScreen(
                 }
             }
         }
+        TextButton(onClick = back) { Text("Back") }
+        if (messageNotice.isNotBlank()) Text(messageNotice, color = MaterialTheme.colorScheme.error)
+        Button(
+            enabled = !messageBusy && messageRepo != null &&
+                (viewerRole == UserRole.FREELANCER || !jobId.isNullOrBlank()),
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                messageBusy = true
+                messageNotice = ""
+                messageScope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val repo = requireNotNull(messageRepo) { "Messaging is not configured." }
+                            if (viewerRole == UserRole.CLIENT) {
+                                repo.startClientConversation(requireNotNull(jobId))
+                            } else {
+                                repo.findReplyableConversationWith(freelancerId)?.id
+                                    ?: throw IllegalStateException("Please wait for the Client to message you first.")
+                            }
+                        }
+                    }.onSuccess { openedConversationId = it }
+                        .onFailure { messageNotice = it.message ?: "Unable to open this conversation." }
+                    messageBusy = false
+                }
+            }
+        ) { Text(if (messageBusy) "Opening…" else "Message") }
     }
 }
-
 private fun formatMemberSince(createdAt: String): String {
     if (createdAt.isBlank()) return "Date unavailable"
     return runCatching {
