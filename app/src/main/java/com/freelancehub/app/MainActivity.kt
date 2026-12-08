@@ -2065,9 +2065,7 @@ Scaffold(bottomBar={
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
-            tab==3->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo,openMessages={tab=4})
-            tab==4->RemoteCommunicationScreen(role)
-            else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo,openMessages={tab=4})
+            else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }}
     }
 }
@@ -3159,15 +3157,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     var showFullFreelancerProfile by remember{mutableStateOf(false)}
     var accepting by remember{mutableStateOf(false)}
     var success by remember{mutableStateOf("")}
-    var profileMessageBusy by remember{mutableStateOf(false)}
-    var profileMessageNotice by remember{mutableStateOf("")}
     val scope=rememberCoroutineScope()
-    val messageConfig=remember{RuntimeBackendConfig.current()}
-    val messageContext=LocalContext.current.applicationContext
-    val messageTokenStore=remember(messageContext){TokenStore(messageContext)}
-    val profileMessageRepo=remember(messageConfig){
-        if(messageConfig.isConfigured()) RemoteCommunicationRepository(SecureApiClient(messageConfig)){messageTokenStore.readAccessToken()} else null
-    }
 
     suspend fun refreshProposals(){
         val loaded = withContext(Dispatchers.IO){ marketplace.listProposalsForJob(j.id) }
@@ -4677,8 +4667,7 @@ fun RemoteProfileScreen(
     auth: com.freelancehub.app.auth.AuthService,
     edit: () -> Unit,
     logout: () -> Unit,
-    cacheRepo: AppRepository? = null,
-    openMessages: () -> Unit = {}
+    cacheRepo: AppRepository? = null
 ) {
     val context = LocalContext.current
     val cached = RemoteProfileScreenCache.value
