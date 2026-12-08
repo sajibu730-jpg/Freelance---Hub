@@ -109,7 +109,33 @@ begin
   if not s.i_blocked_them or s.they_blocked_me then raise exception 'Freelancer block status is incorrect'; end if;
 end $$;
 
+-- Freelancer blocks Client: both existing-conversation send directions must fail.
+do $
+begin
+  begin
+    insert into public.messages(conversation_id,sender_id,body)
+    values ((select id from test_conversation),auth.uid(),'blocked freelancer message');
+    raise exception 'Blocked Freelancer unexpectedly sent a message';
+  exception when others then
+    if sqlerrm='Blocked Freelancer unexpectedly sent a message' then raise; end if;
+    if sqlerrm not like '%one user has blocked the other%' then raise; end if;
+  end;
+end $;
+
 select set_config('request.jwt.claim.sub','30000000-0000-0000-0000-000000000001',true);
+do $
+begin
+  begin
+    insert into public.messages(conversation_id,sender_id,body)
+    values ((select id from test_conversation),auth.uid(),'blocked client message');
+    raise exception 'Blocked Client unexpectedly sent a message';
+  exception when others then
+    if sqlerrm='Blocked Client unexpectedly sent a message' then raise; end if;
+    if sqlerrm not like '%one user has blocked the other%' then raise; end if;
+  end;
+end $;
+
+-- Client cannot start another conversation while Freelancer's block is active.
 do $
 begin
   begin
