@@ -4826,23 +4826,6 @@ fun RemoteProfileScreen(
         Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3F6FC))
             .verticalScroll(rememberScrollState())
     ) {
-        ElevatedCard(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clickable { openMessages() },
-            colors = CardDefaults.elevatedCardColors(containerColor = androidx.compose.ui.graphics.Color.White)
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Icon(Icons.Filled.Mail, contentDescription = "Messages", tint = androidx.compose.ui.graphics.Color(0xFF3157D5), modifier = Modifier.size(28.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Messages", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFF102A56))
-                    Text("Open your Inbox and conversations", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF65748B))
-                }
-                Icon(Icons.Filled.ChevronRight, contentDescription = "Open Messages")
-            }
-        }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
         if (notice.isNotBlank()) Text(notice, color = androidx.compose.ui.graphics.Color(0xFF168675), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
