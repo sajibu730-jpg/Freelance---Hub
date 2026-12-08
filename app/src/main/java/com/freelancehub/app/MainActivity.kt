@@ -2918,6 +2918,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
         if(communicationConfig.isConfigured()) RemoteCommunicationRepository(SecureApiClient(communicationConfig)){communicationTokenStore.readAccessToken()} else null
     }
     var proposalOpen by remember{mutableStateOf(false)}
+    var showClientProfile by remember{mutableStateOf(false)}
     var workOpen by remember{mutableStateOf(false)}
     var reviewOpen by remember{mutableStateOf(false)}
     var proposalsOpen by remember{mutableStateOf(false)}
@@ -2928,6 +2929,14 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     var firstMessageNotice by remember{mutableStateOf("")}
     var alreadySubmitted by remember{mutableStateOf(false)}
     var proposalCheckLoaded by remember{mutableStateOf(false)}
+    if (showClientProfile && role == UserRole.FREELANCER) {
+        RemotePublicClientProfileScreen(
+            clientId = current.ownerId,
+            account = account,
+            back = { showClientProfile = false }
+        )
+        return
+    }
     if(proposalOpen && role == UserRole.FREELANCER){RemoteProposalScreen(current,marketplace,back={proposalOpen=false}){proposalOpen=false};return}
     if(proposalsOpen && role == UserRole.CLIENT){RemoteClientProposalsScreen(current,marketplace,account,back={proposalsOpen=false});return}
     if(workOpen && role == UserRole.FREELANCER){RemoteWorkDeliveryScreen(current,marketplace,{workOpen=false});return}
@@ -3060,6 +3069,9 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     }
     Column(Modifier.fillMaxSize().padding(20.dp)){
         Text(current.title,style=MaterialTheme.typography.headlineSmall)
+        if (role == UserRole.FREELANCER && current.ownerId.isNotBlank()) {
+            TextButton(onClick = { showClientProfile = true }) { Text("View Client Profile") }
+        }
         Text("Budget: ${current.budgetMinor/100.0} ${current.currency}")
         Text("Status: ${current.status}")
         current.deadlineAt?.let { Text("Deadline: ${it.take(10)}") }
@@ -4106,7 +4118,8 @@ fun RemoteCommunicationScreen(
                     }
                 }
             }
-            val clientHasStarted = messages.any { it.senderId == if (role == UserRole.FREELANCER) conversation.participantId else "" }
+            val clientHasStarted = role != UserRole.FREELANCER ||
+                messages.firstOrNull()?.senderId == conversation.participantId
             val canReply = role == UserRole.CLIENT || clientHasStarted
             if (!canReply) {
                 Text(
@@ -5026,6 +5039,87 @@ private fun loadRemoteCoverBitmap(rawUrl: String): android.graphics.Bitmap? {
 }
 
 @Composable
+@Composable
+fun RemotePublicClientProfileScreen(
+    clientId: String,
+    account: RemoteAccountRepository,
+    back: () -> Unit
+) {
+    var profile by remember(clientId) { mutableStateOf<RemotePublicProfile?>(null) }
+    var photo by remember(clientId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var cover by remember(clientId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var loading by remember(clientId) { mutableStateOf(true) }
+    var error by remember(clientId) { mutableStateOf("") }
+
+    LaunchedEffect(clientId) {
+        withContext(Dispatchers.IO) {
+            runCatching { account.getPublicProfile(clientId) }
+                .onSuccess { loaded ->
+                    val p = loaded.photoPath?.let { path ->
+                        runCatching {
+                            val bytes = account.downloadProfilePhoto(path)
+                            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }.getOrNull()
+                    }
+                    val c = loaded.coverPhotoUrl?.let { url -> loadRemoteCoverBitmap(url) }
+                    withContext(Dispatchers.Main) { profile = loaded; photo = p; cover = c; loading = false }
+                }
+                .onFailure { e ->
+                    withContext(Dispatchers.Main) { error = e.message ?: "Unable to load Client profile."; loading = false }
+                }
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3F6FC))
+            .verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        TextButton(onClick = back) { Text("Back to job") }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        profile?.let { p ->
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Column {
+                    Box(Modifier.fillMaxWidth().height(150.dp).background(androidx.compose.ui.graphics.Color(0xFF3157D5))) {
+                        cover?.let {
+                            androidx.compose.foundation.Image(
+                                bitmap = it.asImageBitmap(), contentDescription = "Client cover photo",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        if (photo != null) {
+                            androidx.compose.foundation.Image(
+                                bitmap = photo!!.asImageBitmap(), contentDescription = "Client profile photo",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.size(76.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            )
+                        } else {
+                            Icon(Icons.Filled.AccountCircle, contentDescription = "Client profile photo", modifier = Modifier.size(76.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(p.displayName, style = MaterialTheme.typography.headlineSmall)
+                            if (p.country.isNotBlank()) Text(p.country, color = MaterialTheme.colorScheme.secondary)
+                        }
+                    }
+                }
+            }
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("About", style = MaterialTheme.typography.titleMedium)
+                    Text(p.bio.ifBlank { "No introduction has been added yet." })
+                    if (p.capabilities.isNotBlank()) Text("Services: ${p.capabilities}")
+                    if (p.skills.isNotBlank()) Text("Skills: ${p.skills}")
+                }
+            }
+        }
+        TextButton(onClick = back) { Text("Back") }
+    }
+}
+
 fun RemotePublicFreelancerProfileScreen(
     freelancerId: String,
     account: RemoteAccountRepository,
