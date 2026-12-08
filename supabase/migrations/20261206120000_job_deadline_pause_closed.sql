@@ -155,3 +155,13 @@ begin
   end if;
 end;
 $$;
+
+-- Attach the lifecycle notification function to the real jobs table.
+-- The isolated SQL test used to create this trigger itself, which masked the
+-- missing production trigger in this migration.
+drop trigger if exists trg_notify_job_status on public.jobs;
+create trigger trg_notify_job_status
+after update of status on public.jobs
+for each row
+when (old.status is distinct from new.status)
+execute function public.create_job_status_notifications();
