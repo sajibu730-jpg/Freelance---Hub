@@ -3238,12 +3238,6 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
             }
         )
     }
-ull}){Text("Close")}
-                }
-            }
-        )
-    }
-
     if(selectedProposal!=null){
         AlertDialog(
             onDismissRequest={if(!accepting) selectedProposal=null},
@@ -5038,7 +5032,6 @@ private fun loadRemoteCoverBitmap(rawUrl: String): android.graphics.Bitmap? {
     }
 }
 
-@Composable
 @Composable
 fun RemotePublicClientProfileScreen(
     clientId: String,
