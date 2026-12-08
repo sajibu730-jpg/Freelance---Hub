@@ -1999,7 +1999,6 @@ Scaffold(bottomBar={
         "Home",
         "Jobs",
         "Notifications",
-        "Messages",
         "Profile"
     ).forEachIndexed { i, n ->
         NavigationBarItem(
@@ -2011,7 +2010,6 @@ Scaffold(bottomBar={
                         Icons.Filled.Home,
                         Icons.Filled.Work,
                         Icons.Filled.Notifications,
-                        Icons.Filled.Mail,
                         Icons.Filled.Person
                     )[i],
                     contentDescription = n,
@@ -2067,8 +2065,9 @@ Scaffold(bottomBar={
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
-            tab==3->RemoteCommunicationScreen(role)
-            else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
+            tab==3->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo,openMessages={tab=4})
+            tab==4->RemoteCommunicationScreen(role)
+            else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo,openMessages={tab=4})
         }}
     }
 }
@@ -4633,7 +4632,8 @@ fun RemoteProfileScreen(
     auth: com.freelancehub.app.auth.AuthService,
     edit: () -> Unit,
     logout: () -> Unit,
-    cacheRepo: AppRepository? = null
+    cacheRepo: AppRepository? = null,
+    openMessages: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val cached = RemoteProfileScreenCache.value
@@ -4791,6 +4791,23 @@ fun RemoteProfileScreen(
         Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3F6FC))
             .verticalScroll(rememberScrollState())
     ) {
+        ElevatedCard(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clickable { openMessages() },
+            colors = CardDefaults.elevatedCardColors(containerColor = androidx.compose.ui.graphics.Color.White)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(Icons.Filled.Mail, contentDescription = "Messages", tint = androidx.compose.ui.graphics.Color(0xFF3157D5), modifier = Modifier.size(28.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Messages", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFF102A56))
+                    Text("Open your Inbox and conversations", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF65748B))
+                }
+                Icon(Icons.Filled.ChevronRight, contentDescription = "Open Messages")
+            }
+        }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
         if (notice.isNotBlank()) Text(notice, color = androidx.compose.ui.graphics.Color(0xFF168675), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
