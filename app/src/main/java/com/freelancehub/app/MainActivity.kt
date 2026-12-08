@@ -2640,7 +2640,7 @@ fun RemoteHomeScreen(
 @Composable fun RemotePostJobScreen(role:UserRole,marketplace:RemoteMarketplaceRepository,back:()->Unit,onPublished:()->Unit){
     var step by remember{mutableIntStateOf(1)}
     var title by remember{mutableStateOf("")};var budget by remember{mutableStateOf("")};var skills by remember{mutableStateOf("")};var desc by remember{mutableStateOf("")}
-    var category by remember{mutableStateOf("")};var experience by remember{mutableStateOf("Beginner")};var durationDays by remember{mutableStateOf("7")};var freelancersNeeded by remember{mutableStateOf("1")}
+    var category by remember{mutableStateOf("")};var experience by remember{mutableStateOf("Beginner")};var durationDays by remember{mutableStateOf("7")};var deadlineDate by remember{mutableStateOf("")};var freelancersNeeded by remember{mutableStateOf("1")}
     var categoryExpanded by remember{mutableStateOf(false)};var experienceExpanded by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf("")};var busy by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
@@ -2657,7 +2657,9 @@ fun RemoteHomeScreen(
     val duration=durationDays.trim().toIntOrNull()
     val freelancersCount=freelancersNeeded.toIntOrNull()
     val headValid=Validation.text(title,3,160)&&Validation.text(desc,20,10000)&&budgetMinor!=null&&budgetMinor>=0&&Validation.text(skills,1,1000)
-    val requirementsValid=category.isNotBlank()&&experience in experiences&&duration!=null&&duration in 1..3650&&freelancersCount!=null&&freelancersCount in 1..100
+    val parsedDeadline=runCatching{java.time.LocalDate.parse(deadlineDate.trim())}.getOrNull()
+    val deadlineAt=parsedDeadline?.atTime(23,59,59)?.toInstant(java.time.ZoneOffset.UTC)?.toString()
+    val requirementsValid=category.isNotBlank()&&experience in experiences&&duration!=null&&duration in 1..3650&&parsedDeadline!=null&&parsedDeadline.isAfter(java.time.LocalDate.now(java.time.ZoneOffset.UTC))&&freelancersCount!=null&&freelancersCount in 1..100
     val fieldShape=MaterialTheme.shapes.large
     Column(
         Modifier.fillMaxSize()
@@ -2786,6 +2788,13 @@ fun RemoteHomeScreen(
                         )
                         Spacer(Modifier.height(15.dp))
                         OutlinedTextField(
+                            value=deadlineDate,onValueChange={deadlineDate=it;error=""},
+                            label={Text("Job Deadline (YYYY-MM-DD)")},
+                            placeholder={Text("2027-01-31")},
+                            singleLine=true,shape=fieldShape,modifier=Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(15.dp))
+                        OutlinedTextField(
                             value=freelancersNeeded,onValueChange={freelancersNeeded=it.filter(Char::isDigit);error=""},
                             label={Text("Number of Freelancers Needed")},
                             singleLine=true,shape=fieldShape,modifier=Modifier.fillMaxWidth()
@@ -2826,6 +2835,7 @@ fun RemoteHomeScreen(
                             "Category" to category,
                             "Experience Level" to experience,
                             "Project Duration" to "$durationDays days",
+                            "Job Deadline" to deadlineDate,
                             "Freelancers Needed" to freelancersNeeded
                         ).forEach{(label,value)->
                             Row(Modifier.fillMaxWidth().padding(vertical=5.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
@@ -2875,7 +2885,7 @@ fun RemoteHomeScreen(
                                                     title=title.trim(),description=desc.trim(),budgetMinor=budgetMinor!!,
                                                     currency="USD",skills=skills.split(',').map{it.trim()}.filter{it.isNotBlank()},
                                                     category=category,experienceLevel=experience,durationDays=duration!!,
-                                                    freelancersNeeded=freelancersCount!!
+                                                    freelancersNeeded=freelancersCount!!,deadlineAt=deadlineAt!!
                                                 )
                                             )
                                         }.onSuccess{withContext(Dispatchers.Main){onPublished()}}
@@ -2897,6 +2907,11 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
 
 @Composable fun RemoteJobDetailsScreen(j:RemoteJob,account:RemoteAccountRepository,marketplace:RemoteMarketplaceRepository,role:UserRole,back:()->Unit){
     var current by remember(j.id){mutableStateOf(j)}
+    var statusBusy by remember{mutableStateOf(false)}
+    var showDeadlineEdit by remember{mutableStateOf(false)}
+    var deadlineDraft by remember(current.id){mutableStateOf(current.deadlineAt?.take(10).orEmpty())}
+    var deadlineBusy by remember{mutableStateOf(false)}
+    val scope=rememberCoroutineScope()
     var proposalOpen by remember{mutableStateOf(false)}
     var workOpen by remember{mutableStateOf(false)}
     var reviewOpen by remember{mutableStateOf(false)}
@@ -2925,10 +2940,74 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
             }.onFailure{error=it.message?:"Unable to load account."}
         }
     }
+    if(showDeadlineEdit){
+        AlertDialog(
+            onDismissRequest={if(!deadlineBusy)showDeadlineEdit=false},
+            title={Text("Change job deadline")},
+            text={
+                Column{
+                    Text("Enter the new deadline using YYYY-MM-DD. It will be saved as 23:59:59 UTC.")
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value=deadlineDraft,
+                        onValueChange={deadlineDraft=it.trim()},
+                        label={Text("Job Deadline (YYYY-MM-DD)")},
+                        placeholder={Text("2027-01-31")},
+                        singleLine=true,
+                        enabled=!deadlineBusy
+                    )
+                }
+            },
+            confirmButton={
+                TextButton(
+                    enabled=!deadlineBusy && runCatching {
+                        val date=java.time.LocalDate.parse(deadlineDraft.trim())
+                        date.isAfter(java.time.LocalDate.now(java.time.ZoneOffset.UTC))
+                    }.getOrDefault(false),
+                    onClick={
+                        val instant=java.time.LocalDate.parse(deadlineDraft.trim())
+                            .atTime(23,59,59).toInstant(java.time.ZoneOffset.UTC)
+                        deadlineBusy=true
+                        error=""
+                        scope.launch(Dispatchers.IO){
+                            runCatching{marketplace.updateJobDeadline(current.id,instant.toString())}
+                                .onSuccess{
+                                    withContext(Dispatchers.Main){
+                                        current=current.copy(deadlineAt=instant.toString())
+                                        deadlineBusy=false
+                                        showDeadlineEdit=false
+                                    }
+                                }
+                                .onFailure{e->
+                                    withContext(Dispatchers.Main){
+                                        error=e.message?:"Could not update job deadline."
+                                        deadlineBusy=false
+                                    }
+                                }
+                        }
+                    }
+                ){Text(if(deadlineBusy)"Saving…" else "Save deadline")}
+            },
+            dismissButton={
+                TextButton(enabled=!deadlineBusy,onClick={showDeadlineEdit=false}){Text("Cancel")}
+            }
+        )
+    }
     Column(Modifier.fillMaxSize().padding(20.dp)){
         Text(current.title,style=MaterialTheme.typography.headlineSmall)
         Text("Budget: ${current.budgetMinor/100.0} ${current.currency}")
         Text("Status: ${current.status}")
+        current.deadlineAt?.let { Text("Deadline: ${it.take(10)}") }
+        if(role==UserRole.CLIENT && me?.id==current.ownerId &&
+            current.status.lowercase() in setOf("open","paused","in_progress")){
+            TextButton(
+                enabled=!deadlineBusy,
+                onClick={
+                    deadlineDraft=current.deadlineAt?.take(10).orEmpty()
+                    showDeadlineEdit=true
+                }
+            ){Text("Edit deadline")}
+        }
         Spacer(Modifier.height(10.dp));Text(current.description)
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
         Spacer(Modifier.height(20.dp))
@@ -2945,6 +3024,24 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
         }
         if(role==UserRole.CLIENT){
             Spacer(Modifier.height(8.dp))
+            if(me?.id==current.ownerId && current.status.equals("open",true)){
+                OutlinedButton(enabled=!statusBusy,onClick={
+                    statusBusy=true;error=""
+                    scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, "paused")}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status="paused");statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not pause job.";statusBusy=false}}}
+                },modifier=Modifier.fillMaxWidth()){Text(if(statusBusy)"Updating…" else "Pause job")}
+            }
+            if(me?.id==current.ownerId && current.status.equals("paused",true)){
+                OutlinedButton(enabled=!statusBusy,onClick={
+                    statusBusy=true;error=""
+                    scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, "open")}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status="open");statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not reopen job.";statusBusy=false}}}
+                },modifier=Modifier.fillMaxWidth()){Text(if(statusBusy)"Updating…" else "Reopen job")}
+            }
+            if(me?.id==current.ownerId && !current.status.equals("closed",true)){
+                OutlinedButton(enabled=!statusBusy,onClick={
+                    statusBusy=true;error=""
+                    scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, "closed")}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status="closed");statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not close job.";statusBusy=false}}}
+                },modifier=Modifier.fillMaxWidth()){Text(if(statusBusy)"Updating…" else "Close job")}
+            }
             Button(onClick={proposalsOpen=true},modifier=Modifier.fillMaxWidth()){Text("View proposals")}
             if(current.status!=JobStatus.CLOSED){
                 Spacer(Modifier.height(8.dp))
@@ -3810,6 +3907,16 @@ fun RemoteCommunicationScreen(){
     var loading by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var reportTarget by remember { mutableStateOf<RemoteConversation?>(null) }
+    var reportCategory by remember { mutableStateOf("other") }
+    var reportCategoryExpanded by remember { mutableStateOf(false) }
+    var reportDescription by remember { mutableStateOf("") }
+    var reporting by remember { mutableStateOf(false) }
+    val protectionRepo = remember(config) {
+        if (config.isConfigured()) RemoteProtectionRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(repo) {
@@ -3875,6 +3982,18 @@ fun RemoteCommunicationScreen(){
                 Text(conversation.participantName.ifBlank { conversation.participantId }, style = MaterialTheme.typography.titleLarge)
                 TextButton(onClick = { selected = null; messages = emptyList(); body = "" }) { Text("Back") }
             }
+            TextButton(
+                onClick = {
+                    reportCategory = "other"
+                    reportDescription = ""
+                    reportTarget = conversation
+                },
+                modifier = Modifier.align(androidx.compose.ui.Alignment.End)
+            ) {
+                Icon(Icons.Filled.Flag, contentDescription = null)
+                Spacer(Modifier.width(5.dp))
+                Text("Report user")
+            }
             LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 items(messages) { message ->
                     ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -3901,6 +4020,87 @@ fun RemoteCommunicationScreen(){
             }, enabled = !sending && body.trim().isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(if (sending) "Sending…" else "Send") }
         }
     }
+
+    reportTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!reporting) reportTarget = null },
+            title = { Text("Report user") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Your report is private. The other user will receive a neutral notice that a concern is under review; your identity and report details will not be shared.")
+                    Box {
+                        OutlinedButton(onClick = { reportCategoryExpanded = true }) {
+                            Text("Category: " + reportCategory.replace('_', ' '))
+                        }
+                        DropdownMenu(
+                            expanded = reportCategoryExpanded,
+                            onDismissRequest = { reportCategoryExpanded = false }
+                        ) {
+                            listOf(
+                                "fraud", "harassment", "spam", "non_delivery",
+                                "misrepresentation", "policy_violation", "other"
+                            ).forEach { category ->
+                                DropdownMenuItem(
+                                    text = { Text(category.replace('_', ' ')) },
+                                    onClick = {
+                                        reportCategory = category
+                                        reportCategoryExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = reportDescription,
+                        onValueChange = { reportDescription = it.take(5000) },
+                        label = { Text("Describe what happened") },
+                        minLines = 4,
+                        supportingText = { Text("${reportDescription.length}/5000 (minimum 20)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (target.jobId.isBlank() && reportCategory in setOf("fraud", "non_delivery")) {
+                        Text("This category requires a related job. This conversation has no linked job.", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !reporting && reportDescription.trim().length in 20..5000,
+                    onClick = {
+                        val protection = protectionRepo
+                        if (protection == null) {
+                            error = "Protection service is not configured."
+                            return@TextButton
+                        }
+                        reporting = true
+                        error = ""
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    protection.submitReport(
+                                        reportedUserId = target.participantId,
+                                        category = reportCategory,
+                                        description = reportDescription,
+                                        jobId = target.jobId.takeIf { it.isNotBlank() }
+                                    )
+                                }
+                            }.onSuccess {
+                                reportTarget = null
+                                reportDescription = ""
+                                error = "Complaint submitted. The other user received a neutral review notice."
+                            }.onFailure {
+                                error = it.message ?: "Unable to submit complaint."
+                            }
+                            reporting = false
+                        }
+                    }
+                ) { Text(if (reporting) "Submitting…" else "Submit report") }
+            },
+            dismissButton = {
+                TextButton(enabled = !reporting, onClick = { reportTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 
@@ -3921,6 +4121,16 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
     var menuNotificationId by remember { mutableStateOf<String?>(null) }
     var confirmDeleteNotification by remember { mutableStateOf<RemoteNotification?>(null) }
     var selectedNotification by remember { mutableStateOf<RemoteNotification?>(null) }
+    var appealTarget by remember { mutableStateOf<RemoteNotification?>(null) }
+    var appealReason by remember { mutableStateOf("") }
+    var submittingAppeal by remember { mutableStateOf(false) }
+    var appealSubmittedFor by remember { mutableStateOf<String?>(null) }
+    var appealMessage by remember { mutableStateOf("") }
+    val protectionRepo = remember(config) {
+        if (config.isConfigured()) RemoteProtectionRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
     val scope = rememberCoroutineScope()
 
     fun loadNotifications() {
@@ -4007,6 +4217,27 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                             style = MaterialTheme.typography.labelMedium,
                             color = muted
                         )
+                        if (selectedNotification!!.notificationType == "protection_warning" &&
+                            selectedNotification!!.targetType == "protection_enforcement" &&
+                            !selectedNotification!!.targetId.isNullOrBlank()
+                        ) {
+                            Spacer(Modifier.height(14.dp))
+                            if (appealSubmittedFor == selectedNotification!!.targetId) {
+                                Text("Your appeal has been submitted for review.", color = androidx.compose.ui.graphics.Color(0xFF18794E))
+                            } else {
+                                Button(
+                                    onClick = {
+                                        appealReason = ""
+                                        appealMessage = ""
+                                        appealTarget = selectedNotification
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Appeal this warning") }
+                            }
+                        }
+                        if (appealMessage.isNotBlank()) {
+                            Text(appealMessage, color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             } else {
@@ -4136,6 +4367,57 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
             },
             dismissButton = {
                 TextButton(onClick = { confirmDeleteNotification = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    appealTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!submittingAppeal) appealTarget = null },
+            title = { Text("Appeal warning") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Explain why you believe this warning should be reviewed. Your appeal will be attached to the original moderation record.")
+                    OutlinedTextField(
+                        value = appealReason,
+                        onValueChange = { appealReason = it.take(3000) },
+                        label = { Text("Your appeal") },
+                        minLines = 4,
+                        supportingText = { Text("${appealReason.length}/3000 (minimum 20)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !submittingAppeal && appealReason.trim().length in 20..3000,
+                    onClick = {
+                        val enforcementId = target.targetId ?: return@TextButton
+                        val protection = protectionRepo
+                        if (protection == null) {
+                            appealMessage = "Appeal service is not configured."
+                            return@TextButton
+                        }
+                        submittingAppeal = true
+                        appealMessage = ""
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    protection.submitAppeal(enforcementId, appealReason)
+                                }
+                            }.onSuccess {
+                                appealSubmittedFor = enforcementId
+                                appealTarget = null
+                            }.onFailure {
+                                appealMessage = it.message ?: "Unable to submit appeal."
+                            }
+                            submittingAppeal = false
+                        }
+                    }
+                ) { Text(if (submittingAppeal) "Submitting…" else "Submit appeal") }
+            },
+            dismissButton = {
+                TextButton(enabled = !submittingAppeal, onClick = { appealTarget = null }) { Text("Cancel") }
             }
         )
     }
