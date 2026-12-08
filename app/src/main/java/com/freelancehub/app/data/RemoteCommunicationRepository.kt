@@ -105,6 +105,26 @@ class RemoteCommunicationRepository(
         return parseMessage(rows.getJSONObject(0))
     }
 
+    /**
+     * Finds an existing conversation with a specific participant. This does not create
+     * a conversation; only the Client's job-scoped RPC may do that.
+     */
+    fun findConversationWith(participantId: String): RemoteConversation? {
+        requireUuid(participantId)
+        return listConversations(50).firstOrNull { it.participantId == participantId }
+    }
+
+    /**
+     * For a Freelancer, the other participant is the Client. A reply is allowed only
+     * after the Client's first message is present in the existing conversation.
+     */
+    fun hasClientSentFirstMessage(conversationId: String, clientId: String): Boolean {
+        requireUuid(conversationId)
+        requireUuid(clientId)
+        val first = listMessages(conversationId, 1).firstOrNull() ?: return false
+        return first.senderId == clientId
+    }
+
     fun deleteMessage(messageId: String): Boolean {
         requireUuid(messageId)
         val token = requireAccessToken()
