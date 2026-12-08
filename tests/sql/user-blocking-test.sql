@@ -52,6 +52,18 @@ insert into test_conversation values (:'conversation_id');
 
 -- Client blocks Freelancer: status reports it and both directions of messaging are stopped.
 select public.block_user('40000000-0000-0000-0000-000000000001');
+
+-- The Client who has blocked the Freelancer cannot start a new conversation.
+do $
+begin
+  begin
+    perform public.start_client_conversation('20000000-0000-0000-0000-000000000001');
+    raise exception 'Client unexpectedly started a conversation while block was active';
+  exception when others then
+    if sqlerrm='Client unexpectedly started a conversation while block was active' then raise; end if;
+    if sqlerrm not like '%one user has blocked the other%' then raise; end if;
+  end;
+end $;
 do $$
 declare s record;
 begin
