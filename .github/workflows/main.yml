@@ -118,3 +118,5 @@ jobs:
           PGDATABASE=freelance_hub_protection_reports_test psql -v ON_ERROR_STOP=1 -f tests/sql/protection-reports-moderation-appeals-test.sql
           createdb freelance_hub_client_first_messaging_test
           PGDATABASE=freelance_hub_client_first_messaging_test psql -v ON_ERROR_STOP=1 -f tests/sql/client-first-messaging-test.sql
+          createdb freelance_hub_user_blocking_test
+          PGDATABASE=freelance_hub_user_blocking_test psql -v ON_ERROR_STOP=1 -f tests/sql/user-blocking-test.sql
