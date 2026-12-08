@@ -3133,6 +3133,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     var error by remember{mutableStateOf("")}
     var selectedProposal by remember{mutableStateOf<RemoteClientProposal?>(null)}
     var selectedFreelancerProfile by remember{mutableStateOf<RemotePublicFreelancerProfile?>(null)}
+    var showFullFreelancerProfile by remember{mutableStateOf(false)}
     var accepting by remember{mutableStateOf(false)}
     var success by remember{mutableStateOf("")}
     var profileMessageBusy by remember{mutableStateOf(false)}
@@ -3179,8 +3180,15 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
 
     LaunchedEffect(j.id){
         runCatching{refreshProposals()}
-            .onFailure{e->error=e.message?:"Unable to load proposals."}
-        loading=false
+            .onFailure{e->error=    if (showFullFreelancerProfile && selectedFreelancerProfile != null) {
+        RemotePublicFreelancerProfileScreen(
+            freelancerId = selectedFreelancerProfile!!.id,
+            account = account,
+            back = { showFullFreelancerProfile = false; selectedFreelancerProfile = null },
+            jobId = j.id,
+            viewerRole = UserRole.CLIENT
+        )
+        return
     }
 
     if(selectedFreelancerProfile!=null){
@@ -3202,58 +3210,23 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                         )
                     }
                     if(profile.country.isNotBlank()) Text(profile.country,style=MaterialTheme.typography.bodyMedium)
-                    if(profile.bio.isNotBlank()) {
-                        Text("About",style=MaterialTheme.typography.titleSmall)
-                        Text(profile.bio)
-                    }
-                    if(profile.capabilities.isNotBlank()) {
-                        Text("Services",style=MaterialTheme.typography.titleSmall)
-                        Text(profile.capabilities)
-                    }
-                    if(profile.skills.isNotBlank()) {
-                        Text("Skills",style=MaterialTheme.typography.titleSmall)
-                        Text(profile.skills)
-                    }
+                    if(profile.bio.isNotBlank()) { Text("About",style=MaterialTheme.typography.titleSmall); Text(profile.bio) }
+                    if(profile.capabilities.isNotBlank()) { Text("Services",style=MaterialTheme.typography.titleSmall); Text(profile.capabilities) }
+                    if(profile.skills.isNotBlank()) { Text("Skills",style=MaterialTheme.typography.titleSmall); Text(profile.skills) }
                     Text("Completed jobs: ${profile.completedJobs}")
                     Text("Active jobs: ${profile.activeJobs}")
                     Text("Rating: ${String.format(java.util.Locale.US,"%.2f",profile.averageRating)} / 5 (${profile.reviewCount} reviews)")
-                    if(profile.reviews.isNotEmpty()){
-                        Text("Recent Reviews",style=MaterialTheme.typography.titleSmall)
-                        profile.reviews.take(5).forEach { review ->
-                            Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
-                                Text("${review.rating}/5",style=MaterialTheme.typography.labelMedium)
-                                if(review.reviewText.isNotBlank()) Text(review.reviewText,style=MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                    if(profileMessageNotice.isNotBlank()) {
-                        Text(profileMessageNotice,color=MaterialTheme.colorScheme.primary)
-                    }
                 }
             },
             confirmButton={
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        enabled=!profileMessageBusy && j.status.equals("open",true) && profileMessageRepo!=null,
-                        onClick={
-                            profileMessageBusy=true
-                            profileMessageNotice=""
-                            scope.launch {
-                                runCatching {
-                                    withContext(Dispatchers.IO) {
-                                        profileMessageRepo?.startClientConversation(j.id)
-                                            ?: error("Messaging is not configured.")
-                                    }
-                                }.onSuccess {
-                                    profileMessageNotice="Conversation created. Open Profile → Messages to continue."
-                                }.onFailure {
-                                    profileMessageNotice=it.message ?: "Unable to start this conversation."
-                                }
-                                profileMessageBusy=false
-                            }
-                        }
-                    ) { Text(if(profileMessageBusy) "Starting…" else "Message") }
-                    TextButton(onClick={selectedFreelancerProfile=null}){Text("Close")}
+                Button(onClick={showFullFreelancerProfile=true}) { Text("View Full Profile") }
+            },
+            dismissButton={
+                TextButton(onClick={selectedFreelancerProfile=null}){Text("Close")}
+            }
+        )
+    }
+ull}){Text("Close")}
                 }
             }
         )
