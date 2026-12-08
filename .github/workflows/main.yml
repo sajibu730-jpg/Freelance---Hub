@@ -5,11 +5,8 @@ name: Android Build
 on:
   push:
     branches:
-      - main
-      - feat/separate-messages-client-first
+      - '**'
   pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
