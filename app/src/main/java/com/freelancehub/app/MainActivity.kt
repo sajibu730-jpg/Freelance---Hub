@@ -5113,6 +5113,7 @@ fun RemotePublicClientProfileScreen(
     }
 }
 
+@Composable
 fun RemotePublicFreelancerProfileScreen(
     freelancerId: String,
     account: RemoteAccountRepository,
