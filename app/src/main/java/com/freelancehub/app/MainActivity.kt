@@ -3998,7 +3998,11 @@ Button(
 }
 
 @Composable
-fun RemoteCommunicationScreen(role: UserRole){
+fun RemoteCommunicationScreen(
+    role: UserRole,
+    initialConversationId: String? = null,
+    onBack: (() -> Unit)? = null
+){
     val context = LocalContext.current
     val config = remember { RuntimeBackendConfig.current() }
     val tokenStore = remember { TokenStore(context.applicationContext) }
@@ -4029,12 +4033,18 @@ fun RemoteCommunicationScreen(role: UserRole){
     }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(repo) {
+    LaunchedEffect(repo, initialConversationId) {
         if (repo == null) return@LaunchedEffect
         loading = true
         error = ""
         runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
-            .onSuccess { c -> conversations = c }
+            .onSuccess { c ->
+                conversations = c
+                if (!initialConversationId.isNullOrBlank()) {
+                    selected = c.firstOrNull { it.id == initialConversationId }
+                    if (selected == null) error = "That conversation is not available for this account."
+                }
+            }
             .onFailure { error = it.message ?: "Unable to load communication data." }
         loading = false
     }
@@ -4048,7 +4058,10 @@ fun RemoteCommunicationScreen(role: UserRole){
     }
 
     Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Messages", style = MaterialTheme.typography.headlineSmall)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            if (onBack != null) TextButton(onClick = onBack) { Text("Back") }
+            Text("Messages", style = MaterialTheme.typography.headlineSmall)
+        }
         Spacer(Modifier.height(8.dp))
         if (repo == null) {
             Text("Production backend is not configured. Remote communication is disabled.", color = MaterialTheme.colorScheme.error)
