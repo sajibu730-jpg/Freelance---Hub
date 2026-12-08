@@ -109,7 +109,8 @@ begin
   if not s.i_blocked_them or s.they_blocked_me then raise exception 'Freelancer block status is incorrect'; end if;
 end $$;
 
-do $$
+select set_config('request.jwt.claim.sub','30000000-0000-0000-0000-000000000001',true);
+do $
 begin
   begin
     perform public.start_client_conversation('20000000-0000-0000-0000-000000000001');
