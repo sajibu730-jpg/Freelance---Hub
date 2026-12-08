@@ -125,6 +125,19 @@ class RemoteCommunicationRepository(
         return first.senderId == clientId
     }
 
+    /**
+     * Returns an existing conversation only when the Client is its first sender.
+     * This is a read-only gate for Freelancer reply navigation; it never creates
+     * a conversation or bypasses the server-side message trigger.
+     */
+    fun findReplyableConversationWith(clientId: String): RemoteConversation? {
+        requireUuid(clientId)
+        val conversation = findConversationWith(clientId) ?: return null
+        return conversation.takeIf {
+            hasClientSentFirstMessage(it.id, clientId)
+        }
+    }
+
     fun deleteMessage(messageId: String): Boolean {
         requireUuid(messageId)
         val token = requireAccessToken()
