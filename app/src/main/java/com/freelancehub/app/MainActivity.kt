@@ -2905,6 +2905,10 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
 @Composable fun RemoteJobDetailsScreen(j:RemoteJob,account:RemoteAccountRepository,marketplace:RemoteMarketplaceRepository,role:UserRole,back:()->Unit){
     var current by remember(j.id){mutableStateOf(j)}
     var statusBusy by remember{mutableStateOf(false)}
+    var showCloseConfirmation by remember{mutableStateOf(false)}
+    var workSubmissionCheckLoaded by remember{mutableStateOf(false)}
+    var hasWorkSubmission by remember{mutableStateOf(false)}
+    var workSubmissionCheckError by remember{mutableStateOf("")}
     var showDeadlineEdit by remember{mutableStateOf(false)}
     var deadlineDraft by remember(current.id){mutableStateOf(current.deadlineAt?.take(10).orEmpty())}
     var deadlineBusy by remember{mutableStateOf(false)}
@@ -2996,6 +3000,28 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
             }.onFailure{error=it.message?:"Unable to load account."}
         }
     }
+    LaunchedEffect(current.id,role){
+        if(role==UserRole.CLIENT){
+            workSubmissionCheckLoaded=false
+            workSubmissionCheckError=""
+            withContext(Dispatchers.IO){
+                runCatching{marketplace.listWorkSubmissions(current.id)}
+                    .onSuccess{items->
+                        withContext(Dispatchers.Main){
+                            hasWorkSubmission=items.isNotEmpty()
+                            workSubmissionCheckLoaded=true
+                        }
+                    }
+                    .onFailure{e->
+                        withContext(Dispatchers.Main){
+                            hasWorkSubmission=false
+                            workSubmissionCheckError=e.message?:"Unable to check submitted work."
+                            workSubmissionCheckLoaded=true
+                        }
+                    }
+            }
+        }
+    }
     if(firstMessageOpen){
         AlertDialog(
             onDismissRequest={if(!firstMessageBusy)firstMessageOpen=false},
@@ -3051,6 +3077,41 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
             },
             dismissButton={
                 TextButton(enabled=!firstMessageBusy,onClick={firstMessageOpen=false}){Text("Cancel")}
+            }
+        )
+    }
+    if(showCloseConfirmation){
+        AlertDialog(
+            onDismissRequest={if(!statusBusy)showCloseConfirmation=false},
+            title={Text("Close this job?")},
+            text={Text("Closing this job will stop new proposals and cannot be undone from this screen. Existing proposals and submitted work will remain available for review.")},
+            confirmButton={
+                TextButton(
+                    enabled=!statusBusy,
+                    onClick={
+                        statusBusy=true
+                        error=""
+                        scope.launch(Dispatchers.IO){
+                            runCatching{marketplace.updateJobStatus(current.id,"closed")}
+                                .onSuccess{
+                                    withContext(Dispatchers.Main){
+                                        current=current.copy(status="closed")
+                                        statusBusy=false
+                                        showCloseConfirmation=false
+                                    }
+                                }
+                                .onFailure{e->
+                                    withContext(Dispatchers.Main){
+                                        error=e.message?:"Could not close job."
+                                        statusBusy=false
+                                    }
+                                }
+                        }
+                    }
+                ){Text(if(statusBusy)"Closing…" else "Confirm close")}
+            },
+            dismissButton={
+                TextButton(enabled=!statusBusy,onClick={showCloseConfirmation=false}){Text("Cancel")}
             }
         )
     }
@@ -3193,10 +3254,9 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                 },modifier=Modifier.fillMaxWidth()){Text(if(statusBusy)"Updating…" else "Reopen job")}
             }
             if(me?.id==current.ownerId && !current.status.equals("closed",true)){
-                OutlinedButton(enabled=!statusBusy,onClick={
-                    statusBusy=true;error=""
-                    scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, "closed")}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status="closed");statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not close job.";statusBusy=false}}}
-                },modifier=Modifier.fillMaxWidth()){Text(if(statusBusy)"Updating…" else "Close job")}
+                OutlinedButton(enabled=!statusBusy,onClick={showCloseConfirmation=true},modifier=Modifier.fillMaxWidth()){
+                    Text("Close job")
+                }
             }
             if(me?.id==current.ownerId && assignedContract?.clientId==me?.id &&
                 assignedContract?.status.equals("active",ignoreCase=true)){
@@ -3207,9 +3267,21 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                 if(firstMessageNotice.isNotBlank()) Text(firstMessageNotice,color=MaterialTheme.colorScheme.secondary)
             }
             Button(onClick={proposalsOpen=true},modifier=Modifier.fillMaxWidth()){Text("View proposals")}
-            if(current.status!=JobStatus.CLOSED){
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick={reviewOpen=true},modifier=Modifier.fillMaxWidth()){Text("Review submitted work")}
+            when {
+                current.status.equals("closed",ignoreCase=true) -> Unit
+                !workSubmissionCheckLoaded -> {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        CircularProgressIndicator(modifier=Modifier.size(18.dp))
+                        Text("Checking submitted work…",style=MaterialTheme.typography.bodySmall)
+                    }
+                }
+                workSubmissionCheckError.isNotBlank() -> Text(workSubmissionCheckError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+                hasWorkSubmission -> {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick={reviewOpen=true},modifier=Modifier.fillMaxWidth()){Text("Review submitted work")}
+                }
+                else -> Text("No work has been submitted for review yet.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         TextButton(onClick=back){Text("Back")}
