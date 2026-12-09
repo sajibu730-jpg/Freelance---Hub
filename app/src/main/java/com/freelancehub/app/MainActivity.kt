@@ -3011,6 +3011,10 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     if(reviewOpen && role == UserRole.CLIENT){RemoteWorkReviewScreen(current,marketplace,account,{reviewOpen=false});return}
     var me by remember{mutableStateOf<RemoteAccount?>(null)}
     var error by remember{mutableStateOf("")}
+    var statusError by remember{mutableStateOf("")}
+    var statusBusy by remember{mutableStateOf(false)}
+    var pendingStatus by remember{mutableStateOf<String?>(null)}
+    val scope=rememberCoroutineScope()
     LaunchedEffect(current.id,role){
         withContext(Dispatchers.IO){
             runCatching{account.currentUser()}.onSuccess{user->
@@ -3025,6 +3029,45 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                 }
             }.onFailure{error=it.message?:"Unable to load account."}
         }
+    }
+    pendingStatus?.let { targetStatus ->
+        AlertDialog(
+            onDismissRequest = { if (!statusBusy) pendingStatus = null },
+            title = { Text(when (targetStatus) {
+                "paused" -> "Pause this job?"
+                "closed" -> "Close this job?"
+                else -> "Reopen this job?"
+            }) },
+            text = { Text(when (targetStatus) {
+                "paused" -> "Freelancers will no longer be able to submit new proposals until you reopen this job."
+                "closed" -> "This job will be closed and freelancers will no longer be able to apply."
+                else -> "This job will become open for new proposals again."
+            }) },
+            confirmButton = {
+                TextButton(
+                    enabled = !statusBusy,
+                    onClick = {
+                        statusBusy = true
+                        statusError = ""
+                        scope.launch(Dispatchers.IO) {
+                            val result = runCatching { marketplace.updateJobStatus(current.id, targetStatus) }
+                            withContext(Dispatchers.Main) {
+                                result.onSuccess { updated ->
+                                    current = updated
+                                    pendingStatus = null
+                                }.onFailure { failure ->
+                                    statusError = failure.message ?: "Unable to update job status."
+                                }
+                                statusBusy = false
+                            }
+                        }
+                    }
+                ) { Text(if (statusBusy) "Updating…" else "Confirm") }
+            },
+            dismissButton = {
+                TextButton(enabled = !statusBusy, onClick = { pendingStatus = null }) { Text("Cancel") }
+            }
+        )
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)){
         Text(current.title,style=MaterialTheme.typography.headlineSmall)
@@ -3051,8 +3094,35 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
         }
         if(role==UserRole.CLIENT && current.ownerId == me?.id){
             Spacer(Modifier.height(8.dp))
+            if (current.status.equals("open", true)) {
+                OutlinedButton(
+                    enabled = !statusBusy,
+                    onClick = { pendingStatus = "paused" },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Pause Job") }
+                OutlinedButton(
+                    enabled = !statusBusy,
+                    onClick = { pendingStatus = "closed" },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Close Job") }
+            } else if (current.status.equals("paused", true)) {
+                Button(
+                    enabled = !statusBusy,
+                    onClick = { pendingStatus = "open" },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Reopen Job") }
+                OutlinedButton(
+                    enabled = !statusBusy,
+                    onClick = { pendingStatus = "closed" },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Close Job") }
+            }
+            if (statusError.isNotBlank()) {
+                Text(statusError, color = MaterialTheme.colorScheme.error)
+            }
+            Spacer(Modifier.height(8.dp))
             Button(onClick={proposalsOpen=true},modifier=Modifier.fillMaxWidth()){Text("View proposals")}
-            if(current.status!=JobStatus.CLOSED){
+            if(!current.status.equals("closed", true)){
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick={reviewOpen=true},modifier=Modifier.fillMaxWidth()){Text("Review submitted work")}
             }
