@@ -85,13 +85,13 @@ class RemoteAccountRepository(
         val value = JSONObject(String(bytes, StandardCharsets.UTF_8))
         return RemotePublicProfile(
             id = value.getString("id"),
-            displayName = value.optString("display_name"),
-            photoPath = value.optString("photo_url").takeIf { it.isNotBlank() },
-            coverPhotoUrl = value.optString("cover_photo_url").takeIf { it.isNotBlank() },
-            country = value.optString("country"),
-            bio = value.optString("bio"),
-            capabilities = value.optString("capabilities"),
-            skills = value.optString("skills")
+            displayName = value.optString("display_name").takeUnless { it == "null" }.orEmpty(),
+            photoPath = value.optString("photo_url").takeUnless { it.isBlank() || it == "null" },
+            coverPhotoUrl = value.optString("cover_photo_url").takeUnless { it.isBlank() || it == "null" },
+            country = value.optString("country").takeUnless { it == "null" }.orEmpty(),
+            bio = value.optString("bio").takeUnless { it == "null" }.orEmpty(),
+            capabilities = value.optString("capabilities").takeUnless { it == "null" }.orEmpty(),
+            skills = value.optString("skills").takeUnless { it == "null" }.orEmpty()
         )
     }
 
@@ -123,13 +123,13 @@ class RemoteAccountRepository(
         }
         return RemotePublicFreelancerProfile(
             id = value.getString("id"),
-            displayName = value.optString("display_name"),
-            photoPath = value.optString("photo_url").takeIf { it.isNotBlank() },
-            coverPhotoUrl = value.optString("cover_photo_url").takeIf { it.isNotBlank() },
-            country = value.optString("country"),
-            bio = value.optString("bio"),
-            capabilities = value.optString("capabilities"),
-            skills = value.optString("skills"),
+            displayName = value.optString("display_name").takeUnless { it == "null" }.orEmpty(),
+            photoPath = value.optString("photo_url").takeUnless { it.isBlank() || it == "null" },
+            coverPhotoUrl = value.optString("cover_photo_url").takeUnless { it.isBlank() || it == "null" },
+            country = value.optString("country").takeUnless { it == "null" }.orEmpty(),
+            bio = value.optString("bio").takeUnless { it == "null" }.orEmpty(),
+            capabilities = value.optString("capabilities").takeUnless { it == "null" }.orEmpty(),
+            skills = value.optString("skills").takeUnless { it == "null" }.orEmpty(),
             completedJobs = value.optInt("completed_jobs"),
             activeJobs = value.optInt("active_jobs"),
             completedUsdMinor = value.optLong("completed_usd_minor"),
