@@ -33,11 +33,27 @@ fun listJobs(limit: Int = 20, cursor: String? = null): List<RemoteJob> {
 
 
     fun createJob(input: RemoteJobCreate): RemoteJob {
-        require(input.title.length in 3..160)
-        require(input.description.length in 20..10_000)
-        require(input.budgetMinor >= 0)
-        require(input.currency.matches(Regex("^[A-Z]{3}$")))
+        require(input.title.length in 3..160) { "Job title must be 3 to 160 characters." }
+        require(input.description.length in 20..10_000) { "Job description must be 20 to 10,000 characters." }
+        require(input.budgetMinor > 0) { "Job budget must be greater than zero." }
+        require(input.currency.matches(Regex("^[A-Z]{3}$"))) { "Invalid currency." }
+        require(input.category.isNotBlank()) { "Choose a job category." }
+        require(input.experienceLevel in setOf("Beginner", "Intermediate", "Expert")) { "Choose a valid experience level." }
+        require(input.durationDays in 1..3650) { "Project duration must be between 1 and 3650 days." }
+        require(input.freelancersNeeded in 1..100) { "Freelancer count must be between 1 and 100." }
+
+        val token = accessTokenProvider()?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Please sign in again before publishing a job.")
+        val authUser = JSONObject(String(
+            client.readJsonResponse(client.openGet("/auth/v1/user", token)),
+            StandardCharsets.UTF_8
+        ))
+        val ownerId = authUser.optString("id").takeIf {
+            it.matches(Regex("^[0-9a-fA-F-]{36}$"))
+        } ?: throw IllegalStateException("Your signed-in Client account could not be verified.")
+
         val payload = JSONObject()
+            .put("owner_id", ownerId)
             .put("title", input.title.trim())
             .put("description", input.description.trim())
             .put("budget_minor", input.budgetMinor)
@@ -48,10 +64,17 @@ fun listJobs(limit: Int = 20, cursor: String? = null): List<RemoteJob> {
             .put("duration_days", input.durationDays)
             .put("freelancers_needed", input.freelancersNeeded)
             .toString().toByteArray(StandardCharsets.UTF_8)
+
         val response = client.readJsonResponse(
-            client.openJsonPost("/jobs", payload, accessTokenProvider(), SecureApiClient.newIdempotencyKey())
+            client.openJsonPost(
+                "/rest/v1/jobs?select=*",
+                payload,
+                token,
+                SecureApiClient.newIdempotencyKey(),
+                preferRepresentation = true
+            )
         )
-        return parseJob(JSONObject(String(response, StandardCharsets.UTF_8)))
+        return parseJob(parseSingleRow(response))
     }
 
     fun hasSubmittedProposal(jobId: String, freelancerId: String): Boolean {
@@ -391,8 +414,19 @@ fun listJobs(limit: Int = 20, cursor: String? = null): List<RemoteJob> {
         currency = x.optString("currency", "USD"),
         status = x.optString("status", JobStatus.OPEN),
         ownerId = x.optString("owner_id", ""),
-        skills = parseStringList(x.optJSONArray("skills"))
+        skills = parseStringList(x.optJSONArray("skills")),
+        category = x.optString("category", "Other"),
+        experienceLevel = x.optString("experience_level", "Beginner"),
+        durationDays = x.optInt("duration_days", 7),
+        freelancersNeeded = x.optInt("freelancers_needed", 1)
     )
+
+    private fun parseSingleRow(response: ByteArray): JSONObject {
+        val body = String(response, StandardCharsets.UTF_8).trim()
+        val rows = JSONArray(body)
+        require(rows.length() == 1) { "The server did not confirm the published job." }
+        return rows.getJSONObject(0)
+    }
 
     private fun parseStringList(array: JSONArray?): List<String> = if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optString(it, null)?.trim() }.filter { it.isNotBlank() }
 
@@ -411,7 +445,11 @@ data class RemoteJob(
     val currency: String,
     val status: String,
     val ownerId: String,
-    val skills: List<String> = emptyList()
+    val skills: List<String> = emptyList(),
+    val category: String = "Other",
+    val experienceLevel: String = "Beginner",
+    val durationDays: Int = 7,
+    val freelancersNeeded: Int = 1
 )
 
 data class RemoteJobCreate(
