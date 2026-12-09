@@ -3025,23 +3025,41 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     if(firstMessageOpen){
         AlertDialog(
             onDismissRequest={if(!firstMessageBusy)firstMessageOpen=false},
-            title={Text("Message freelancer")},
+            title={Text("New message", style=MaterialTheme.typography.titleLarge, fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold)},
             text={
-                Column{
-                    Text("As the Client, you send the first message. The Freelancer can reply after receiving it. Your message will be translated into English before it is sent.")
-                    if (error.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Start a professional conversation with the freelancer.",
+                        style=MaterialTheme.typography.bodyMedium,
+                        color=MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    ElevatedCard(
+                        modifier=Modifier.fillMaxWidth(),
+                        colors=CardDefaults.elevatedCardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=0.55f))
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Text("Messaging guidelines", style=MaterialTheme.typography.labelLarge, color=MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                "You send the first message. The freelancer can reply after receiving it. Your message is translated into English before it is sent.",
+                                style=MaterialTheme.typography.bodySmall,
+                                color=MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value=firstMessageText,
-                        onValueChange={firstMessageText=it},
-                        label={Text("Write your first message")},
-                        minLines=3,
+                        onValueChange={firstMessageText=it; if(error.isNotBlank()) error=""},
+                        label={Text("Your message")},
+                        placeholder={Text("Hi, I would like to discuss this project…")},
+                        supportingText={Text("Write in your preferred language. The sent message will be in English.")},
+                        minLines=4,
+                        maxLines=6,
                         enabled=!firstMessageBusy,
                         modifier=Modifier.fillMaxWidth()
                     )
+                    if (error.isNotBlank()) {
+                        Text(error, color=MaterialTheme.colorScheme.error, style=MaterialTheme.typography.bodySmall)
+                    }
                 }
             },
             confirmButton={
@@ -3073,7 +3091,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                             }
                         }
                     }
-                ){Text(if(firstMessageBusy)"Translating & sending…" else "Send first message")}
+                ){Text(if(firstMessageBusy)"Translating & sending…" else "Send message")}
             },
             dismissButton={
                 TextButton(enabled=!firstMessageBusy,onClick={firstMessageOpen=false}){Text("Cancel")}
