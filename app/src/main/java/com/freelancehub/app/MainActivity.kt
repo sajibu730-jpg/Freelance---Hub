@@ -3116,20 +3116,26 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                     .padding(vertical = 8.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
-                if (clientProfilePhoto != null) {
-                    androidx.compose.foundation.Image(
-                        bitmap = clientProfilePhoto!!.asImageBitmap(),
-                        contentDescription = "Client profile photo",
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                    )
-                } else {
-                    Icon(
-                        Icons.Filled.AccountCircle,
-                        contentDescription = "Client profile photo",
-                        modifier = Modifier.size(48.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                Box(
+                    modifier = Modifier.size(56.dp)
+                        .background(androidx.compose.ui.graphics.Color(0xFF3157D5), androidx.compose.foundation.shape.CircleShape),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    if (clientProfilePhoto != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = clientProfilePhoto!!.asImageBitmap(),
+                            contentDescription = "Client profile photo",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        )
+                    } else {
+                        Icon(
+                            Icons.Filled.AccountCircle,
+                            contentDescription = "Client profile photo",
+                            modifier = Modifier.size(48.dp),
+                            tint = androidx.compose.ui.graphics.Color.White
+                        )
+                    }
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
@@ -5159,7 +5165,6 @@ fun RemotePublicClientProfileScreen(
             .verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        TextButton(onClick = back) { Text("Back to job") }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         profile?.let { p ->
@@ -5173,10 +5178,10 @@ fun RemotePublicClientProfileScreen(
                             )
                         }
                     }
-                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Column(
-                            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(88.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier.size(84.dp)
@@ -5197,33 +5202,31 @@ fun RemotePublicClientProfileScreen(
                                     )
                                 }
                             }
-                            Button(
-                                enabled = !messageBusy && messageRepo != null && !messagingBlocked,
-                                onClick = {
-                                    messageBusy = true
-                                    messageNotice = ""
-                                    messageScope.launch {
-                                        runCatching {
-                                            withContext(Dispatchers.IO) {
-                                                val repo = requireNotNull(messageRepo) { "Messaging is not configured." }
-                                                repo.findReplyableConversationWith(clientId)?.id
-                                                    ?: throw IllegalStateException("Please wait for the Client to message you first.")
-                                            }
-                                        }.onSuccess { openedConversationId = it }
-                                            .onFailure { messageNotice = it.message ?: "Unable to open this conversation." }
-                                        messageBusy = false
-                                    }
-                                }
-                            ) { Text(if (messageBusy) "Opening…" else "Message") }
-                            if (messageNotice.isNotBlank()) {
-                                Text(messageNotice, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            Spacer(Modifier.width(16.dp))
+                            Column {
+                                Text(p.displayName, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+                                if (p.country.isNotBlank()) Text(p.country, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
                             }
                         }
-                        Spacer(Modifier.width(16.dp))
-                        Column {
-                            Text(p.displayName, style = MaterialTheme.typography.headlineSmall)
-                            if (p.country.isNotBlank()) Text(p.country, color = MaterialTheme.colorScheme.secondary)
-                        }
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            enabled = !messageBusy && messageRepo != null && !messagingBlocked,
+                            onClick = {
+                                messageBusy = true
+                                messageNotice = ""
+                                messageScope.launch {
+                                    runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            val repo = requireNotNull(messageRepo) { "Messaging is not configured." }
+                                            repo.findReplyableConversationWith(clientId)?.id
+                                                ?: throw IllegalStateException("Please wait for the Client to message you first.")
+                                        }
+                                    }.onSuccess { openedConversationId = it }
+                                        .onFailure { messageNotice = it.message ?: "Unable to open this conversation." }
+                                    messageBusy = false
+                                }
+                            }
+                        ) { Text(if (messageBusy) "Opening…" else "Message") }
                     }
                 }
             }
@@ -5237,6 +5240,14 @@ fun RemotePublicClientProfileScreen(
             }
         }
         TextButton(onClick = back) { Text("Back") }
+        if (messageNotice.isNotBlank()) {
+            Text(
+                messageNotice,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         if (profile != null) {
             RemoteBlockControls(clientId, messageRepo) { status -> messagingBlocked = status.iBlockedThem || status.theyBlockedMe }
         }
