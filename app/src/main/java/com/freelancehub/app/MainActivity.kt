@@ -2064,8 +2064,8 @@ Scaffold(bottomBar={
             showFreelancerAnalysis->RemoteFreelancerAnalysisScreen(remoteAccount,{showFreelancerAnalysis=false})
             showSettings->RemoteSettingsScreen(remoteAccount,auth,{showSettings=false})
             editing->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{editing=false},{logout()},cacheRepo=repo)
-            tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
-            tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
+            tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()},activityVersion){if(role==UserRole.CLIENT)showPostJob=true}
+            tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,activityVersion){if(role==UserRole.CLIENT)showPostJob=true}
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
             tab==3->RemoteCommunicationScreen()
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
@@ -2085,6 +2085,7 @@ fun RemoteHomeScreen(
     onFreelancerAnalysis: () -> Unit,
     onOpenSettings: () -> Unit,
     onLogout: () -> Unit,
+    refreshKey: Int,
     onPostJob: () -> Unit
 ) {
     var me by remember { mutableStateOf<RemoteAccount?>(null) }
@@ -2114,7 +2115,7 @@ fun RemoteHomeScreen(
         }
     }
 
-    LaunchedEffect(Unit) { reload() }
+    LaunchedEffect(refreshKey) { reload() }
 
     val mine = me
     val myJobs = if (mine == null) 0
@@ -2591,49 +2592,149 @@ fun RemoteHomeScreen(
     }
 }
 @Composable fun RemoteJobsScreen(
-    marketplace:RemoteMarketplaceRepository,
-    account:RemoteAccountRepository,
-    role:UserRole,
-    post:()->Unit
-){
-    var jobs by remember{mutableStateOf<List<RemoteJob>>(emptyList())}
-    var selected by remember{mutableStateOf<RemoteJob?>(null)}
-    var loading by remember{mutableStateOf(true)}
-    var error by remember{mutableStateOf("")}
-    val scope=rememberCoroutineScope()
-    fun reload(){
-        loading=true; error=""
-        scope.launch(Dispatchers.IO){
-            runCatching{marketplace.listJobs(50)}.onSuccess{result->withContext(Dispatchers.Main){jobs=result;loading=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Unable to load jobs.";loading=false}}
+    marketplace: RemoteMarketplaceRepository,
+    account: RemoteAccountRepository,
+    role: UserRole,
+    refreshKey: Int,
+    post: () -> Unit
+) {
+    var jobs by remember { mutableStateOf<List<RemoteJob>>(emptyList()) }
+    var myAccountId by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf<RemoteJob?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var showMyJobs by remember { mutableStateOf(role == UserRole.CLIENT) }
+    val scope = rememberCoroutineScope()
+
+    fun reload() {
+        loading = true
+        error = ""
+        scope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val loadedJobs = marketplace.listJobs(50)
+                val currentId = if (role == UserRole.CLIENT) account.currentUser().id else null
+                loadedJobs to currentId
+            }
+            withContext(Dispatchers.Main) {
+                result.onSuccess { (loadedJobs, currentId) ->
+                    jobs = loadedJobs
+                    myAccountId = currentId
+                }.onFailure { e ->
+                    error = e.message ?: "Unable to load jobs."
+                }
+                loading = false
+            }
         }
     }
-    LaunchedEffect(Unit){reload()}
-    if(selected!=null){
-        RemoteJobDetailsScreen(selected!!,account,marketplace,role,{selected=null})
+
+    LaunchedEffect(refreshKey) { reload() }
+
+    if (selected != null) {
+        RemoteJobDetailsScreen(selected!!, account, marketplace, role, { selected = null })
         return
     }
-    var query by remember{mutableStateOf("")}
-    Column(Modifier.fillMaxSize().padding(16.dp)){
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-            Text("Jobs",style=MaterialTheme.typography.headlineSmall)
-            if(role==UserRole.CLIENT)Button(onClick=post){Text("Post job")}
+
+    val visibleJobs = if (role == UserRole.CLIENT && showMyJobs) {
+        jobs.filter { myAccountId != null && it.ownerId == myAccountId }
+    } else {
+        jobs
+    }
+    val filtered = visibleJobs.filter { job ->
+        query.isBlank() ||
+            job.title.contains(query, true) ||
+            job.description.contains(query, true) ||
+            job.skills.any { it.contains(query, true) }
+    }
+
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            Text("Jobs", style = MaterialTheme.typography.headlineSmall)
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                TextButton(onClick = { reload() }, enabled = !loading) { Text("Refresh") }
+                if (role == UserRole.CLIENT) Button(onClick = post) { Text("Post job") }
+            }
+        }
+        if (role == UserRole.CLIENT) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = showMyJobs,
+                    onClick = { showMyJobs = true },
+                    label = { Text("My Jobs (${jobs.count { myAccountId != null && it.ownerId == myAccountId }})") }
+                )
+                FilterChip(
+                    selected = !showMyJobs,
+                    onClick = { showMyJobs = false },
+                    label = { Text("All Jobs") }
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(query,{query=it},label={Text("Search jobs or skills")},modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Search jobs or skills") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
         Spacer(Modifier.height(8.dp))
-        if(loading)CircularProgressIndicator()
-        if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
-        val filtered=jobs.filter{it.title.contains(query,true)||it.description.contains(query,true)}
-        LazyColumn{items(filtered){j->
-            ElevatedCard(onClick={selected=j},modifier=Modifier.fillMaxWidth().padding(vertical=6.dp)){
-                Column(Modifier.padding(16.dp)){
-                    Text(j.title,style=MaterialTheme.typography.titleMedium)
-                    Text("Budget: ${j.budgetMinor/100.0} ${j.currency}")
-                    Text("Status: ${j.status}")
-                    if(j.description.isNotBlank())Text(j.description,maxLines=3)
+        if (loading) {
+            Box(Modifier.fillMaxWidth().padding(18.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        }
+        if (error.isNotBlank()) {
+            Text(error, color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = { reload() }, enabled = !loading) { Text("Try again") }
+        }
+        if (!loading && error.isBlank() && filtered.isEmpty()) {
+            Text(
+                if (role == UserRole.CLIENT && showMyJobs) "You have not posted any jobs yet."
+                else "No jobs found.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(filtered) { job ->
+                ElevatedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text(job.title, style = MaterialTheme.typography.titleMedium)
+                        Text("Budget: ${job.budgetMinor / 100.0} ${job.currency}")
+                        Text("Status: ${job.status}")
+                        if (job.description.isNotBlank()) Text(job.description, maxLines = 3)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { selected = job },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("View Job") }
+                            if (role == UserRole.CLIENT && myAccountId != null && job.ownerId == myAccountId) {
+                                Button(
+                                    onClick = { selected = job },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Manage Job") }
+                            }
+                        }
+                    }
                 }
             }
-        }}
+        }
     }
 }
 
@@ -2910,6 +3011,10 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     if(reviewOpen && role == UserRole.CLIENT){RemoteWorkReviewScreen(current,marketplace,account,{reviewOpen=false});return}
     var me by remember{mutableStateOf<RemoteAccount?>(null)}
     var error by remember{mutableStateOf("")}
+    var statusError by remember{mutableStateOf("")}
+    var statusBusy by remember{mutableStateOf(false)}
+    var pendingStatus by remember{mutableStateOf<String?>(null)}
+    val scope=rememberCoroutineScope()
     LaunchedEffect(current.id,role){
         withContext(Dispatchers.IO){
             runCatching{account.currentUser()}.onSuccess{user->
@@ -2925,9 +3030,53 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
             }.onFailure{error=it.message?:"Unable to load account."}
         }
     }
-    Column(Modifier.fillMaxSize().padding(20.dp)){
+    pendingStatus?.let { targetStatus ->
+        AlertDialog(
+            onDismissRequest = { if (!statusBusy) pendingStatus = null },
+            title = { Text(when (targetStatus) {
+                "paused" -> "Pause this job?"
+                "closed" -> "Close this job?"
+                else -> "Reopen this job?"
+            }) },
+            text = { Text(when (targetStatus) {
+                "paused" -> "Freelancers will no longer be able to submit new proposals until you reopen this job."
+                "closed" -> "This job will be closed and freelancers will no longer be able to apply."
+                else -> "This job will become open for new proposals again."
+            }) },
+            confirmButton = {
+                TextButton(
+                    enabled = !statusBusy,
+                    onClick = {
+                        statusBusy = true
+                        statusError = ""
+                        scope.launch(Dispatchers.IO) {
+                            val result = runCatching { marketplace.updateJobStatus(current.id, targetStatus) }
+                            withContext(Dispatchers.Main) {
+                                result.onSuccess { updated ->
+                                    current = updated
+                                    pendingStatus = null
+                                }.onFailure { failure ->
+                                    statusError = failure.message ?: "Unable to update job status."
+                                }
+                                statusBusy = false
+                            }
+                        }
+                    }
+                ) { Text(if (statusBusy) "Updating…" else "Confirm") }
+            },
+            dismissButton = {
+                TextButton(enabled = !statusBusy, onClick = { pendingStatus = null }) { Text("Cancel") }
+            }
+        )
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)){
         Text(current.title,style=MaterialTheme.typography.headlineSmall)
         Text("Budget: ${current.budgetMinor/100.0} ${current.currency}")
+        Text("Category: ${current.category}")
+        Text("Experience Level: ${current.experienceLevel}")
+        Text("Project Duration / Deadline: ${current.durationDays} days")
+        Text("Number of Freelancers Needed: ${current.freelancersNeeded}")
+        Text("Skills: ${if(current.skills.isEmpty()) "Not specified" else current.skills.joinToString(", ")}")
         Text("Status: ${current.status}")
         Spacer(Modifier.height(10.dp));Text(current.description)
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
@@ -2943,10 +3092,37 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick={workOpen=true},modifier=Modifier.fillMaxWidth()){Text("Submit work & analyze delivery")}
         }
-        if(role==UserRole.CLIENT){
+        if(role==UserRole.CLIENT && current.ownerId == me?.id){
+            Spacer(Modifier.height(8.dp))
+            if (current.status.equals("open", true)) {
+                OutlinedButton(
+                    enabled = !statusBusy,
+                    onClick = { pendingStatus = "paused" },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Pause Job") }
+                OutlinedButton(
+                    enabled = !statusBusy,
+                    onClick = { pendingStatus = "closed" },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Close Job") }
+            } else if (current.status.equals("paused", true)) {
+                Button(
+                    enabled = !statusBusy,
+                    onClick = { pendingStatus = "open" },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Reopen Job") }
+                OutlinedButton(
+                    enabled = !statusBusy,
+                    onClick = { pendingStatus = "closed" },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Close Job") }
+            }
+            if (statusError.isNotBlank()) {
+                Text(statusError, color = MaterialTheme.colorScheme.error)
+            }
             Spacer(Modifier.height(8.dp))
             Button(onClick={proposalsOpen=true},modifier=Modifier.fillMaxWidth()){Text("View proposals")}
-            if(current.status!=JobStatus.CLOSED){
+            if(!current.status.equals("closed", true)){
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick={reviewOpen=true},modifier=Modifier.fillMaxWidth()){Text("Review submitted work")}
             }
