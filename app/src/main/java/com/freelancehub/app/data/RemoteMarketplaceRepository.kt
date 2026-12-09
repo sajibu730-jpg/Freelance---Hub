@@ -77,6 +77,38 @@ fun listJobs(limit: Int = 20, cursor: String? = null): List<RemoteJob> {
         return parseJob(parseSingleRow(response))
     }
 
+    fun updateJobStatus(jobId: String, newStatus: String): RemoteJob {
+        require(jobId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Invalid job id." }
+        require(newStatus in setOf("open", "paused", "closed")) { "Invalid job status." }
+        val token = accessTokenProvider()?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Please sign in again before changing this job.")
+        val authUser = JSONObject(String(
+            client.readJsonResponse(client.openGet("/auth/v1/user", token)),
+            StandardCharsets.UTF_8
+        ))
+        val ownerId = authUser.optString("id").takeIf {
+            it.matches(Regex("^[0-9a-fA-F-]{36}$"))
+        } ?: throw IllegalStateException("Your signed-in Client account could not be verified.")
+        val payload = JSONObject().put("status", newStatus)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        val response = client.readJsonResponse(
+            client.openJsonPatch(
+                "/rest/v1/jobs?id=eq.$jobId&owner_id=eq.$ownerId&select=*",
+                payload,
+                token,
+                SecureApiClient.newIdempotencyKey(),
+                preferRepresentation = true
+            )
+        )
+        return parseSingleRow(response).let { row ->
+            val updated = parseJob(row)
+            require(updated.ownerId == ownerId && updated.status.equals(newStatus, true)) {
+                "The server did not confirm the job status change."
+            }
+            updated
+        }
+    }
+
     fun hasSubmittedProposal(jobId: String, freelancerId: String): Boolean {
         require(jobId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Invalid job id" }
         require(freelancerId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Invalid freelancer id" }
