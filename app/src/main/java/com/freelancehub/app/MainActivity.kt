@@ -3107,7 +3107,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
             }
         )
     }
-    Column(Modifier.fillMaxSize().padding(20.dp)){
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)){
         Text(current.title,style=MaterialTheme.typography.headlineSmall)
         if (role == UserRole.FREELANCER && current.ownerId.isNotBlank()) {
             Row(
