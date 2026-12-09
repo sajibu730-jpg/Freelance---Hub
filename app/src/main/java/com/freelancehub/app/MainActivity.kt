@@ -4843,6 +4843,12 @@ fun RemoteProfileScreen(
     var profileBitmap by remember { mutableStateOf(cached?.profileBitmap) }
     var coverBitmap by remember { mutableStateOf(cached?.coverBitmap) }
     val scope = rememberCoroutineScope()
+    var showProfileMessages by remember { mutableStateOf(false) }
+
+    if (showProfileMessages) {
+        RemoteCommunicationScreen(role = role, onBack = { showProfileMessages = false })
+        return
+    }
 
     fun load() {
         if (profile == null) loading = true
@@ -5072,6 +5078,15 @@ fun RemoteProfileScreen(
                         }
                     }
                 }
+            }
+
+            OutlinedButton(
+                onClick = { showProfileMessages = true },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Icon(Icons.Filled.Email, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Messages")
             }
 
 ElevatedCard(
