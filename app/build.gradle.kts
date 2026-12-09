@@ -64,6 +64,28 @@ android {
         buildConfig = true
     }
 
+    // Keep native ML Kit libraries separated by device CPU architecture.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = false
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            // Evaluate code/resource shrinking without changing debug builds.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
     // Package native ML Kit libraries only for the target device ABI.
     // All supported ABIs remain available as separate APKs; no app features are removed.
     splits {

@@ -7,9 +7,11 @@ on:
     branches:
       - main
       - feat/separate-messages-client-first
+      - test/apk-size-release-shrinking
   pull_request:
     branches:
       - main
+      - feat/separate-messages-client-first
   workflow_dispatch:
 
 permissions:
@@ -59,7 +61,7 @@ jobs:
           FREELANCE_HUB_API_URL: https://imffbmwdlenhmhxopwoq.supabase.co
           FREELANCE_HUB_PROJECT_ID: imffbmwdlenhmhxopwoq
           FREELANCE_HUB_SUPABASE_ANON_KEY: ${{ secrets.FREELANCE_HUB_SUPABASE_ANON_KEY }}
-        run: gradle assembleDebug :owner-console:assembleDebug --stacktrace
+        run: gradle assembleDebug assembleRelease :owner-console:assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -72,6 +74,12 @@ jobs:
         with:
           name: Freelance-Hub-Owner-Dashboard-apk
           path: owner-console/build/outputs/apk/debug/*.apk
+
+      - name: Upload optimized release APKs (unsigned test artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Freelance-Hub-release-size-test
+          path: app/build/outputs/apk/release/*.apk
 
   postgres-draft-tests:
     name: Isolated PostgreSQL draft tests
