@@ -20,6 +20,12 @@ val supabaseAnonKey = providers.environmentVariable("FREELANCE_HUB_SUPABASE_ANON
     .orElse("")
     .get()
 
+// CI debug signing is enabled only when GitHub Actions supplies the protected keystore.
+// Local builds and PR validation retain the normal Android debug signing behavior.
+val ciDebugKeystorePath = providers.environmentVariable("FREELANCE_HUB_DEBUG_KEYSTORE_PATH").orElse("").get()
+val ciDebugKeystorePassword = providers.environmentVariable("FREELANCE_HUB_DEBUG_KEYSTORE_PASSWORD").orElse("").get()
+val ciDebugKeystoreAlias = providers.environmentVariable("FREELANCE_HUB_DEBUG_KEYSTORE_ALIAS").orElse("freelance-hub-ci-debug").get()
+
 android {
     namespace = "com.freelancehub.app"
     compileSdk = 35
@@ -48,6 +54,34 @@ android {
             "SUPABASE_ANON_KEY",
             "\"${supabaseAnonKey.replace("\\", "\\\\").replace("\"", "\\\"")}\""
         )
+    }
+
+    signingConfigs {
+        if (ciDebugKeystorePath.isNotBlank()) {
+            create("ciDebug") {
+                storeFile = file(ciDebugKeystorePath)
+                storePassword = ciDebugKeystorePassword
+                keyAlias = ciDebugKeystoreAlias
+                keyPassword = ciDebugKeystorePassword
+                storeType = "PKCS12"
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            // Enable R8 shrinking/optimization for the distributable debug APK.
+            // This removes unreachable bytecode/resources without removing app features.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            if (ciDebugKeystorePath.isNotBlank()) {
+                signingConfig = signingConfigs.getByName("ciDebug")
+            }
+        }
     }
 
     compileOptions {
