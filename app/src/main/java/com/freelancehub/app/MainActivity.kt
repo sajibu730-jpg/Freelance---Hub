@@ -2917,6 +2917,9 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     }
     var proposalOpen by remember{mutableStateOf(false)}
     var showClientProfile by remember{mutableStateOf(false)}
+    var clientPublicProfile by remember(current.ownerId){mutableStateOf<RemotePublicProfile?>(null)}
+    var clientProfilePhoto by remember(current.ownerId){mutableStateOf<android.graphics.Bitmap?>(null)}
+    var clientProfileLoading by remember(current.ownerId){mutableStateOf(role == UserRole.FREELANCER && current.ownerId.isNotBlank())}
     var workOpen by remember{mutableStateOf(false)}
     var reviewOpen by remember{mutableStateOf(false)}
     var proposalsOpen by remember{mutableStateOf(false)}
@@ -2950,6 +2953,34 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     if(reviewOpen && role == UserRole.CLIENT){RemoteWorkReviewScreen(current,marketplace,account,{reviewOpen=false});return}
     var me by remember{mutableStateOf<RemoteAccount?>(null)}
     var error by remember{mutableStateOf("")}
+    LaunchedEffect(current.ownerId, role) {
+        if (role == UserRole.FREELANCER && current.ownerId.isNotBlank()) {
+            clientProfileLoading = true
+            withContext(Dispatchers.IO) {
+                runCatching { account.getPublicProfile(current.ownerId) }
+                    .onSuccess { profile ->
+                        val bitmap = profile.photoPath?.let { photoPath ->
+                            runCatching {
+                                val bytes = account.downloadProfilePhoto(photoPath)
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            }.getOrNull()
+                        }
+                        withContext(Dispatchers.Main) {
+                            clientPublicProfile = profile
+                            clientProfilePhoto = bitmap
+                            clientProfileLoading = false
+                        }
+                    }
+                    .onFailure {
+                        withContext(Dispatchers.Main) {
+                            clientPublicProfile = null
+                            clientProfilePhoto = null
+                            clientProfileLoading = false
+                        }
+                    }
+            }
+        }
+    }
     LaunchedEffect(current.id,role){
         withContext(Dispatchers.IO){
             runCatching{account.currentUser()}.onSuccess{user->
@@ -3079,7 +3110,40 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     Column(Modifier.fillMaxSize().padding(20.dp)){
         Text(current.title,style=MaterialTheme.typography.headlineSmall)
         if (role == UserRole.FREELANCER && current.ownerId.isNotBlank()) {
-            TextButton(onClick = { showClientProfile = true }) { Text("View Client Profile") }
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .clickable { showClientProfile = true }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                if (clientProfilePhoto != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = clientProfilePhoto!!.asImageBitmap(),
+                        contentDescription = "Client profile photo",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    )
+                } else {
+                    Icon(
+                        Icons.Filled.AccountCircle,
+                        contentDescription = "Client profile photo",
+                        modifier = Modifier.size(48.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        clientPublicProfile?.displayName?.takeIf { it.isNotBlank() }
+                            ?: if (clientProfileLoading) "Loading client…" else "Client profile",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (!clientProfileLoading && clientPublicProfile == null) {
+                        Text("Tap to open client profile", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
         }
         Text("Budget: ${current.budgetMinor/100.0} ${current.currency}")
         Text("Status: ${current.status}")
