@@ -5107,6 +5107,41 @@ private fun loadRemoteCoverBitmap(rawUrl: String): android.graphics.Bitmap? {
 }
 
 @Composable
+private fun ProfileImagePreviewDialog(
+    bitmap: android.graphics.Bitmap?,
+    description: String,
+    onDismiss: () -> Unit
+) {
+    if (bitmap == null) return
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(androidx.compose.ui.graphics.Color.Black)
+                .clickable(onClick = onDismiss),
+            contentAlignment = androidx.compose.ui.Alignment.Center
+        ) {
+            androidx.compose.foundation.Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = description,
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.88f)
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.align(androidx.compose.ui.Alignment.TopEnd)
+                    .padding(16.dp)
+                    .background(androidx.compose.ui.graphics.Color(0x66000000), androidx.compose.foundation.shape.CircleShape)
+            ) {
+                Icon(Icons.Filled.Close, contentDescription = "Close enlarged photo", tint = androidx.compose.ui.graphics.Color.White)
+            }
+        }
+    }
+}
+
+@Composable
 fun RemotePublicClientProfileScreen(
     clientId: String,
     account: RemoteAccountRepository,
@@ -5130,6 +5165,9 @@ fun RemotePublicClientProfileScreen(
     var messageNotice by remember { mutableStateOf("") }
     var openedConversationId by remember { mutableStateOf<String?>(null) }
     var messagingBlocked by remember(clientId) { mutableStateOf(false) }
+    var previewBitmap by remember(clientId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var previewDescription by remember(clientId) { mutableStateOf("Profile photo") }
+    ProfileImagePreviewDialog(previewBitmap, previewDescription) { previewBitmap = null }
 
     LaunchedEffect(clientId) {
         withContext(Dispatchers.IO) {
@@ -5162,7 +5200,7 @@ fun RemotePublicClientProfileScreen(
 
     Column(
         Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3F6FC))
-            .verticalScroll(rememberScrollState()).padding(16.dp),
+            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -5170,7 +5208,13 @@ fun RemotePublicClientProfileScreen(
         profile?.let { p ->
             ElevatedCard(Modifier.fillMaxWidth()) {
                 Column {
-                    Box(Modifier.fillMaxWidth().height(150.dp).background(androidx.compose.ui.graphics.Color(0xFF3157D5))) {
+                    Box(
+                        Modifier.fillMaxWidth().height(230.dp)
+                            .background(androidx.compose.ui.graphics.Color(0xFF3157D5))
+                            .clickable(enabled = cover != null) {
+                                cover?.let { previewBitmap = it; previewDescription = "Client cover photo" }
+                            }
+                    ) {
                         cover?.let {
                             androidx.compose.foundation.Image(
                                 bitmap = it.asImageBitmap(), contentDescription = "Client cover photo",
@@ -5185,7 +5229,10 @@ fun RemotePublicClientProfileScreen(
                         ) {
                             Box(
                                 modifier = Modifier.size(84.dp)
-                                    .background(androidx.compose.ui.graphics.Color(0xFF3157D5), androidx.compose.foundation.shape.CircleShape),
+                                    .background(androidx.compose.ui.graphics.Color(0xFF3157D5), androidx.compose.foundation.shape.CircleShape)
+                                    .clickable(enabled = photo != null) {
+                                        photo?.let { previewBitmap = it; previewDescription = "Client profile photo" }
+                                    },
                                 contentAlignment = androidx.compose.ui.Alignment.Center
                             ) {
                                 if (photo != null) {
@@ -5280,6 +5327,9 @@ fun RemotePublicFreelancerProfileScreen(
     var error by remember(freelancerId) { mutableStateOf("") }
     var profilePhotoBitmap by remember(freelancerId) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var coverPhotoBitmap by remember(freelancerId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var previewBitmap by remember(freelancerId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var previewDescription by remember(freelancerId) { mutableStateOf("Profile photo") }
+    ProfileImagePreviewDialog(previewBitmap, previewDescription) { previewBitmap = null }
 
     LaunchedEffect(freelancerId) {
         withContext(Dispatchers.IO) {
@@ -5322,18 +5372,20 @@ fun RemotePublicFreelancerProfileScreen(
 
     Column(
         Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3F6FC))
-            .verticalScroll(rememberScrollState()).padding(16.dp),
+            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        TextButton(onClick = back) { Text("Back to work review") }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         profile?.let { p ->
             ElevatedCard(Modifier.fillMaxWidth()) {
                 Column {
                     Box(
-                        Modifier.fillMaxWidth().height(170.dp)
+                        Modifier.fillMaxWidth().height(230.dp)
                             .background(androidx.compose.ui.graphics.Color(0xFF3157D5))
+                            .clickable(enabled = coverPhotoBitmap != null) {
+                                coverPhotoBitmap?.let { previewBitmap = it; previewDescription = "Freelancer cover photo" }
+                            }
                     ) {
                         if (coverPhotoBitmap != null) {
                             androidx.compose.foundation.Image(
@@ -5360,7 +5412,10 @@ fun RemotePublicFreelancerProfileScreen(
                     ) {
                         Box(
                             Modifier.size(82.dp)
-                                .background(androidx.compose.ui.graphics.Color(0xFFE5EBF7), androidx.compose.foundation.shape.CircleShape),
+                                .background(androidx.compose.ui.graphics.Color(0xFFE5EBF7), androidx.compose.foundation.shape.CircleShape)
+                                .clickable(enabled = profilePhotoBitmap != null) {
+                                    profilePhotoBitmap?.let { previewBitmap = it; previewDescription = "Freelancer profile photo" }
+                                },
                             contentAlignment = androidx.compose.ui.Alignment.Center
                         ) {
                             if (profilePhotoBitmap != null) {
