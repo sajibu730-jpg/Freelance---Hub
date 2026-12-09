@@ -26,8 +26,22 @@ object MessageTranslator {
         }
 
         if (languageTag == "und") {
+            // ML Kit can return "und" for very short, common English messages such as "Hi".
+            // These are already English, so they can be sent without translation.
+            val shortEnglishMessages = setOf(
+                "hi", "hello", "hey", "hiya", "howdy",
+                "good morning", "good afternoon", "good evening",
+                "good night", "thanks", "thank you", "thx",
+                "ok", "okay", "yes", "no", "sure",
+                "welcome", "bye", "goodbye", "see you"
+            )
+            val normalized = source.lowercase(Locale.ROOT)
+                .replace(Regex("[.!?,]+$"), "")
+                .trim()
+            if (normalized in shortEnglishMessages) return source
+
             throw IllegalStateException(
-                "The message language could not be identified. Please rewrite it or try again."
+                "We couldn't identify the message language. Please add a few more words and try again."
             )
         }
 
