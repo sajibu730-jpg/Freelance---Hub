@@ -3259,7 +3259,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
         }
         if(role==UserRole.CLIENT){
             Spacer(Modifier.height(8.dp))
-            if(me?.id==current.ownerId && current.status.equals("open",true)){
+            if(me?.id==current.ownerId && (current.status.equals("open",true) || current.status.equals("in_progress",true))){
                 OutlinedButton(enabled=!statusBusy,onClick={
                     statusBusy=true;error=""
                     scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, "paused")}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status="paused");statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not pause job.";statusBusy=false}}}
@@ -3268,7 +3268,8 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
             if(me?.id==current.ownerId && current.status.equals("paused",true)){
                 OutlinedButton(enabled=!statusBusy,onClick={
                     statusBusy=true;error=""
-                    scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, "open")}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status="open");statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not reopen job.";statusBusy=false}}}
+                    val reopenStatus=if(assignedContract?.clientId==me?.id && assignedContract?.status.equals("active",ignoreCase=true)) "in_progress" else "open"
+                    scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, reopenStatus)}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status=reopenStatus);statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not reopen job.";statusBusy=false}}}
                 },modifier=Modifier.fillMaxWidth()){Text(if(statusBusy)"Updating…" else "Reopen job")}
             }
             if(me?.id==current.ownerId && !current.status.equals("closed",true)){
@@ -3407,7 +3408,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
         AlertDialog(
             onDismissRequest={if(!accepting) selectedProposal=null},
             title={Text("Accept this proposal?")},
-            text={Text("Accepting this proposal will assign this Freelancer to the job, create an active contract, close the job, and reject the other pending proposals. This action cannot be undone.")},
+            text={Text("Accepting this proposal will assign this Freelancer, create an active contract, move the job to In Progress, and reject the other pending proposals. The job will stop accepting new proposals.")},
             confirmButton={
                 Button(
                     enabled=!accepting,
