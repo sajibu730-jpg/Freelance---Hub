@@ -4345,7 +4345,7 @@ fun RemoteCommunicationScreen(
                     val mine = message.senderId == myUserId
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (mine) androidx.compose.ui.Alignment.CenterHorizontally.let { androidx.compose.foundation.layout.Arrangement.End } else androidx.compose.foundation.layout.Arrangement.Start,
+                        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
                         verticalAlignment = androidx.compose.ui.Alignment.Bottom
                     ) {
                         if (!mine) {
