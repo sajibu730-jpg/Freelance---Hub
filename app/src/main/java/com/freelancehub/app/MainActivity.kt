@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.Job as CoroutineJob
 import kotlinx.coroutines.cancel
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -58,7 +58,7 @@ class MainActivity:ComponentActivity(){
     private lateinit var playUpdateManager: PlayUpdateManager
     private lateinit var activityAuthService: com.freelancehub.app.auth.AuthService
     private val presenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var presenceHeartbeatJob: Job? = null
+    private var presenceHeartbeatJob: CoroutineJob? = null
     @Volatile private var startupReady = false
 
     private fun startPresenceHeartbeat() {
@@ -5986,7 +5986,6 @@ private fun formatMemberSince(createdAt: String): String {
 }
 
 @Composable
-@Composable
 private fun RemoteUserReportSettingsScreen(back: () -> Unit) {
     val context = LocalContext.current
     val config = remember { RuntimeBackendConfig.current() }
@@ -6079,6 +6078,7 @@ private fun RemoteUserReportSettingsScreen(back: () -> Unit) {
     }
 }
 
+@Composable
 fun RemoteSettingsScreen(account: RemoteAccountRepository, auth: com.freelancehub.app.auth.AuthService, back: () -> Unit) {
     var profile by remember { mutableStateOf<RemoteAccount?>(null) }
     var loading by remember { mutableStateOf(true) }
