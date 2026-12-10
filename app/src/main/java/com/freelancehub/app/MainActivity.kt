@@ -32,6 +32,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.VisualTransformation
@@ -53,7 +57,33 @@ import androidx.compose.ui.draw.drawBehind
 class MainActivity:ComponentActivity(){
     private lateinit var playUpdateManager: PlayUpdateManager
     private lateinit var activityAuthService: com.freelancehub.app.auth.AuthService
+    private val presenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var presenceHeartbeatJob: Job? = null
     @Volatile private var startupReady = false
+
+    private fun startPresenceHeartbeat() {
+        val config = RuntimeBackendConfig.current()
+        if (!config.isConfigured()) return
+        val store = TokenStore(applicationContext)
+        val presence = RemotePresenceRepository(SecureApiClient(config)) { store.readAccessToken() }
+        presenceHeartbeatJob?.cancel()
+        presenceHeartbeatJob = presenceScope.launch {
+            while (true) {
+                runCatching { presence.heartbeat() }
+                delay(30_000L)
+            }
+        }
+    }
+
+    private fun markPresenceOffline() {
+        presenceHeartbeatJob?.cancel()
+        val config = RuntimeBackendConfig.current()
+        if (!config.isConfigured()) return
+        val store = TokenStore(applicationContext)
+        val presence = RemotePresenceRepository(SecureApiClient(config)) { store.readAccessToken() }
+        presenceScope.launch { runCatching { presence.markOffline() } }
+    }
+
     override fun onCreate(b:Bundle?){
         val splashScreen = installSplashScreen()
         splashScreen.setKeepOnScreenCondition { !startupReady }
@@ -68,10 +98,38 @@ class MainActivity:ComponentActivity(){
         super.onResume()
         if (::activityAuthService.isInitialized) activityAuthService.recordCurrentPlatformActivity("app_open")
         if (::playUpdateManager.isInitialized) playUpdateManager.resumeIfInterrupted()
+        startPresenceHeartbeat()
+    }
+    override fun onPause() {
+        markPresenceOffline()
+        super.onPause()
+    }
+    override fun onDestroy() {
+        presenceHeartbeatJob?.cancel()
+        presenceScope.cancel()
+        super.onDestroy()
     }
     override fun onStart(){
         super.onStart()
         if (::playUpdateManager.isInitialized) playUpdateManager.checkForUpdate()
+    }
+}
+
+private fun formatPresenceStatus(presence: RemoteUserPresence?): String {
+    if (presence == null) return "Checking status…"
+    if (presence.isOnline) return "Active"
+    val lastSeen = presence.lastSeenAt ?: return "Offline"
+    val elapsed = runCatching {
+        java.time.Duration.between(
+            java.time.Instant.parse(lastSeen),
+            java.time.Instant.now()
+        ).seconds.coerceAtLeast(0)
+    }.getOrDefault(0L)
+    return when {
+        elapsed < 60L -> "Last seen just now"
+        elapsed < 3_600L -> "Last seen ${elapsed / 60L} min ago"
+        elapsed < 86_400L -> "Last seen ${elapsed / 3_600L} hr ago"
+        else -> "Last seen ${elapsed / 86_400L} day ago"
     }
 }
 @Composable fun FreelanceHubApp(repo:AppRepository, onStartupReady:()->Unit){
@@ -4167,6 +4225,12 @@ fun RemoteCommunicationScreen(
             tokenStore.readAccessToken()
         } else null
     }
+    val presenceRepo = remember(config) {
+        if (config.isConfigured()) RemotePresenceRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
+    var participantPresence by remember { mutableStateOf<RemoteUserPresence?>(null) }
     var myUserId by remember { mutableStateOf("") }
     var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -4267,6 +4331,25 @@ fun RemoteCommunicationScreen(
         loading = false
     }
 
+    LaunchedEffect(selected?.id, presenceRepo) {
+        val conversation = selected
+        val remotePresence = presenceRepo
+        participantPresence = null
+        if (conversation == null || remotePresence == null) return@LaunchedEffect
+        while (true) {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    remotePresence.getConversationPresence(conversation.id)
+                }
+            }.onSuccess {
+                participantPresence = it
+            }.onFailure {
+                participantPresence = RemoteUserPresence(isOnline = false, lastSeenAt = null)
+            }
+            delay(30_000L)
+        }
+    }
+
     LaunchedEffect(selected?.id) {
         val conversation = selected ?: return@LaunchedEffect
         val remote = repo ?: return@LaunchedEffect
@@ -4357,6 +4440,13 @@ fun RemoteCommunicationScreen(
                             color = androidx.compose.ui.graphics.Color(0xFF102A56),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                        )
+                        Text(
+                            formatPresenceStatus(participantPresence),
+                            color = if (participantPresence?.isOnline == true)
+                                androidx.compose.ui.graphics.Color(0xFF16834A)
+                            else androidx.compose.ui.graphics.Color(0xFF718096),
+                            style = MaterialTheme.typography.labelSmall
                         )
                     }
             }
