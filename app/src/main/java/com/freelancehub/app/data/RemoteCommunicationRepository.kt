@@ -95,7 +95,8 @@ class RemoteCommunicationRepository(
                 "/rest/v1/messages?select=id,conversation_id,sender_id,body,read_at,created_at,deleted_at,reply_to_message_id,message_reactions(emoji,user_id)",
                 payload,
                 token,
-                SecureApiClient.newIdempotencyKey()
+                SecureApiClient.newIdempotencyKey(),
+                preferRepresentation = true
             )
         )
         val rows = JSONArray(String(response, StandardCharsets.UTF_8))
