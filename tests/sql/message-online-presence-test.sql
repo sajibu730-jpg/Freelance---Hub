@@ -1,4 +1,4 @@
-\\set ON_ERROR_STOP on
+\set ON_ERROR_STOP on
 begin;
 
 do $$
@@ -19,7 +19,7 @@ create table public.conversations(
   freelancer_id uuid not null
 );
 
-\\ir ../../supabase/migrations/20261211003000_secure_message_online_presence.sql
+\ir ../../supabase/migrations/20261211003000_secure_message_online_presence.sql
 
 insert into auth.users(id) values
 ('10000000-0000-0000-0000-000000000001'),
