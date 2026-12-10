@@ -97,7 +97,8 @@ class RemoteCommunicationRepository(
                 token,
                 SecureApiClient.newIdempotencyKey(),
                 preferMinimal = true
-            )
+            ),
+            allowEmptySuccess = true
         )
         val saved = listMessages(conversationId).lastOrNull {
             it.senderId == senderId &&
