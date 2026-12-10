@@ -2047,7 +2047,8 @@ Scaffold(bottomBar={
             tab == 0 -> androidx.compose.ui.graphics.Color(0xFFF0F5FF)
             tab == 1 -> androidx.compose.ui.graphics.Color(0xFFECF8F2)
             tab == 2 -> androidx.compose.ui.graphics.Color(0xFFE7F0FF)
-            tab == 3 -> androidx.compose.ui.graphics.Color(0xFFFFF5EC)
+            tab == 3 -> androidx.compose.ui.graphics.Color(0xFFEAF8F2)
+            tab == 4 -> androidx.compose.ui.graphics.Color(0xFFFFF5EC)
             else -> androidx.compose.ui.graphics.Color.White
         }
         Box(
