@@ -4328,16 +4328,10 @@ fun RemoteCommunicationScreen(
             }
         } else {
             val conversation = selected!!
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
-                color = androidx.compose.ui.graphics.Color(0xFF102A56),
-                shadowElevation = 3.dp
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                ) {
                     if (participantPhoto != null) {
                         androidx.compose.foundation.Image(
                             bitmap = participantPhoto!!.asImageBitmap(),
@@ -4345,11 +4339,11 @@ fun RemoteCommunicationScreen(
                             modifier = Modifier.size(46.dp).clip(androidx.compose.foundation.shape.CircleShape)
                         )
                     } else {
-                        Surface(shape = androidx.compose.foundation.shape.CircleShape, color = androidx.compose.ui.graphics.Color(0xFF2B67B8), modifier = Modifier.size(46.dp)) {
+                        Surface(shape = androidx.compose.foundation.shape.CircleShape, color = androidx.compose.ui.graphics.Color(0xFFE3EAF5), modifier = Modifier.size(46.dp)) {
                             Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
                                 Text(
                                     (participantProfile?.displayName ?: conversation.participantName).firstOrNull()?.uppercase() ?: "U",
-                                    color = androidx.compose.ui.graphics.Color.White,
+                                    color = androidx.compose.ui.graphics.Color(0xFF102A56),
                                     style = MaterialTheme.typography.titleLarge
                                 )
                             }
@@ -4360,27 +4354,11 @@ fun RemoteCommunicationScreen(
                         Text(
                             participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
                                 ?: conversation.participantName.ifBlank { "Loading profile…" },
-                            color = androidx.compose.ui.graphics.Color.White,
+                            color = androidx.compose.ui.graphics.Color(0xFF102A56),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                         )
                     }
-                    TextButton(onClick = { selected = null; messages = emptyList(); body = "" }) {
-                        Text("Back", color = androidx.compose.ui.graphics.Color.White)
-                    }
-                }
-            }
-            TextButton(
-                onClick = {
-                    reportCategory = "other"
-                    reportDescription = ""
-                    reportTarget = conversation
-                },
-                modifier = Modifier.align(androidx.compose.ui.Alignment.End)
-            ) {
-                Icon(Icons.Filled.Flag, contentDescription = null)
-                Spacer(Modifier.width(5.dp))
-                Text("Report user")
             }
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -4429,7 +4407,7 @@ fun RemoteCommunicationScreen(
                                 bottomEnd = if (mine) 4.dp else 18.dp,
                                 bottomStart = if (mine) 18.dp else 4.dp
                             ),
-                            color = if (mine) androidx.compose.ui.graphics.Color(0xFF246BFD) else androidx.compose.ui.graphics.Color(0xFFEAF0F8),
+                            color = if (expandedMessageTimeId == message.id) androidx.compose.ui.graphics.Color(0xFF173B70) else if (mine) androidx.compose.ui.graphics.Color(0xFF246BFD) else androidx.compose.ui.graphics.Color(0xFFEAF0F8),
                             modifier = Modifier.widthIn(max = 300.dp).combinedClickable(
                                 onClick = { expandedMessageTimeId = if (expandedMessageTimeId == message.id) null else message.id },
                                 onLongClick = { if (!message.deleted) messageActionTarget = message }
@@ -4488,7 +4466,7 @@ fun RemoteCommunicationScreen(
                         OutlinedTextField(
                             value = body, onValueChange = { body = it },
                             placeholder = { Text(if (replyTarget == null) "Write a message…" else "Write a reply…") },
-                            minLines = 1, maxLines = 4, modifier = Modifier.weight(1f),
+                            minLines = 1, maxLines = 2, modifier = Modifier.weight(1f).heightIn(min = 42.dp, max = 64.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                                 focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -4496,7 +4474,7 @@ fun RemoteCommunicationScreen(
                                 focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent
                             )
                         )
-                        IconButton(onClick = {
+                        TextButton(onClick = {
                             val text = body.trim()
                             if (text.isNotBlank() && !sending) {
                                 sending = true; error = ""
@@ -4510,9 +4488,7 @@ fun RemoteCommunicationScreen(
                                 }
                             }
                         }, enabled = !sending && body.trim().isNotBlank()) {
-                            if (sending) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.Filled.Send, contentDescription = "Send message",
-                                tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                            Text("Send", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                         }
                     }
                 }
@@ -4528,8 +4504,18 @@ fun RemoteCommunicationScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("React to this message")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("👍", "❤️", "😂", "😮", "😢", "🙏").forEach { emoji ->
+                    val reactionEmojis = listOf(
+                        "😀","😃","😄","😁","😆","😅","😂","🤣","😊","😇","🙂","🙃","😉","😍","🥰","😘",
+                        "😋","😎","🤩","🥳","😏","😔","😢","😭","😡","🤬","😱","😮","😴","🤗","🤔","🫡",
+                        "👍","👎","👏","🙌","🙏","🤝","💪","👋","👌","✌️","🤞","🫶","❤️","🧡","💛","💚",
+                        "💙","💜","🖤","🤍","💔","💕","💞","💯","🔥","✨","⭐","🌟","🎉","🎊","💐","🌹",
+                        "🍀","☀️","🌈","☕","🍕","⚽","🏆","🎯","🚀","💡","📌","✅","❌","⚠️","💬","🎁"
+                    )
+                    androidx.compose.foundation.lazy.LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(reactionEmojis) { emoji ->
                             TextButton(
                                 enabled = !messageActionBusy,
                                 onClick = {
