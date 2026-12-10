@@ -5896,12 +5896,106 @@ private fun formatMemberSince(createdAt: String): String {
 }
 
 @Composable
+@Composable
+private fun RemoteUserReportSettingsScreen(back: () -> Unit) {
+    val context = LocalContext.current
+    val config = remember { RuntimeBackendConfig.current() }
+    val tokenStore = remember { TokenStore(context.applicationContext) }
+    val communication = remember(config) {
+        if (config.isConfigured()) RemoteCommunicationRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
+    val protection = remember(config) {
+        if (config.isConfigured()) RemoteProtectionRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
+    val scope = rememberCoroutineScope()
+    var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
+    var selected by remember { mutableStateOf<RemoteConversation?>(null) }
+    var category by remember { mutableStateOf("other") }
+    var description by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var submitting by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var categoryExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(communication) {
+        val source = communication
+        if (source == null) { loading = false; error = "Protection service is not configured."; return@LaunchedEffect }
+        runCatching { withContext(Dispatchers.IO) { source.listConversations() } }
+            .onSuccess { conversations = it }
+            .onFailure { error = it.message ?: "Unable to load users." }
+        loading = false
+    }
+    Column(
+        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3F6FC))
+            .verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            TextButton(onClick = back) { Text("Back") }
+            Text("Report a user", style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        }
+        Text("Choose a person from your existing conversations. Your report is private.", style = MaterialTheme.typography.bodyMedium)
+        if (loading) CircularProgressIndicator()
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        conversations.forEach { conversation ->
+            ElevatedCard(onClick = { selected = conversation }, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(conversation.participantName.ifBlank { "Freelance Hub member" }, modifier = Modifier.weight(1f))
+                    if (selected?.id == conversation.id) Icon(Icons.Filled.CheckCircle, contentDescription = "Selected")
+                }
+            }
+        }
+        selected?.let { target ->
+            Text("Report " + target.participantName, style = MaterialTheme.typography.titleMedium)
+            Box {
+                OutlinedButton(onClick = { categoryExpanded = true }) { Text("Category: " + category.replace('_', ' ')) }
+                DropdownMenu(expanded = categoryExpanded, onDismissRequest = { categoryExpanded = false }) {
+                    listOf("fraud","harassment","spam","non_delivery","misrepresentation","policy_violation","other").forEach { item ->
+                        DropdownMenuItem(text = { Text(item.replace('_',' ')) }, onClick = { category = item; categoryExpanded = false })
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = description, onValueChange = { description = it.take(5000) },
+                label = { Text("Describe what happened") }, minLines = 4,
+                supportingText = { Text(description.length.toString() + "/5000 (minimum 20)") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (target.jobId.isBlank() && category in setOf("fraud","non_delivery")) {
+                Text("This category requires a related job.", color = MaterialTheme.colorScheme.error)
+            }
+            Button(
+                enabled = !submitting && description.trim().length in 20..5000 &&
+                    !(target.jobId.isBlank() && category in setOf("fraud","non_delivery")),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val service = protection ?: return@Button
+                    submitting = true; error = ""
+                    scope.launch {
+                        runCatching { withContext(Dispatchers.IO) {
+                            service.submitReport(target.participantId, category, description, target.jobId.takeIf { it.isNotBlank() })
+                        } }.onSuccess {
+                            error = "Report submitted successfully."
+                            description = ""; selected = null
+                        }.onFailure { error = it.message ?: "Unable to submit report." }
+                        submitting = false
+                    }
+                }
+            ) { Text(if (submitting) "Submitting…" else "Submit report") }
+        }
+    }
+}
+
 fun RemoteSettingsScreen(account: RemoteAccountRepository, auth: com.freelancehub.app.auth.AuthService, back: () -> Unit) {
     var profile by remember { mutableStateOf<RemoteAccount?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var security by remember { mutableStateOf(false) }
     var editProfessional by remember { mutableStateOf(false) }
+    var reportUsers by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun reloadProfile() {
@@ -5919,6 +6013,11 @@ fun RemoteSettingsScreen(account: RemoteAccountRepository, auth: com.freelancehu
 
     LaunchedEffect(Unit) { reloadProfile() }
     val current = profile
+
+    if (reportUsers) {
+        RemoteUserReportSettingsScreen(back = { reportUsers = false })
+        return
+    }
 
     if (current != null && editProfessional) {
         RemoteProfileEditor(
@@ -6027,6 +6126,22 @@ fun RemoteSettingsScreen(account: RemoteAccountRepository, auth: com.freelancehu
                     Icon(Icons.Filled.Security, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("Open Security Center")
+                }
+            }
+        }
+
+        ElevatedCard(
+            Modifier.fillMaxWidth(),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            colors = CardDefaults.elevatedCardColors(containerColor = androidx.compose.ui.graphics.Color.White)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Safety and reporting", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFF102A56))
+                Text("Report a user from your existing conversations.", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF65748B))
+                OutlinedButton(onClick = { reportUsers = true }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.Flag, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Report user")
                 }
             }
         }
