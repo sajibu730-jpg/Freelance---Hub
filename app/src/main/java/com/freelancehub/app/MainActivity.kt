@@ -98,11 +98,10 @@ class MainActivity:ComponentActivity(){
         super.onResume()
         if (::activityAuthService.isInitialized) activityAuthService.recordCurrentPlatformActivity("app_open")
         if (::playUpdateManager.isInitialized) playUpdateManager.resumeIfInterrupted()
-        startPresenceHeartbeat()
     }
-    override fun onPause() {
+    override fun onStop() {
         markPresenceOffline()
-        super.onPause()
+        super.onStop()
     }
     override fun onDestroy() {
         presenceHeartbeatJob?.cancel()
@@ -112,6 +111,7 @@ class MainActivity:ComponentActivity(){
     override fun onStart(){
         super.onStart()
         if (::playUpdateManager.isInitialized) playUpdateManager.checkForUpdate()
+        startPresenceHeartbeat()
     }
 }
 
