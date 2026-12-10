@@ -268,7 +268,10 @@ config.anonKey.takeIf { it.isNotBlank() }?.let {
     }
 
 
-    fun readJsonResponse(connection: HttpURLConnection): ByteArray {
+    fun readJsonResponse(
+        connection: HttpURLConnection,
+        allowEmptySuccess: Boolean = false
+    ): ByteArray {
         val status = connection.responseCode
         val contentLength = connection.getHeaderFieldLong("Content-Length", -1L)
                 val contentType = connection.contentType
@@ -276,6 +279,20 @@ config.anonKey.takeIf { it.isNotBlank() }?.let {
             ?.trim()
             ?.take(80)
             ?: "missing"
+
+        // PostgREST return=minimal may produce a successful empty response
+        // without a Content-Type header. Accept only a genuinely empty body
+        // when the caller explicitly opts into this response contract.
+        if (allowEmptySuccess && status in 200..299 &&
+            (contentType == "missing" || contentLength == 0L)
+        ) {
+            val stream = connection.inputStream
+            val firstByte = stream.use { it.read() }
+            if (firstByte == -1) return ByteArray(0)
+            throw IllegalStateException(
+                "API response rejected (${connection.url.path}): expected an empty success response"
+            )
+        }
 
         if (status !in 200..299) {
             val errorBody = connection.errorStream?.use { input ->
