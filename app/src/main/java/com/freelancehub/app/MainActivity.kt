@@ -4162,6 +4162,14 @@ fun RemoteCommunicationScreen(
             SecureApiClient(config)
         ) { tokenStore.readAccessToken() } else null
     }
+    val accountRepo = remember(config) {
+        if (config.isConfigured()) RemoteAccountRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
+    var myUserId by remember { mutableStateOf("") }
+    var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
+    var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
@@ -4183,6 +4191,38 @@ fun RemoteCommunicationScreen(
         } else null
     }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(accountRepo) {
+        val account = accountRepo ?: return@LaunchedEffect
+        runCatching { withContext(Dispatchers.IO) { account.currentUser() } }
+            .onSuccess { myUserId = it.id }
+    }
+
+    LaunchedEffect(selected?.participantId, accountRepo) {
+        val id = selected?.participantId ?: return@LaunchedEffect
+        val account = accountRepo ?: return@LaunchedEffect
+        participantProfile = null
+        participantPhoto = null
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val profile = account.getPublicProfile(id)
+                val bitmap = profile.photoPath?.let { path ->
+                    runCatching {
+                        val bytes = account.downloadProfilePhoto(path)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }.getOrNull()
+                }
+                profile to bitmap
+            }
+        }.onSuccess { (profile, bitmap) ->
+            participantProfile = profile
+            participantPhoto = bitmap
+            selected = selected?.copy(participantName = profile.displayName)
+            conversations = conversations.map {
+                if (it.participantId == id) it.copy(participantName = profile.displayName) else it
+            }
+        }.onFailure { error = it.message ?: "Unable to load participant profile." }
+    }
 
     LaunchedEffect(repo, initialConversationId) {
         if (repo == null) return@LaunchedEffect
@@ -4237,9 +4277,52 @@ fun RemoteCommunicationScreen(
             }
         } else {
             val conversation = selected!!
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(conversation.participantName.ifBlank { conversation.participantId }, style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = { selected = null; messages = emptyList(); body = "" }) { Text("Back") }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                color = androidx.compose.ui.graphics.Color(0xFF102A56),
+                shadowElevation = 3.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    if (participantPhoto != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = participantPhoto!!.asImageBitmap(),
+                            contentDescription = "Profile photo",
+                            modifier = Modifier.size(46.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        )
+                    } else {
+                        Surface(shape = androidx.compose.foundation.shape.CircleShape, color = androidx.compose.ui.graphics.Color(0xFF2B67B8), modifier = Modifier.size(46.dp)) {
+                            Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                Text(
+                                    (participantProfile?.displayName ?: conversation.participantName).firstOrNull()?.uppercase() ?: "U",
+                                    color = androidx.compose.ui.graphics.Color.White,
+                                    style = MaterialTheme.typography.titleLarge
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
+                                ?: conversation.participantName.ifBlank { "Loading profile…" },
+                            color = androidx.compose.ui.graphics.Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                        )
+                        Text(
+                            if (participantProfile?.country?.isNotBlank() == true) participantProfile!!.country else "Freelance Hub",
+                            color = androidx.compose.ui.graphics.Color(0xFFB9D8FF),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    TextButton(onClick = { selected = null; messages = emptyList(); body = "" }) {
+                        Text("Back", color = androidx.compose.ui.graphics.Color.White)
+                    }
+                }
             }
             TextButton(
                 onClick = {
@@ -4253,32 +4336,69 @@ fun RemoteCommunicationScreen(
                 Spacer(Modifier.width(5.dp))
                 Text("Report user")
             }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                items(messages) { message ->
-                    ElevatedCard(
-                        onClick = { if (!message.deleted) messageActionTarget = message },
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(messages, key = { it.id }) { message ->
+                    val mine = message.senderId == myUserId
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (mine) androidx.compose.ui.Alignment.CenterHorizontally.let { androidx.compose.foundation.layout.Arrangement.End } else androidx.compose.foundation.layout.Arrangement.Start,
+                        verticalAlignment = androidx.compose.ui.Alignment.Bottom
                     ) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(message.senderName.ifBlank { message.senderId }, style = MaterialTheme.typography.titleSmall)
-                            if (message.deleted) {
-                                Text("This message was deleted", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodyMedium)
+                        if (!mine) {
+                            if (participantPhoto != null) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = participantPhoto!!.asImageBitmap(),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                )
                             } else {
-                                message.replyToMessageId?.let { replyId ->
-                                    messages.firstOrNull { it.id == replyId }?.let { original ->
-                                        Text(
-                                            "Replying to: " + if (original.deleted) "Deleted message" else original.body.take(100),
-                                            color = MaterialTheme.colorScheme.secondary,
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                    }
-                                }
-                                Text(message.body)
-                                if (message.reactions.isNotEmpty()) {
-                                    Text(message.reactions.entries.joinToString("   ") { "${it.key} ${it.value}" }, style = MaterialTheme.typography.labelMedium)
+                                Surface(shape = androidx.compose.foundation.shape.CircleShape, color = androidx.compose.ui.graphics.Color(0xFFE3EAF5), modifier = Modifier.size(28.dp)) {
+                                    Box(contentAlignment = androidx.compose.ui.Alignment.Center) { Text((participantProfile?.displayName ?: "U").firstOrNull()?.uppercase() ?: "U", style = MaterialTheme.typography.labelSmall) }
                                 }
                             }
+                            Spacer(Modifier.width(6.dp))
                         }
+                        Surface(
+                            onClick = { if (!message.deleted) messageActionTarget = message },
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                                topStart = 18.dp, topEnd = 18.dp,
+                                bottomEnd = if (mine) 4.dp else 18.dp,
+                                bottomStart = if (mine) 18.dp else 4.dp
+                            ),
+                            color = if (mine) androidx.compose.ui.graphics.Color(0xFF246BFD) else androidx.compose.ui.graphics.Color(0xFFEAF0F8),
+                            modifier = Modifier.widthIn(max = 300.dp)
+                        ) {
+                            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                if (message.deleted) {
+                                    Text("This message was deleted", color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .75f) else androidx.compose.ui.graphics.Color(0xFF66758A), fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                                } else {
+                                    message.replyToMessageId?.let { replyId ->
+                                        messages.firstOrNull { it.id == replyId }?.let { original ->
+                                            Text(
+                                                "Replying to: " + if (original.deleted) "Deleted message" else original.body.take(100),
+                                                color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .75f) else androidx.compose.ui.graphics.Color(0xFF52647D),
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    }
+                                    Text(message.body, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49))
+                                    if (message.reactions.isNotEmpty()) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(message.reactions.entries.joinToString("   ") { "${it.key} ${it.value}" }, style = MaterialTheme.typography.labelMedium, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49))
+                                    }
+                                }
+                                Text(
+                                    message.createdAt.take(16).replace("T", " "),
+                                    color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .72f) else androidx.compose.ui.graphics.Color(0xFF66758A),
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                        if (mine) Spacer(Modifier.width(2.dp))
                     }
                 }
             }
