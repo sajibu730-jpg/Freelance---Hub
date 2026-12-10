@@ -1999,6 +1999,7 @@ Scaffold(bottomBar={
         "Home",
         "Jobs",
         "Notifications",
+        "Messages",
         "Profile"
     ).forEachIndexed { i, n ->
         NavigationBarItem(
@@ -2010,6 +2011,7 @@ Scaffold(bottomBar={
                         Icons.Filled.Home,
                         Icons.Filled.Work,
                         Icons.Filled.Notifications,
+                        Icons.Filled.Email,
                         Icons.Filled.Person
                     )[i],
                     contentDescription = n,
@@ -2065,6 +2067,7 @@ Scaffold(bottomBar={
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
+            tab==3->RemoteCommunicationScreen(role = role)
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }}
     }
@@ -4843,13 +4846,6 @@ fun RemoteProfileScreen(
     var profileBitmap by remember { mutableStateOf(cached?.profileBitmap) }
     var coverBitmap by remember { mutableStateOf(cached?.coverBitmap) }
     val scope = rememberCoroutineScope()
-    var showProfileMessages by remember { mutableStateOf(false) }
-
-    if (showProfileMessages) {
-        RemoteCommunicationScreen(role = role, onBack = { showProfileMessages = false })
-        return
-    }
-
     fun load() {
         if (profile == null) loading = true
         activityError = ""
@@ -5078,15 +5074,6 @@ fun RemoteProfileScreen(
                         }
                     }
                 }
-            }
-
-            OutlinedButton(
-                onClick = { showProfileMessages = true },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                Icon(Icons.Filled.Email, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Messages")
             }
 
 ElevatedCard(
