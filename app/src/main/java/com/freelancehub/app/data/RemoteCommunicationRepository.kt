@@ -90,19 +90,98 @@ class RemoteCommunicationRepository(
             .toString()
             .toByteArray(StandardCharsets.UTF_8)
 
-        val response = client.readJsonResponse(
+        client.readJsonResponse(
             client.openJsonPost(
-                "/rest/v1/messages?select=id,conversation_id,sender_id,body,read_at,created_at,deleted_at,reply_to_message_id,message_reactions(emoji,user_id)",
+                "/rest/v1/messages",
                 payload,
                 token,
-                SecureApiClient.newIdempotencyKey()
-            )
+                SecureApiClient.newIdempotencyKey(),
+                preferMinimal = true
+            ),
+            allowEmptySuccess = true
         )
-        val rows = JSONArray(String(response, StandardCharsets.UTF_8))
-        check(rows.length() > 0) {
-            "The server did not return the saved message. Check Prefer: return=representation."
+        val saved = listMessages(conversationId).lastOrNull {
+            it.senderId == senderId &&
+                it.body == normalized &&
+                (replyToMessageId == null || it.replyToMessageId == replyToMessageId)
         }
-        return parseMessage(rows.getJSONObject(0))
+        return saved ?: throw IllegalStateException(
+            "The message request completed, but the saved message could not be retrieved."
+        )
+    }
+
+    /**
+     * Finds an existing conversation with a specific participant. This does not create
+     * a conversation; only the Client's job-scoped RPC may do that.
+     */
+    fun findConversationWith(participantId: String): RemoteConversation? {
+        requireUuid(participantId)
+        return listConversations(50).firstOrNull { it.participantId == participantId }
+    }
+
+    /**
+     * For a Freelancer, the other participant is the Client. A reply is allowed only
+     * after the Client's first message is present in the existing conversation.
+     */
+    fun hasClientSentFirstMessage(conversationId: String, clientId: String): Boolean {
+        requireUuid(conversationId)
+        requireUuid(clientId)
+        val first = listMessages(conversationId, 1).firstOrNull() ?: return false
+        return first.senderId == clientId
+    }
+
+    /**
+     * Returns an existing conversation only when the Client is its first sender.
+     * This is a read-only gate for Freelancer reply navigation; it never creates
+     * a conversation or bypasses the server-side message trigger.
+     */
+    fun findReplyableConversationWith(clientId: String): RemoteConversation? {
+        requireUuid(clientId)
+        val conversation = findConversationWith(clientId) ?: return null
+        return conversation.takeIf {
+            hasClientSentFirstMessage(it.id, clientId)
+        }
+    }
+
+    data class UserBlockStatus(val iBlockedThem: Boolean, val theyBlockedMe: Boolean)
+
+    fun getUserBlockStatus(otherUserId: String): UserBlockStatus {
+        requireUuid(otherUserId)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("p_other_user_id", otherUserId)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        val bytes = client.readJsonResponse(client.openJsonPost(
+            "/rest/v1/rpc/get_user_block_status", payload, token,
+            SecureApiClient.newIdempotencyKey()
+        ))
+        val rows = JSONArray(String(bytes, StandardCharsets.UTF_8))
+        val row = rows.optJSONObject(0) ?: throw IllegalStateException("Unable to read block status.")
+        return UserBlockStatus(
+            iBlockedThem = row.optBoolean("i_blocked_them"),
+            theyBlockedMe = row.optBoolean("they_blocked_me")
+        )
+    }
+
+    fun blockUser(otherUserId: String) {
+        requireUuid(otherUserId)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("p_other_user_id", otherUserId)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        client.readJsonResponse(client.openJsonPost(
+            "/rest/v1/rpc/block_user", payload, token,
+            SecureApiClient.newIdempotencyKey()
+        ))
+    }
+
+    fun unblockUser(otherUserId: String) {
+        requireUuid(otherUserId)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("p_other_user_id", otherUserId)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        client.readJsonResponse(client.openJsonPost(
+            "/rest/v1/rpc/unblock_user", payload, token,
+            SecureApiClient.newIdempotencyKey()
+        ))
     }
 
     fun deleteMessage(messageId: String): Boolean {

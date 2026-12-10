@@ -2011,7 +2011,7 @@ Scaffold(bottomBar={
                         Icons.Filled.Home,
                         Icons.Filled.Work,
                         Icons.Filled.Notifications,
-                        Icons.Filled.Mail,
+                        Icons.Filled.Email,
                         Icons.Filled.Person
                     )[i],
                     contentDescription = n,
@@ -2047,7 +2047,8 @@ Scaffold(bottomBar={
             tab == 0 -> androidx.compose.ui.graphics.Color(0xFFF0F5FF)
             tab == 1 -> androidx.compose.ui.graphics.Color(0xFFECF8F2)
             tab == 2 -> androidx.compose.ui.graphics.Color(0xFFE7F0FF)
-            tab == 3 -> androidx.compose.ui.graphics.Color(0xFFFFF5EC)
+            tab == 3 -> androidx.compose.ui.graphics.Color(0xFFEAF8F2)
+            tab == 4 -> androidx.compose.ui.graphics.Color(0xFFFFF5EC)
             else -> androidx.compose.ui.graphics.Color.White
         }
         Box(
@@ -2067,7 +2068,7 @@ Scaffold(bottomBar={
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
-            tab==3->RemoteCommunicationScreen(role)
+            tab==3->RemoteCommunicationScreen(role = role)
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }}
     }
@@ -2908,6 +2909,10 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
 @Composable fun RemoteJobDetailsScreen(j:RemoteJob,account:RemoteAccountRepository,marketplace:RemoteMarketplaceRepository,role:UserRole,back:()->Unit){
     var current by remember(j.id){mutableStateOf(j)}
     var statusBusy by remember{mutableStateOf(false)}
+    var showCloseConfirmation by remember{mutableStateOf(false)}
+    var workSubmissionCheckLoaded by remember{mutableStateOf(false)}
+    var hasWorkSubmission by remember{mutableStateOf(false)}
+    var workSubmissionCheckError by remember{mutableStateOf("")}
     var showDeadlineEdit by remember{mutableStateOf(false)}
     var deadlineDraft by remember(current.id){mutableStateOf(current.deadlineAt?.take(10).orEmpty())}
     var deadlineBusy by remember{mutableStateOf(false)}
@@ -2919,6 +2924,10 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
         if(communicationConfig.isConfigured()) RemoteCommunicationRepository(SecureApiClient(communicationConfig)){communicationTokenStore.readAccessToken()} else null
     }
     var proposalOpen by remember{mutableStateOf(false)}
+    var showClientProfile by remember{mutableStateOf(false)}
+    var clientPublicProfile by remember(current.ownerId){mutableStateOf<RemotePublicProfile?>(null)}
+    var clientProfilePhoto by remember(current.ownerId){mutableStateOf<android.graphics.Bitmap?>(null)}
+    var clientProfileLoading by remember(current.ownerId){mutableStateOf(role == UserRole.FREELANCER && current.ownerId.isNotBlank())}
     var workOpen by remember{mutableStateOf(false)}
     var reviewOpen by remember{mutableStateOf(false)}
     var proposalsOpen by remember{mutableStateOf(false)}
@@ -2927,14 +2936,59 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     var firstMessageText by remember{mutableStateOf("")}
     var firstMessageBusy by remember{mutableStateOf(false)}
     var firstMessageNotice by remember{mutableStateOf("")}
+    var openedFirstMessageConversationId by remember{mutableStateOf<String?>(null)}
     var alreadySubmitted by remember{mutableStateOf(false)}
+    if (openedFirstMessageConversationId != null) {
+        RemoteCommunicationScreen(
+            role = UserRole.CLIENT,
+            initialConversationId = openedFirstMessageConversationId,
+            onBack = { openedFirstMessageConversationId = null }
+        )
+        return
+    }
     var proposalCheckLoaded by remember{mutableStateOf(false)}
+    if (showClientProfile && role == UserRole.FREELANCER) {
+        RemotePublicClientProfileScreen(
+            clientId = current.ownerId,
+            account = account,
+            back = { showClientProfile = false }
+        )
+        return
+    }
     if(proposalOpen && role == UserRole.FREELANCER){RemoteProposalScreen(current,marketplace,back={proposalOpen=false}){proposalOpen=false};return}
     if(proposalsOpen && role == UserRole.CLIENT){RemoteClientProposalsScreen(current,marketplace,account,back={proposalsOpen=false});return}
     if(workOpen && role == UserRole.FREELANCER){RemoteWorkDeliveryScreen(current,marketplace,{workOpen=false});return}
     if(reviewOpen && role == UserRole.CLIENT){RemoteWorkReviewScreen(current,marketplace,account,{reviewOpen=false});return}
     var me by remember{mutableStateOf<RemoteAccount?>(null)}
     var error by remember{mutableStateOf("")}
+    LaunchedEffect(current.ownerId, role) {
+        if (role == UserRole.FREELANCER && current.ownerId.isNotBlank()) {
+            clientProfileLoading = true
+            withContext(Dispatchers.IO) {
+                runCatching { account.getPublicProfile(current.ownerId) }
+                    .onSuccess { profile ->
+                        val bitmap = profile.photoPath?.let { photoPath ->
+                            runCatching {
+                                val bytes = account.downloadProfilePhoto(photoPath)
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            }.getOrNull()
+                        }
+                        withContext(Dispatchers.Main) {
+                            clientPublicProfile = profile
+                            clientProfilePhoto = bitmap
+                            clientProfileLoading = false
+                        }
+                    }
+                    .onFailure {
+                        withContext(Dispatchers.Main) {
+                            clientPublicProfile = null
+                            clientProfilePhoto = null
+                            clientProfileLoading = false
+                        }
+                    }
+            }
+        }
+    }
     LaunchedEffect(current.id,role){
         withContext(Dispatchers.IO){
             runCatching{account.currentUser()}.onSuccess{user->
@@ -2950,26 +3004,66 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
             }.onFailure{error=it.message?:"Unable to load account."}
         }
     }
+    LaunchedEffect(current.id,role){
+        if(role==UserRole.CLIENT){
+            workSubmissionCheckLoaded=false
+            workSubmissionCheckError=""
+            withContext(Dispatchers.IO){
+                runCatching{marketplace.listWorkSubmissions(current.id)}
+                    .onSuccess{items->
+                        withContext(Dispatchers.Main){
+                            hasWorkSubmission=items.isNotEmpty()
+                            workSubmissionCheckLoaded=true
+                        }
+                    }
+                    .onFailure{e->
+                        withContext(Dispatchers.Main){
+                            hasWorkSubmission=false
+                            workSubmissionCheckError=e.message?:"Unable to check submitted work."
+                            workSubmissionCheckLoaded=true
+                        }
+                    }
+            }
+        }
+    }
     if(firstMessageOpen){
         AlertDialog(
             onDismissRequest={if(!firstMessageBusy)firstMessageOpen=false},
-            title={Text("Message freelancer")},
+            title={Text("New message", style=MaterialTheme.typography.titleLarge, fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold)},
             text={
-                Column{
-                    Text("As the Client, you send the first message. The Freelancer can reply after receiving it. Your message will be translated into English before it is sent.")
-                    if (error.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Start a professional conversation with the freelancer.",
+                        style=MaterialTheme.typography.bodyMedium,
+                        color=MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    ElevatedCard(
+                        modifier=Modifier.fillMaxWidth(),
+                        colors=CardDefaults.elevatedCardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=0.55f))
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Text("Messaging guidelines", style=MaterialTheme.typography.labelLarge, color=MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                "You send the first message. The freelancer can reply after receiving it. Your message is translated into English before it is sent.",
+                                style=MaterialTheme.typography.bodySmall,
+                                color=MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value=firstMessageText,
-                        onValueChange={firstMessageText=it},
-                        label={Text("Write your first message")},
-                        minLines=3,
+                        onValueChange={firstMessageText=it; if(error.isNotBlank()) error=""},
+                        label={Text("Your message")},
+                        placeholder={Text("Hi, I would like to discuss this project…")},
+                        supportingText={Text("Write in your preferred language. The sent message will be in English.")},
+                        minLines=4,
+                        maxLines=6,
                         enabled=!firstMessageBusy,
                         modifier=Modifier.fillMaxWidth()
                     )
+                    if (error.isNotBlank()) {
+                        Text(error, color=MaterialTheme.colorScheme.error, style=MaterialTheme.typography.bodySmall)
+                    }
                 }
             },
             confirmButton={
@@ -2984,12 +3078,14 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                                 if(contract.clientId!=me?.id || contract.freelancerId.isBlank()) throw IllegalStateException("This account cannot start this conversation.")
                                 val conversationId=communicationRepo!!.startClientConversation(current.id)
                                 communicationRepo.sendMessage(conversationId,MessageTranslator.translateToEnglish(firstMessageText.trim()))
-                            }.onSuccess{
+                                conversationId
+                            }.onSuccess{conversationId->
                                 withContext(Dispatchers.Main){
-                                    firstMessageNotice="Your first message was sent. The conversation is now available in Messages."
+                                    firstMessageNotice=""
                                     firstMessageText=""
                                     firstMessageBusy=false
                                     firstMessageOpen=false
+                                    openedFirstMessageConversationId=conversationId
                                 }
                             }.onFailure{e->
                                 withContext(Dispatchers.Main){
@@ -2999,10 +3095,45 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                             }
                         }
                     }
-                ){Text(if(firstMessageBusy)"Translating & sending…" else "Send first message")}
+                ){Text(if(firstMessageBusy)"Translating & sending…" else "Send message")}
             },
             dismissButton={
                 TextButton(enabled=!firstMessageBusy,onClick={firstMessageOpen=false}){Text("Cancel")}
+            }
+        )
+    }
+    if(showCloseConfirmation){
+        AlertDialog(
+            onDismissRequest={if(!statusBusy)showCloseConfirmation=false},
+            title={Text("Close this job?")},
+            text={Text("Closing this job will stop new proposals and cannot be undone from this screen. Existing proposals and submitted work will remain available for review.")},
+            confirmButton={
+                TextButton(
+                    enabled=!statusBusy,
+                    onClick={
+                        statusBusy=true
+                        error=""
+                        scope.launch(Dispatchers.IO){
+                            runCatching{marketplace.updateJobStatus(current.id,"closed")}
+                                .onSuccess{
+                                    withContext(Dispatchers.Main){
+                                        current=current.copy(status="closed")
+                                        statusBusy=false
+                                        showCloseConfirmation=false
+                                    }
+                                }
+                                .onFailure{e->
+                                    withContext(Dispatchers.Main){
+                                        error=e.message?:"Could not close job."
+                                        statusBusy=false
+                                    }
+                                }
+                        }
+                    }
+                ){Text(if(statusBusy)"Closing…" else "Confirm close")}
+            },
+            dismissButton={
+                TextButton(enabled=!statusBusy,onClick={showCloseConfirmation=false}){Text("Cancel")}
             }
         )
     }
@@ -3059,8 +3190,50 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
             }
         )
     }
-    Column(Modifier.fillMaxSize().padding(20.dp)){
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)){
         Text(current.title,style=MaterialTheme.typography.headlineSmall)
+        if (role == UserRole.FREELANCER && current.ownerId.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .clickable { showClientProfile = true }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier.size(56.dp)
+                        .background(androidx.compose.ui.graphics.Color(0xFF3157D5), androidx.compose.foundation.shape.CircleShape),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    if (clientProfilePhoto != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = clientProfilePhoto!!.asImageBitmap(),
+                            contentDescription = "Client profile photo",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        )
+                    } else {
+                        Icon(
+                            Icons.Filled.AccountCircle,
+                            contentDescription = "Client profile photo",
+                            modifier = Modifier.size(48.dp),
+                            tint = androidx.compose.ui.graphics.Color.White
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        clientPublicProfile?.displayName?.takeIf { it.isNotBlank() }
+                            ?: if (clientProfileLoading) "Loading client…" else "Client profile",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (!clientProfileLoading && clientPublicProfile == null) {
+                        Text("Tap to open client profile", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
         Text("Budget: ${current.budgetMinor/100.0} ${current.currency}")
         Text("Status: ${current.status}")
         current.deadlineAt?.let { Text("Deadline: ${it.take(10)}") }
@@ -3090,7 +3263,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
         }
         if(role==UserRole.CLIENT){
             Spacer(Modifier.height(8.dp))
-            if(me?.id==current.ownerId && current.status.equals("open",true)){
+            if(me?.id==current.ownerId && (current.status.equals("open",true) || current.status.equals("in_progress",true))){
                 OutlinedButton(enabled=!statusBusy,onClick={
                     statusBusy=true;error=""
                     scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, "paused")}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status="paused");statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not pause job.";statusBusy=false}}}
@@ -3099,14 +3272,14 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
             if(me?.id==current.ownerId && current.status.equals("paused",true)){
                 OutlinedButton(enabled=!statusBusy,onClick={
                     statusBusy=true;error=""
-                    scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, "open")}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status="open");statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not reopen job.";statusBusy=false}}}
+                    val reopenStatus=if(assignedContract?.clientId==me?.id && assignedContract?.status.equals("active",ignoreCase=true)) "in_progress" else "open"
+                    scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, reopenStatus)}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status=reopenStatus);statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not reopen job.";statusBusy=false}}}
                 },modifier=Modifier.fillMaxWidth()){Text(if(statusBusy)"Updating…" else "Reopen job")}
             }
             if(me?.id==current.ownerId && !current.status.equals("closed",true)){
-                OutlinedButton(enabled=!statusBusy,onClick={
-                    statusBusy=true;error=""
-                    scope.launch(Dispatchers.IO){runCatching{marketplace.updateJobStatus(current.id, "closed")}.onSuccess{withContext(Dispatchers.Main){current=current.copy(status="closed");statusBusy=false}}.onFailure{e->withContext(Dispatchers.Main){error=e.message?:"Could not close job.";statusBusy=false}}}
-                },modifier=Modifier.fillMaxWidth()){Text(if(statusBusy)"Updating…" else "Close job")}
+                OutlinedButton(enabled=!statusBusy,onClick={showCloseConfirmation=true},modifier=Modifier.fillMaxWidth()){
+                    Text("Close job")
+                }
             }
             if(me?.id==current.ownerId && assignedContract?.clientId==me?.id &&
                 assignedContract?.status.equals("active",ignoreCase=true)){
@@ -3117,9 +3290,21 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                 if(firstMessageNotice.isNotBlank()) Text(firstMessageNotice,color=MaterialTheme.colorScheme.secondary)
             }
             Button(onClick={proposalsOpen=true},modifier=Modifier.fillMaxWidth()){Text("View proposals")}
-            if(current.status!=JobStatus.CLOSED){
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick={reviewOpen=true},modifier=Modifier.fillMaxWidth()){Text("Review submitted work")}
+            when {
+                current.status.equals("closed",ignoreCase=true) -> Unit
+                !workSubmissionCheckLoaded -> {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        CircularProgressIndicator(modifier=Modifier.size(18.dp))
+                        Text("Checking submitted work…",style=MaterialTheme.typography.bodySmall)
+                    }
+                }
+                workSubmissionCheckError.isNotBlank() -> Text(workSubmissionCheckError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+                hasWorkSubmission -> {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick={reviewOpen=true},modifier=Modifier.fillMaxWidth()){Text("Review submitted work")}
+                }
+                else -> Text("No work has been submitted for review yet.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         TextButton(onClick=back){Text("Back")}
@@ -3134,6 +3319,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     var error by remember{mutableStateOf("")}
     var selectedProposal by remember{mutableStateOf<RemoteClientProposal?>(null)}
     var selectedFreelancerProfile by remember{mutableStateOf<RemotePublicFreelancerProfile?>(null)}
+    var showFullFreelancerProfile by remember{mutableStateOf(false)}
     var accepting by remember{mutableStateOf(false)}
     var success by remember{mutableStateOf("")}
     val scope=rememberCoroutineScope()
@@ -3176,6 +3362,17 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
         loading=false
     }
 
+    if (showFullFreelancerProfile && selectedFreelancerProfile != null) {
+        RemotePublicFreelancerProfileScreen(
+            freelancerId = selectedFreelancerProfile!!.id,
+            account = account,
+            back = { showFullFreelancerProfile = false; selectedFreelancerProfile = null },
+            jobId = j.id,
+            viewerRole = UserRole.CLIENT
+        )
+        return
+    }
+
     if(selectedFreelancerProfile!=null){
         val profile=selectedFreelancerProfile!!
         AlertDialog(
@@ -3195,41 +3392,27 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                         )
                     }
                     if(profile.country.isNotBlank()) Text(profile.country,style=MaterialTheme.typography.bodyMedium)
-                    if(profile.bio.isNotBlank()) {
-                        Text("About",style=MaterialTheme.typography.titleSmall)
-                        Text(profile.bio)
-                    }
-                    if(profile.capabilities.isNotBlank()) {
-                        Text("Services",style=MaterialTheme.typography.titleSmall)
-                        Text(profile.capabilities)
-                    }
-                    if(profile.skills.isNotBlank()) {
-                        Text("Skills",style=MaterialTheme.typography.titleSmall)
-                        Text(profile.skills)
-                    }
+                    if(profile.bio.isNotBlank()) { Text("About",style=MaterialTheme.typography.titleSmall); Text(profile.bio) }
+                    if(profile.capabilities.isNotBlank()) { Text("Services",style=MaterialTheme.typography.titleSmall); Text(profile.capabilities) }
+                    if(profile.skills.isNotBlank()) { Text("Skills",style=MaterialTheme.typography.titleSmall); Text(profile.skills) }
                     Text("Completed jobs: ${profile.completedJobs}")
                     Text("Active jobs: ${profile.activeJobs}")
                     Text("Rating: ${String.format(java.util.Locale.US,"%.2f",profile.averageRating)} / 5 (${profile.reviewCount} reviews)")
-                    if(profile.reviews.isNotEmpty()){
-                        Text("Recent Reviews",style=MaterialTheme.typography.titleSmall)
-                        profile.reviews.take(5).forEach { review ->
-                            Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
-                                Text("${review.rating}/5",style=MaterialTheme.typography.labelMedium)
-                                if(review.reviewText.isNotBlank()) Text(review.reviewText,style=MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
                 }
             },
-            confirmButton={TextButton(onClick={selectedFreelancerProfile=null}){Text("Close")}}
+            confirmButton={
+                Button(onClick={showFullFreelancerProfile=true}) { Text("View Full Profile") }
+            },
+            dismissButton={
+                TextButton(onClick={selectedFreelancerProfile=null}){Text("Close")}
+            }
         )
     }
-
     if(selectedProposal!=null){
         AlertDialog(
             onDismissRequest={if(!accepting) selectedProposal=null},
             title={Text("Accept this proposal?")},
-            text={Text("Accepting this proposal will assign this Freelancer to the job, create an active contract, close the job, and reject the other pending proposals. This action cannot be undone.")},
+            text={Text("Accepting this proposal will assign this Freelancer, create an active contract, move the job to In Progress, and reject the other pending proposals. The job will stop accepting new proposals.")},
             confirmButton={
                 Button(
                     enabled=!accepting,
@@ -3474,9 +3657,11 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
 
     LaunchedEffect(Unit){reload()}
     if (showFreelancerProfile && contract != null) {
-        RemotePublicFreelancerProfileScreen(contract!!.freelancerId, account) {
-            showFreelancerProfile = false
-        }
+        RemotePublicFreelancerProfileScreen(
+            freelancerId = contract!!.freelancerId, account = account,
+            back = { showFreelancerProfile = false }, jobId = j.id,
+            viewerRole = UserRole.CLIENT
+        )
         return
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)){
@@ -3964,7 +4149,11 @@ Button(
 }
 
 @Composable
-fun RemoteCommunicationScreen(role: UserRole){
+fun RemoteCommunicationScreen(
+    role: UserRole,
+    initialConversationId: String? = null,
+    onBack: (() -> Unit)? = null
+){
     val context = LocalContext.current
     val config = remember { RuntimeBackendConfig.current() }
     val tokenStore = remember { TokenStore(context.applicationContext) }
@@ -3973,6 +4162,16 @@ fun RemoteCommunicationScreen(role: UserRole){
             SecureApiClient(config)
         ) { tokenStore.readAccessToken() } else null
     }
+    val accountRepo = remember(config) {
+        if (config.isConfigured()) RemoteAccountRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
+    var myUserId by remember { mutableStateOf("") }
+    var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
+    var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var conversationProfiles by remember { mutableStateOf<Map<String, Pair<String, android.graphics.Bitmap?>>>(emptyMap()) }
+    var expandedMessageTimeId by remember { mutableStateOf<String?>(null) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
@@ -3995,12 +4194,75 @@ fun RemoteCommunicationScreen(role: UserRole){
     }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(repo) {
+    LaunchedEffect(accountRepo) {
+        val account = accountRepo ?: return@LaunchedEffect
+        runCatching { withContext(Dispatchers.IO) { account.currentUser() } }
+            .onSuccess { myUserId = it.id }
+    }
+
+    LaunchedEffect(conversations, accountRepo) {
+        val account = accountRepo ?: return@LaunchedEffect
+        val pending = conversations.filter { !conversationProfiles.containsKey(it.participantId) }
+        if (pending.isEmpty()) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) {
+            pending.associate { conversation ->
+                conversation.participantId to runCatching {
+                    val profile = account.getPublicProfile(conversation.participantId)
+                    val bitmap = profile.photoPath?.let { path ->
+                        runCatching {
+                            val bytes = account.downloadProfilePhoto(path)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }.getOrNull()
+                    }
+                    profile.displayName to bitmap
+                }.getOrElse { "" to null }
+            }
+        }
+        conversationProfiles = conversationProfiles + loaded
+        conversations = conversations.map { c ->
+            val p = loaded[c.participantId]
+            if (p != null && p.first.isNotBlank()) c.copy(participantName = p.first) else c
+        }
+    }
+
+    LaunchedEffect(selected?.participantId, accountRepo) {
+        val id = selected?.participantId ?: return@LaunchedEffect
+        val account = accountRepo ?: return@LaunchedEffect
+        participantProfile = null
+        participantPhoto = null
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val profile = account.getPublicProfile(id)
+                val bitmap = profile.photoPath?.let { path ->
+                    runCatching {
+                        val bytes = account.downloadProfilePhoto(path)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }.getOrNull()
+                }
+                profile to bitmap
+            }
+        }.onSuccess { (profile, bitmap) ->
+            participantProfile = profile
+            participantPhoto = bitmap
+            selected = selected?.copy(participantName = profile.displayName)
+            conversations = conversations.map {
+                if (it.participantId == id) it.copy(participantName = profile.displayName) else it
+            }
+        }.onFailure { error = it.message ?: "Unable to load participant profile." }
+    }
+
+    LaunchedEffect(repo, initialConversationId) {
         if (repo == null) return@LaunchedEffect
         loading = true
         error = ""
         runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
-            .onSuccess { c -> conversations = c }
+            .onSuccess { c ->
+                conversations = c
+                if (!initialConversationId.isNullOrBlank()) {
+                    selected = c.firstOrNull { it.id == initialConversationId }
+                    if (selected == null) error = "That conversation is not available for this account."
+                }
+            }
             .onFailure { error = it.message ?: "Unable to load communication data." }
         loading = false
     }
@@ -4014,7 +4276,10 @@ fun RemoteCommunicationScreen(role: UserRole){
     }
 
     Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Messages", style = MaterialTheme.typography.headlineSmall)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            if (onBack != null) TextButton(onClick = onBack) { Text("Back") }
+            Text("Messages", style = MaterialTheme.typography.headlineSmall)
+        }
         Spacer(Modifier.height(8.dp))
         if (repo == null) {
             Text("Production backend is not configured. Remote communication is disabled.", color = MaterialTheme.colorScheme.error)
@@ -4025,66 +4290,157 @@ fun RemoteCommunicationScreen(role: UserRole){
             Text(if (loading) "Loading…" else "Conversations", style = MaterialTheme.typography.titleLarge)
             if (conversations.isEmpty() && !loading) Text("No server conversations yet.")
             conversations.forEach { conversation ->
+                val profileEntry = conversationProfiles[conversation.participantId]
+                val avatar = profileEntry?.second
                 ElevatedCard(
-    onClick = { selected = conversation; error = "" },
-    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
-) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text(conversation.participantName.ifBlank { conversation.participantId }, style = MaterialTheme.typography.titleMedium)
-                        if (conversation.jobId.isNotBlank()) Text("Job: ${conversation.jobId}")
-                        if (conversation.lastMessage.isNotBlank()) Text(conversation.lastMessage.take(120), style = MaterialTheme.typography.bodySmall)
-                        if (conversation.unreadCount > 0) Text("${conversation.unreadCount} unread", style = MaterialTheme.typography.labelMedium)
+                    onClick = { selected = conversation; error = "" },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        if (avatar != null) {
+                            androidx.compose.foundation.Image(
+                                bitmap = avatar.asImageBitmap(),
+                                contentDescription = "Freelancer profile photo",
+                                modifier = Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            )
+                        } else {
+                            Surface(shape = androidx.compose.foundation.shape.CircleShape,
+                                color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
+                                modifier = Modifier.size(48.dp)) {
+                                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                    Text((profileEntry?.first?.takeIf { it.isNotBlank() } ?: conversation.participantName)
+                                        .firstOrNull()?.uppercase() ?: "U", style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(profileEntry?.first?.takeIf { it.isNotBlank() }
+                                ?: conversation.participantName.ifBlank { "Freelance Hub member" },
+                                style = MaterialTheme.typography.titleMedium)
+                            if (conversation.unreadCount > 0) Text("${conversation.unreadCount} unread", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
         } else {
             val conversation = selected!!
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(conversation.participantName.ifBlank { conversation.participantId }, style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = { selected = null; messages = emptyList(); body = "" }) { Text("Back") }
-            }
-            TextButton(
-                onClick = {
-                    reportCategory = "other"
-                    reportDescription = ""
-                    reportTarget = conversation
-                },
-                modifier = Modifier.align(androidx.compose.ui.Alignment.End)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
-                Icon(Icons.Filled.Flag, contentDescription = null)
-                Spacer(Modifier.width(5.dp))
-                Text("Report user")
-            }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                items(messages) { message ->
-                    ElevatedCard(
-                        onClick = { if (!message.deleted) messageActionTarget = message },
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                    ) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(message.senderName.ifBlank { message.senderId }, style = MaterialTheme.typography.titleSmall)
-                            if (message.deleted) {
-                                Text("This message was deleted", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodyMedium)
-                            } else {
-                                message.replyToMessageId?.let { replyId ->
-                                    messages.firstOrNull { it.id == replyId }?.let { original ->
-                                        Text(
-                                            "Replying to: " + if (original.deleted) "Deleted message" else original.body.take(100),
-                                            color = MaterialTheme.colorScheme.secondary,
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                    }
-                                }
-                                Text(message.body)
-                                if (message.reactions.isNotEmpty()) {
-                                    Text(message.reactions.entries.joinToString("   ") { "${it.key} ${it.value}" }, style = MaterialTheme.typography.labelMedium)
-                                }
+                    if (participantPhoto != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = participantPhoto!!.asImageBitmap(),
+                            contentDescription = "Profile photo",
+                            modifier = Modifier.size(46.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        )
+                    } else {
+                        Surface(shape = androidx.compose.foundation.shape.CircleShape, color = androidx.compose.ui.graphics.Color(0xFFE3EAF5), modifier = Modifier.size(46.dp)) {
+                            Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                Text(
+                                    (participantProfile?.displayName ?: conversation.participantName).firstOrNull()?.uppercase() ?: "U",
+                                    color = androidx.compose.ui.graphics.Color(0xFF102A56),
+                                    style = MaterialTheme.typography.titleLarge
+                                )
                             }
                         }
                     }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
+                                ?: conversation.participantName.ifBlank { "Loading profile…" },
+                            color = androidx.compose.ui.graphics.Color(0xFF102A56),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                        )
+                    }
+            }
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(messages, key = { it.id }) { message ->
+                    val messageIndex = messages.indexOf(message)
+                    val previous = messages.getOrNull(messageIndex - 1)
+                    val showGroupTime = previous == null || runCatching {
+                        java.time.Duration.between(java.time.Instant.parse(previous.createdAt),
+                            java.time.Instant.parse(message.createdAt)).toMinutes() >= 15L
+                    }.getOrDefault(true)
+                    val showMessageTime = expandedMessageTimeId == message.id
+                    val mine = message.senderId == myUserId
+                    Column(Modifier.fillMaxWidth()) {
+                        if (showGroupTime || showMessageTime) {
+                            Text(formatMessageTimeLabel(message.createdAt),
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                color = androidx.compose.ui.graphics.Color(0xFF718096),
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+                        verticalAlignment = androidx.compose.ui.Alignment.Bottom
+                    ) {
+                        if (!mine) {
+                            if (participantPhoto != null) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = participantPhoto!!.asImageBitmap(),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                )
+                            } else {
+                                Surface(shape = androidx.compose.foundation.shape.CircleShape, color = androidx.compose.ui.graphics.Color(0xFFE3EAF5), modifier = Modifier.size(28.dp)) {
+                                    Box(contentAlignment = androidx.compose.ui.Alignment.Center) { Text((participantProfile?.displayName ?: "U").firstOrNull()?.uppercase() ?: "U", style = MaterialTheme.typography.labelSmall) }
+                                }
+                            }
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                                topStart = 18.dp, topEnd = 18.dp,
+                                bottomEnd = if (mine) 4.dp else 18.dp,
+                                bottomStart = if (mine) 18.dp else 4.dp
+                            ),
+                            color = if (expandedMessageTimeId == message.id) androidx.compose.ui.graphics.Color(0xFF173B70) else if (mine) androidx.compose.ui.graphics.Color(0xFF246BFD) else androidx.compose.ui.graphics.Color(0xFFEAF0F8),
+                            modifier = Modifier.widthIn(max = 300.dp).combinedClickable(
+                                onClick = { expandedMessageTimeId = if (expandedMessageTimeId == message.id) null else message.id },
+                                onLongClick = { if (!message.deleted) messageActionTarget = message }
+                            )
+                        ) {
+                            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                if (message.deleted) {
+                                    Text("This message was deleted", color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .75f) else androidx.compose.ui.graphics.Color(0xFF66758A), fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                                } else {
+                                    message.replyToMessageId?.let { replyId ->
+                                        messages.firstOrNull { it.id == replyId }?.let { original ->
+                                            Text(
+                                                "Replying to: " + if (original.deleted) "Deleted message" else original.body.take(100),
+                                                color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .75f) else androidx.compose.ui.graphics.Color(0xFF52647D),
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    }
+                                    Text(message.body, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49))
+                                    if (message.reactions.isNotEmpty()) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(message.reactions.entries.joinToString("   ") { "${it.key} ${it.value}" }, style = MaterialTheme.typography.labelMedium, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49))
+                                    }
+                                }
+                            }
+                        }
+                        if (mine) Spacer(Modifier.width(2.dp))
+                    }
+                    }
                 }
             }
-            val clientHasStarted = messages.any { it.senderId == if (role == UserRole.FREELANCER) conversation.participantId else "" }
+            val clientHasStarted = role != UserRole.FREELANCER ||
+                messages.firstOrNull()?.senderId == conversation.participantId
             val canReply = role == UserRole.CLIENT || clientHasStarted
             if (!canReply) {
                 Text(
@@ -4099,19 +4455,43 @@ fun RemoteCommunicationScreen(role: UserRole){
                         TextButton(onClick = { replyTarget = null }) { Text("Cancel") }
                     }
                 }
-                OutlinedTextField(body, { body = it }, label = { Text(if (replyTarget == null) "Write a message" else "Write a reply") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = {
-                    val text = body.trim()
-                    if (text.isBlank()) return@Button
-                    sending = true; error = ""
-                    scope.launch {
-                        runCatching { withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, MessageTranslator.translateToEnglish(text), replyTarget?.id) } }
-                            .onSuccess { sent -> messages = messages + sent; body = ""; replyTarget = null }
-                            .onFailure { error = it.message ?: "Unable to send message." }
-                        sending = false
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                    color = androidx.compose.ui.graphics.Color(0xFFF0F4FA),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFD5DFED))
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = body, onValueChange = { body = it },
+                            placeholder = { Text(if (replyTarget == null) "Write a message…" else "Write a reply…") },
+                            minLines = 1, maxLines = 2, modifier = Modifier.weight(1f).heightIn(min = 42.dp, max = 64.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                                focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                                unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent
+                            )
+                        )
+                        TextButton(onClick = {
+                            val text = body.trim()
+                            if (text.isNotBlank() && !sending) {
+                                sending = true; error = ""
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) {
+                                        repo.sendMessage(conversation.id, MessageTranslator.translateToEnglish(text), replyTarget?.id)
+                                    } }.onSuccess { sent ->
+                                        messages = messages + sent; body = ""; replyTarget = null
+                                    }.onFailure { error = it.message ?: "Unable to send message." }
+                                    sending = false
+                                }
+                            }
+                        }, enabled = !sending && body.trim().isNotBlank()) {
+                            Text("Send", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        }
                     }
-                }, enabled = !sending && body.trim().isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(if (sending) "Translating & sending…" else "Send") }
+                }
             }
         }
     }
@@ -4124,8 +4504,18 @@ fun RemoteCommunicationScreen(role: UserRole){
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("React to this message")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("👍", "❤️", "😂", "😮", "😢", "🙏").forEach { emoji ->
+                    val reactionEmojis = listOf(
+                        "😀","😃","😄","😁","😆","😅","😂","🤣","😊","😇","🙂","🙃","😉","😍","🥰","😘",
+                        "😋","😎","🤩","🥳","😏","😔","😢","😭","😡","🤬","😱","😮","😴","🤗","🤔","🫡",
+                        "👍","👎","👏","🙌","🙏","🤝","💪","👋","👌","✌️","🤞","🫶","❤️","🧡","💛","💚",
+                        "💙","💜","🖤","🤍","💔","💕","💞","💯","🔥","✨","⭐","🌟","🎉","🎊","💐","🌹",
+                        "🍀","☀️","🌈","☕","🍕","⚽","🏆","🎯","🚀","💡","📌","✅","❌","⚠️","💬","🎁"
+                    )
+                    androidx.compose.foundation.lazy.LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(reactionEmojis) { emoji ->
                             TextButton(
                                 enabled = !messageActionBusy,
                                 onClick = {
@@ -4648,7 +5038,6 @@ fun RemoteProfileScreen(
     var profileBitmap by remember { mutableStateOf(cached?.profileBitmap) }
     var coverBitmap by remember { mutableStateOf(cached?.coverBitmap) }
     val scope = rememberCoroutineScope()
-
     fun load() {
         if (profile == null) loading = true
         activityError = ""
@@ -5003,21 +5392,237 @@ private fun loadRemoteCoverBitmap(rawUrl: String): android.graphics.Bitmap? {
 }
 
 @Composable
-fun RemotePublicFreelancerProfileScreen(
-    freelancerId: String,
+private fun ProfileImagePreviewDialog(
+    bitmap: android.graphics.Bitmap?,
+    description: String,
+    onDismiss: () -> Unit
+) {
+    if (bitmap == null) return
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(androidx.compose.ui.graphics.Color.Black)
+                .clickable(onClick = onDismiss),
+            contentAlignment = androidx.compose.ui.Alignment.Center
+        ) {
+            androidx.compose.foundation.Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = description,
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.88f)
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.align(androidx.compose.ui.Alignment.TopEnd)
+                    .padding(16.dp)
+                    .background(androidx.compose.ui.graphics.Color(0x66000000), androidx.compose.foundation.shape.CircleShape)
+            ) {
+                Icon(Icons.Filled.Close, contentDescription = "Close enlarged photo", tint = androidx.compose.ui.graphics.Color.White)
+            }
+        }
+    }
+}
+
+@Composable
+fun RemotePublicClientProfileScreen(
+    clientId: String,
     account: RemoteAccountRepository,
     back: () -> Unit
 ) {
+    var profile by remember(clientId) { mutableStateOf<RemotePublicProfile?>(null) }
+    var photo by remember(clientId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var cover by remember(clientId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var loading by remember(clientId) { mutableStateOf(true) }
+    var error by remember(clientId) { mutableStateOf("") }
+    val messageContext = LocalContext.current.applicationContext
+    val messageConfig = remember { RuntimeBackendConfig.current() }
+    val messageTokenStore = remember(messageContext) { TokenStore(messageContext) }
+    val messageRepo = remember(messageConfig) {
+        if (messageConfig.isConfigured()) RemoteCommunicationRepository(SecureApiClient(messageConfig)) {
+            messageTokenStore.readAccessToken()
+        } else null
+    }
+    val messageScope = rememberCoroutineScope()
+    var messageBusy by remember { mutableStateOf(false) }
+    var messageNotice by remember { mutableStateOf("") }
+    var openedConversationId by remember { mutableStateOf<String?>(null) }
+    var messagingBlocked by remember(clientId) { mutableStateOf(false) }
+    var previewBitmap by remember(clientId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var previewDescription by remember(clientId) { mutableStateOf("Profile photo") }
+    ProfileImagePreviewDialog(previewBitmap, previewDescription) { previewBitmap = null }
+
+    LaunchedEffect(clientId) {
+        withContext(Dispatchers.IO) {
+            runCatching { account.getPublicProfile(clientId) }
+                .onSuccess { loaded ->
+                    val p = loaded.photoPath?.let { path ->
+                        runCatching {
+                            val bytes = account.downloadProfilePhoto(path)
+                            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }.getOrNull()
+                    }
+                    val c = loaded.coverPhotoUrl?.let { url -> loadRemoteCoverBitmap(url) }
+                    val blocked = runCatching { messageRepo?.getUserBlockStatus(clientId)?.let { it.iBlockedThem || it.theyBlockedMe } ?: false }.getOrDefault(false)
+                    withContext(Dispatchers.Main) { profile = loaded; photo = p; cover = c; messagingBlocked = blocked; loading = false }
+                }
+                .onFailure { e ->
+                    withContext(Dispatchers.Main) { error = e.message ?: "Unable to load Client profile."; loading = false }
+                }
+        }
+    }
+
+    if (openedConversationId != null) {
+        RemoteCommunicationScreen(
+            role = UserRole.FREELANCER,
+            initialConversationId = openedConversationId,
+            onBack = { openedConversationId = null }
+        )
+        return
+    }
+
+    Column(
+        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3F6FC))
+            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        profile?.let { p ->
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Column {
+                    Box(
+                        Modifier.fillMaxWidth().height(230.dp)
+                            .background(androidx.compose.ui.graphics.Color(0xFF3157D5))
+                            .clickable(enabled = cover != null) {
+                                cover?.let { previewBitmap = it; previewDescription = "Client cover photo" }
+                            }
+                    ) {
+                        cover?.let {
+                            androidx.compose.foundation.Image(
+                                bitmap = it.asImageBitmap(), contentDescription = "Client cover photo",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(88.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier.size(84.dp)
+                                    .background(androidx.compose.ui.graphics.Color(0xFF3157D5), androidx.compose.foundation.shape.CircleShape)
+                                    .clickable(enabled = photo != null) {
+                                        photo?.let { previewBitmap = it; previewDescription = "Client profile photo" }
+                                    },
+                                contentAlignment = androidx.compose.ui.Alignment.Center
+                            ) {
+                                if (photo != null) {
+                                    androidx.compose.foundation.Image(
+                                        bitmap = photo!!.asImageBitmap(), contentDescription = "Client profile photo",
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        modifier = Modifier.size(76.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Filled.AccountCircle, contentDescription = "Client profile photo",
+                                        modifier = Modifier.size(76.dp),
+                                        tint = androidx.compose.ui.graphics.Color.White
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(16.dp))
+                            Column {
+                                Text(p.displayName, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+                                if (p.country.isNotBlank()) Text(p.country, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            enabled = !messageBusy && messageRepo != null && !messagingBlocked,
+                            onClick = {
+                                messageBusy = true
+                                messageNotice = ""
+                                messageScope.launch {
+                                    runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            val repo = requireNotNull(messageRepo) { "Messaging is not configured." }
+                                            repo.findReplyableConversationWith(clientId)?.id
+                                                ?: throw IllegalStateException("Please wait for the Client to message you first.")
+                                        }
+                                    }.onSuccess { openedConversationId = it }
+                                        .onFailure { messageNotice = it.message ?: "Unable to open this conversation." }
+                                    messageBusy = false
+                                }
+                            }
+                        ) { Text(if (messageBusy) "Opening…" else "Message") }
+                    }
+                }
+            }
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("About", style = MaterialTheme.typography.titleMedium)
+                    Text(p.bio.ifBlank { "No introduction has been added yet." })
+                    if (p.capabilities.isNotBlank()) Text("Services: ${p.capabilities}")
+                    if (p.skills.isNotBlank()) Text("Skills: ${p.skills}")
+                }
+            }
+        }
+        TextButton(onClick = back) { Text("Back") }
+        if (messageNotice.isNotBlank()) {
+            Text(
+                messageNotice,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        if (profile != null) {
+            RemoteBlockControls(clientId, messageRepo) { status -> messagingBlocked = status.iBlockedThem || status.theyBlockedMe }
+        }
+    }
+}
+
+@Composable
+fun RemotePublicFreelancerProfileScreen(
+    freelancerId: String,
+    account: RemoteAccountRepository,
+    back: () -> Unit,
+    jobId: String? = null,
+    viewerRole: UserRole = UserRole.FREELANCER
+) {
+    val messageContext = LocalContext.current.applicationContext
+    val messageConfig = remember { RuntimeBackendConfig.current() }
+    val messageTokenStore = remember(messageContext) { TokenStore(messageContext) }
+    val messageRepo = remember(messageConfig) {
+        if (messageConfig.isConfigured()) RemoteCommunicationRepository(SecureApiClient(messageConfig)) {
+            messageTokenStore.readAccessToken()
+        } else null
+    }
+    val messageScope = rememberCoroutineScope()
+    var messageBusy by remember { mutableStateOf(false) }
+    var messageNotice by remember { mutableStateOf("") }
+    var openedConversationId by remember { mutableStateOf<String?>(null) }
+    var messagingBlocked by remember(freelancerId) { mutableStateOf(false) }
     var profile by remember(freelancerId) { mutableStateOf<RemotePublicFreelancerProfile?>(null) }
     var loading by remember(freelancerId) { mutableStateOf(true) }
     var error by remember(freelancerId) { mutableStateOf("") }
     var profilePhotoBitmap by remember(freelancerId) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var coverPhotoBitmap by remember(freelancerId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var previewBitmap by remember(freelancerId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var previewDescription by remember(freelancerId) { mutableStateOf("Profile photo") }
+    ProfileImagePreviewDialog(previewBitmap, previewDescription) { previewBitmap = null }
 
     LaunchedEffect(freelancerId) {
         withContext(Dispatchers.IO) {
             runCatching { account.getPublicFreelancerProfile(freelancerId) }
-                .onSuccess { loaded -> withContext(Dispatchers.Main) { profile = loaded; loading = false } }
+                .onSuccess { loaded ->
+                    val blocked = runCatching { messageRepo?.getUserBlockStatus(freelancerId)?.let { it.iBlockedThem || it.theyBlockedMe } ?: false }.getOrDefault(false)
+                    withContext(Dispatchers.Main) { profile = loaded; messagingBlocked = blocked; loading = false }
+                }
                 .onFailure { failure -> withContext(Dispatchers.Main) { error = failure.message ?: "Unable to load freelancer profile."; loading = false } }
         }
     }
@@ -5044,20 +5649,28 @@ fun RemotePublicFreelancerProfileScreen(
         }
     }
 
+    if (openedConversationId != null) {
+        RemoteCommunicationScreen(role = viewerRole, initialConversationId = openedConversationId,
+            onBack = { openedConversationId = null })
+        return
+    }
+
     Column(
         Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3F6FC))
-            .verticalScroll(rememberScrollState()).padding(16.dp),
+            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        TextButton(onClick = back) { Text("Back to work review") }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         profile?.let { p ->
             ElevatedCard(Modifier.fillMaxWidth()) {
                 Column {
                     Box(
-                        Modifier.fillMaxWidth().height(170.dp)
+                        Modifier.fillMaxWidth().height(230.dp)
                             .background(androidx.compose.ui.graphics.Color(0xFF3157D5))
+                            .clickable(enabled = coverPhotoBitmap != null) {
+                                coverPhotoBitmap?.let { previewBitmap = it; previewDescription = "Freelancer cover photo" }
+                            }
                     ) {
                         if (coverPhotoBitmap != null) {
                             androidx.compose.foundation.Image(
@@ -5084,7 +5697,10 @@ fun RemotePublicFreelancerProfileScreen(
                     ) {
                         Box(
                             Modifier.size(82.dp)
-                                .background(androidx.compose.ui.graphics.Color(0xFFE5EBF7), androidx.compose.foundation.shape.CircleShape),
+                                .background(androidx.compose.ui.graphics.Color(0xFFE5EBF7), androidx.compose.foundation.shape.CircleShape)
+                                .clickable(enabled = profilePhotoBitmap != null) {
+                                    profilePhotoBitmap?.let { previewBitmap = it; previewDescription = "Freelancer profile photo" }
+                                },
                             contentAlignment = androidx.compose.ui.Alignment.Center
                         ) {
                             if (profilePhotoBitmap != null) {
@@ -5162,6 +5778,111 @@ fun RemotePublicFreelancerProfileScreen(
                 }
             }
         }
+        TextButton(onClick = back) { Text("Back") }
+        RemoteBlockControls(freelancerId, messageRepo) { status -> messagingBlocked = status.iBlockedThem || status.theyBlockedMe }
+        if (messageNotice.isNotBlank()) Text(messageNotice, color = MaterialTheme.colorScheme.error)
+        Button(
+            enabled = !messageBusy && messageRepo != null && !messagingBlocked &&
+                (viewerRole == UserRole.FREELANCER || !jobId.isNullOrBlank()),
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                messageBusy = true
+                messageNotice = ""
+                messageScope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val repo = requireNotNull(messageRepo) { "Messaging is not configured." }
+                            if (viewerRole == UserRole.CLIENT) {
+                                repo.startClientConversation(requireNotNull(jobId))
+                            } else {
+                                repo.findReplyableConversationWith(freelancerId)?.id
+                                    ?: throw IllegalStateException("Please wait for the Client to message you first.")
+                            }
+                        }
+                    }.onSuccess { openedConversationId = it }
+                        .onFailure { messageNotice = it.message ?: "Unable to open this conversation." }
+                    messageBusy = false
+                }
+            }
+        ) { Text(if (messageBusy) "Opening…" else "Message") }
+    }
+}
+@Composable
+private fun RemoteBlockControls(
+    targetUserId: String,
+    repository: RemoteCommunicationRepository?,
+    onStatusChanged: (RemoteCommunicationRepository.UserBlockStatus) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var status by remember(targetUserId) { mutableStateOf<RemoteCommunicationRepository.UserBlockStatus?>(null) }
+    var busy by remember(targetUserId) { mutableStateOf(false) }
+    var notice by remember(targetUserId) { mutableStateOf("") }
+    var confirmAction by remember(targetUserId) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(targetUserId, repository) {
+        val loaded = runCatching { withContext(Dispatchers.IO) {
+            requireNotNull(repository) { "Messaging is not configured." }.getUserBlockStatus(targetUserId)
+        } }
+        loaded.onSuccess { status = it; onStatusChanged(it) }
+            .onFailure { notice = it.message ?: "Unable to load block status." }
+    }
+
+    val current = status
+    if (current != null) {
+        if (current.theyBlockedMe) {
+            Text("This user has blocked you. Messaging is unavailable.", color = MaterialTheme.colorScheme.error)
+        }
+        if (current.iBlockedThem) {
+            Text("You have blocked this user. Messaging is unavailable.")
+        }
+        OutlinedButton(
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { confirmAction = if (current.iBlockedThem) "unblock" else "block" }
+        ) {
+            Text(if (current.iBlockedThem) "Unblock User" else "Block User")
+        }
+    }
+    if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.error)
+    confirmAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) confirmAction = null },
+            title = { Text(if (action == "block") "Block this user?" else "Unblock this user?") },
+            text = {
+                Text(
+                    if (action == "block")
+                        "This will stop messaging between both accounts. You can unblock this user later."
+                    else "This user will be able to message you again, subject to the Client-first messaging rule."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            val result = runCatching {
+                                withContext(Dispatchers.IO) {
+                                    val repo = requireNotNull(repository) { "Messaging is not configured." }
+                                    if (action == "block") repo.blockUser(targetUserId) else repo.unblockUser(targetUserId)
+                                    repo.getUserBlockStatus(targetUserId)
+                                }
+                            }
+                            result.onSuccess {
+                                status = it
+                                onStatusChanged(it)
+                                notice = if (action == "block") "User blocked." else "User unblocked."
+                                confirmAction = null
+                            }.onFailure { notice = it.message ?: "Unable to update block status." }
+                            busy = false
+                        }
+                    }
+                ) { Text(if (busy) "Please wait…" else if (action == "block") "Block" else "Unblock") }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { confirmAction = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 
@@ -5175,12 +5896,106 @@ private fun formatMemberSince(createdAt: String): String {
 }
 
 @Composable
+@Composable
+private fun RemoteUserReportSettingsScreen(back: () -> Unit) {
+    val context = LocalContext.current
+    val config = remember { RuntimeBackendConfig.current() }
+    val tokenStore = remember { TokenStore(context.applicationContext) }
+    val communication = remember(config) {
+        if (config.isConfigured()) RemoteCommunicationRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
+    val protection = remember(config) {
+        if (config.isConfigured()) RemoteProtectionRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
+    val scope = rememberCoroutineScope()
+    var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
+    var selected by remember { mutableStateOf<RemoteConversation?>(null) }
+    var category by remember { mutableStateOf("other") }
+    var description by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var submitting by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var categoryExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(communication) {
+        val source = communication
+        if (source == null) { loading = false; error = "Protection service is not configured."; return@LaunchedEffect }
+        runCatching { withContext(Dispatchers.IO) { source.listConversations() } }
+            .onSuccess { conversations = it }
+            .onFailure { error = it.message ?: "Unable to load users." }
+        loading = false
+    }
+    Column(
+        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3F6FC))
+            .verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            TextButton(onClick = back) { Text("Back") }
+            Text("Report a user", style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        }
+        Text("Choose a person from your existing conversations. Your report is private.", style = MaterialTheme.typography.bodyMedium)
+        if (loading) CircularProgressIndicator()
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        conversations.forEach { conversation ->
+            ElevatedCard(onClick = { selected = conversation }, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(conversation.participantName.ifBlank { "Freelance Hub member" }, modifier = Modifier.weight(1f))
+                    if (selected?.id == conversation.id) Icon(Icons.Filled.CheckCircle, contentDescription = "Selected")
+                }
+            }
+        }
+        selected?.let { target ->
+            Text("Report " + target.participantName, style = MaterialTheme.typography.titleMedium)
+            Box {
+                OutlinedButton(onClick = { categoryExpanded = true }) { Text("Category: " + category.replace('_', ' ')) }
+                DropdownMenu(expanded = categoryExpanded, onDismissRequest = { categoryExpanded = false }) {
+                    listOf("fraud","harassment","spam","non_delivery","misrepresentation","policy_violation","other").forEach { item ->
+                        DropdownMenuItem(text = { Text(item.replace('_',' ')) }, onClick = { category = item; categoryExpanded = false })
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = description, onValueChange = { description = it.take(5000) },
+                label = { Text("Describe what happened") }, minLines = 4,
+                supportingText = { Text(description.length.toString() + "/5000 (minimum 20)") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (target.jobId.isBlank() && category in setOf("fraud","non_delivery")) {
+                Text("This category requires a related job.", color = MaterialTheme.colorScheme.error)
+            }
+            Button(
+                enabled = !submitting && description.trim().length in 20..5000 &&
+                    !(target.jobId.isBlank() && category in setOf("fraud","non_delivery")),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val service = protection ?: return@Button
+                    submitting = true; error = ""
+                    scope.launch {
+                        runCatching { withContext(Dispatchers.IO) {
+                            service.submitReport(target.participantId, category, description, target.jobId.takeIf { it.isNotBlank() })
+                        } }.onSuccess {
+                            error = "Report submitted successfully."
+                            description = ""; selected = null
+                        }.onFailure { error = it.message ?: "Unable to submit report." }
+                        submitting = false
+                    }
+                }
+            ) { Text(if (submitting) "Submitting…" else "Submit report") }
+        }
+    }
+}
+
 fun RemoteSettingsScreen(account: RemoteAccountRepository, auth: com.freelancehub.app.auth.AuthService, back: () -> Unit) {
     var profile by remember { mutableStateOf<RemoteAccount?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var security by remember { mutableStateOf(false) }
     var editProfessional by remember { mutableStateOf(false) }
+    var reportUsers by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun reloadProfile() {
@@ -5198,6 +6013,11 @@ fun RemoteSettingsScreen(account: RemoteAccountRepository, auth: com.freelancehu
 
     LaunchedEffect(Unit) { reloadProfile() }
     val current = profile
+
+    if (reportUsers) {
+        RemoteUserReportSettingsScreen(back = { reportUsers = false })
+        return
+    }
 
     if (current != null && editProfessional) {
         RemoteProfileEditor(
@@ -5306,6 +6126,22 @@ fun RemoteSettingsScreen(account: RemoteAccountRepository, auth: com.freelancehu
                     Icon(Icons.Filled.Security, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("Open Security Center")
+                }
+            }
+        }
+
+        ElevatedCard(
+            Modifier.fillMaxWidth(),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            colors = CardDefaults.elevatedCardColors(containerColor = androidx.compose.ui.graphics.Color.White)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Safety and reporting", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFF102A56))
+                Text("Report a user from your existing conversations.", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF65748B))
+                OutlinedButton(onClick = { reportUsers = true }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.Flag, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Report user")
                 }
             }
         }
@@ -6798,4 +7634,15 @@ private fun GlobalGlobeMark(
             )
         )
     }
+}
+
+
+private fun formatMessageTimeLabel(rawTimestamp: String): String {
+    val instant = runCatching { java.time.Instant.parse(rawTimestamp) }.getOrNull() ?: return rawTimestamp
+    val minutes = java.time.Duration.between(instant, java.time.Instant.now()).toMinutes().coerceAtLeast(0)
+    if (minutes >= 24 * 60) return java.time.format.DateTimeFormatter.ofPattern("dd - MM - yyyy", java.util.Locale.US)
+        .withZone(java.time.ZoneId.systemDefault()).format(instant)
+    if (minutes >= 60) return "${minutes / 60} hour${if (minutes / 60 == 1L) "" else "s"}"
+    if (minutes >= 1) return "${minutes} minute${if (minutes == 1L) "" else "s"}"
+    return "Just now"
 }

@@ -98,18 +98,20 @@ fun openJsonPatch(
         body: ByteArray,
         accessToken: String? = null,
         idempotencyKey: String? = null,
-        preferRepresentation: Boolean = false
+        preferRepresentation: Boolean = false,
+        preferMinimal: Boolean = false
     ): HttpURLConnection {
         require(ApiRequestSecurityRules.canSendBody(body)) { "Request body is too large" }
         idempotencyKey?.let { require(ApiRequestSecurityRules.canUseIdempotencyKey(it)) { "Idempotency key is invalid" } }
         return open("POST", path, accessToken, body).also { connection ->
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            if (preferRepresentation) {
-    connection.setRequestProperty("Prefer", "return=representation")
-}
-            if (preferRepresentation) {
-    connection.setRequestProperty("Prefer", "return=representation")
-}
+            require(!(preferRepresentation && preferMinimal)) {
+                "Choose either representation or minimal response"
+            }
+            when {
+                preferRepresentation -> connection.setRequestProperty("Prefer", "return=representation")
+                preferMinimal -> connection.setRequestProperty("Prefer", "return=minimal")
+            }
             idempotencyKey?.let { connection.setRequestProperty(SecurityHeaders.IDEMPOTENCY_KEY, it) }
             connection.doOutput = true
             connection.outputStream.use { it.write(body) }
@@ -266,7 +268,10 @@ config.anonKey.takeIf { it.isNotBlank() }?.let {
     }
 
 
-    fun readJsonResponse(connection: HttpURLConnection): ByteArray {
+    fun readJsonResponse(
+        connection: HttpURLConnection,
+        allowEmptySuccess: Boolean = false
+    ): ByteArray {
         val status = connection.responseCode
         val contentLength = connection.getHeaderFieldLong("Content-Length", -1L)
                 val contentType = connection.contentType
@@ -274,6 +279,20 @@ config.anonKey.takeIf { it.isNotBlank() }?.let {
             ?.trim()
             ?.take(80)
             ?: "missing"
+
+        // PostgREST return=minimal may produce a successful empty response
+        // without a Content-Type header. Accept only a genuinely empty body
+        // when the caller explicitly opts into this response contract.
+        if (allowEmptySuccess && status in 200..299 &&
+            (contentType == "missing" || contentLength == 0L)
+        ) {
+            val stream = connection.inputStream
+            val firstByte = stream.use { it.read() }
+            if (firstByte == -1) return ByteArray(0)
+            throw IllegalStateException(
+                "API response rejected (${connection.url.path}): expected an empty success response"
+            )
+        }
 
         if (status !in 200..299) {
             val errorBody = connection.errorStream?.use { input ->
