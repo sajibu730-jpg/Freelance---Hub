@@ -201,9 +201,12 @@ class RemoteCommunicationRepository(
         require(emoji in listOf("👍", "❤️", "😂", "😮", "😢", "🙏"))
         val token = requireAccessToken()
         val userId = currentUserId(token)
-        client.readJsonResponse(client.openDelete(
-            "/rest/v1/message_reactions?message_id=eq.$messageId&user_id=eq.$userId", token
-        ))
+        client.readJsonResponse(
+            client.openDelete(
+                "/rest/v1/message_reactions?message_id=eq.$messageId&user_id=eq.$userId", token
+            ),
+            allowEmptySuccess = true
+        )
         val payload = JSONObject().put("message_id", messageId)
             .put("user_id", userId).put("emoji", emoji)
             .toString().toByteArray(StandardCharsets.UTF_8)
