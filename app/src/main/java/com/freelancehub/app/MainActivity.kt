@@ -4532,12 +4532,12 @@ fun RemoteCommunicationScreen(
                                 bottomStart = if (mine) 18.dp else 4.dp
                             ),
                             color = if (expandedMessageTimeId == message.id) androidx.compose.ui.graphics.Color(0xFF173B70) else if (mine) androidx.compose.ui.graphics.Color(0xFF246BFD) else androidx.compose.ui.graphics.Color(0xFFEAF0F8),
-                            modifier = Modifier.widthIn(max = 300.dp).combinedClickable(
+                            modifier = Modifier.widthIn(max = 260.dp).combinedClickable(
                                 onClick = { expandedMessageTimeId = if (expandedMessageTimeId == message.id) null else message.id },
                                 onLongClick = { if (!message.deleted) messageActionTarget = message }
                             )
                         ) {
-                            Column(Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+                            Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
                                 if (message.deleted) {
                                     Text("This message was deleted", color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .75f) else androidx.compose.ui.graphics.Color(0xFF66758A), fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
                                 } else {
@@ -4550,7 +4550,7 @@ fun RemoteCommunicationScreen(
                                             )
                                         }
                                     }
-                                    Text(message.body, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49))
+                                    Text(message.body, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49), fontSize = 16.sp)
                                     Text(
                                         formatMessageTimeLabel(message.createdAt),
                                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -4559,14 +4559,26 @@ fun RemoteCommunicationScreen(
                                             else androidx.compose.ui.graphics.Color(0xFF718096),
                                         style = MaterialTheme.typography.labelSmall
                                     )
-                                    if (message.reactions.isNotEmpty()) {
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(message.reactions.entries.joinToString("   ") { "${it.key} ${it.value}" }, style = MaterialTheme.typography.labelMedium, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49))
-                                    }
+
                                 }
                             }
                         }
                         if (mine) Spacer(Modifier.width(2.dp))
+                    }
+                    if (message.reactions.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
+                        ) {
+                            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), color = androidx.compose.ui.graphics.Color.White, shadowElevation = 1.dp) {
+                                Text(
+                                    message.reactions.entries.joinToString("   ") { "${it.key} ${it.value}" },
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = androidx.compose.ui.graphics.Color(0xFF172B49)
+                                )
+                            }
+                        }
                     }
                     }
                 }
@@ -4678,15 +4690,25 @@ fun RemoteCommunicationScreen(
                                 enabled = !messageActionBusy,
                                 onClick = {
                                     messageActionBusy = true
+                                    val previousMessages = messages
+                                    messages = messages.map { item ->
+                                        if (item.id == target.id) item.copy(
+                                            reactions = item.reactions + (emoji to ((item.reactions[emoji] ?: 0) + 1))
+                                        ) else item
+                                    }
+                                    messageActionTarget = null
                                     scope.launch {
                                         runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).setMessageReaction(target.id, emoji) } }
                                             .onSuccess {
                                                 activeConversation?.let { conversation ->
-                                                    messages = withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversation.id) }
+                                                    runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversation.id) } }
+                                                        .onSuccess { refreshed -> messages = refreshed }
                                                 }
-                                                messageActionTarget = null
                                             }
-                                            .onFailure { error = it.message ?: "Unable to add reaction." }
+                                            .onFailure {
+                                                messages = previousMessages
+                                                error = it.message ?: "Unable to add reaction."
+                                            }
                                         messageActionBusy = false
                                     }
                                 }
