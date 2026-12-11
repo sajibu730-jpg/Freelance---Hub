@@ -1922,6 +1922,8 @@ Surface(
     var messageChatOpen by remember { mutableStateOf(false) }
     var chatProfileTargetId by remember { mutableStateOf<String?>(null) }
     var chatProfileTargetRole by remember { mutableStateOf<UserRole?>(null) }
+    var chatProfileInitialName by remember { mutableStateOf("") }
+    var chatProfileInitialPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var notificationRefreshKey by remember { mutableIntStateOf(0) }
     var editing by remember{mutableStateOf(false)}
     var showSettings by remember{mutableStateOf(false)}
@@ -2127,9 +2129,9 @@ Scaffold(bottomBar={
             chatProfileTargetId != null -> {
                 val targetId = chatProfileTargetId!!
                 if (chatProfileTargetRole == UserRole.CLIENT) {
-                    RemotePublicClientProfileScreen(targetId, remoteAccount) { chatProfileTargetId = null; chatProfileTargetRole = null }
+                    RemotePublicClientProfileScreen(targetId, remoteAccount, initialName = chatProfileInitialName, initialPhoto = chatProfileInitialPhoto) { chatProfileTargetId = null; chatProfileTargetRole = null; chatProfileInitialName = ""; chatProfileInitialPhoto = null }
                 } else {
-                    RemotePublicFreelancerProfileScreen(targetId, remoteAccount, { chatProfileTargetId = null; chatProfileTargetRole = null }, viewerRole = role)
+                    RemotePublicFreelancerProfileScreen(targetId, remoteAccount, { chatProfileTargetId = null; chatProfileTargetRole = null; chatProfileInitialName = ""; chatProfileInitialPhoto = null }, viewerRole = role, initialName = chatProfileInitialName, initialPhoto = chatProfileInitialPhoto)
                 }
             }
             showSettings->RemoteSettingsScreen(remoteAccount,auth,{showSettings=false})
@@ -2137,7 +2139,7 @@ Scaffold(bottomBar={
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
-            tab==3->RemoteCommunicationScreen(role = role, onConversationOpenChange = { messageChatOpen = it }, onOpenParticipantProfile = { id, participantRole -> chatProfileTargetId = id; chatProfileTargetRole = participantRole })
+            tab==3->RemoteCommunicationScreen(role = role, onConversationOpenChange = { messageChatOpen = it }, onOpenParticipantProfile = { id, participantRole, displayName, photo -> chatProfileTargetId = id; chatProfileTargetRole = participantRole; chatProfileInitialName = displayName; chatProfileInitialPhoto = photo })
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }}
     }
@@ -4223,7 +4225,7 @@ fun RemoteCommunicationScreen(
     initialConversationId: String? = null,
     onBack: (() -> Unit)? = null,
     onConversationOpenChange: ((Boolean) -> Unit)? = null,
-    onOpenParticipantProfile: ((String, UserRole) -> Unit)? = null
+    onOpenParticipantProfile: ((String, UserRole, String, android.graphics.Bitmap?) -> Unit)? = null
 ){
     val context = LocalContext.current
     val config = remember { RuntimeBackendConfig.current() }
@@ -4389,7 +4391,7 @@ fun RemoteCommunicationScreen(
                     androidx.compose.foundation.Image(
                         bitmap = participantPhoto!!.asImageBitmap(),
                         contentDescription = "Profile photo",
-                        modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT) }
+                        modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }
                     )
                 } else {
                     Surface(shape = androidx.compose.foundation.shape.CircleShape,
@@ -5613,10 +5615,12 @@ private fun ProfileImagePreviewDialog(
 fun RemotePublicClientProfileScreen(
     clientId: String,
     account: RemoteAccountRepository,
+    initialName: String = "",
+    initialPhoto: android.graphics.Bitmap? = null,
     back: () -> Unit
 ) {
-    var profile by remember(clientId) { mutableStateOf<RemotePublicProfile?>(null) }
-    var photo by remember(clientId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var profile by remember(clientId, initialName) { mutableStateOf<RemotePublicProfile?>(initialName.takeIf { it.isNotBlank() }?.let { RemotePublicProfile(clientId, it, null, null, "", "", "", "") }) }
+    var photo by remember(clientId, initialPhoto) { mutableStateOf(initialPhoto) }
     var cover by remember(clientId) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var loading by remember(clientId) { mutableStateOf(true) }
     var error by remember(clientId) { mutableStateOf("") }
@@ -5776,7 +5780,9 @@ fun RemotePublicFreelancerProfileScreen(
     account: RemoteAccountRepository,
     back: () -> Unit,
     jobId: String? = null,
-    viewerRole: UserRole = UserRole.FREELANCER
+    viewerRole: UserRole = UserRole.FREELANCER,
+    initialName: String = "",
+    initialPhoto: android.graphics.Bitmap? = null
 ) {
     val messageContext = LocalContext.current.applicationContext
     val messageConfig = remember { RuntimeBackendConfig.current() }
@@ -5791,10 +5797,10 @@ fun RemotePublicFreelancerProfileScreen(
     var messageNotice by remember { mutableStateOf("") }
     var openedConversationId by remember { mutableStateOf<String?>(null) }
     var messagingBlocked by remember(freelancerId) { mutableStateOf(false) }
-    var profile by remember(freelancerId) { mutableStateOf<RemotePublicFreelancerProfile?>(null) }
+    var profile by remember(freelancerId, initialName) { mutableStateOf<RemotePublicFreelancerProfile?>(initialName.takeIf { it.isNotBlank() }?.let { RemotePublicFreelancerProfile(freelancerId, it, null, null, "", "", "", "", 0, 0, 0L, 0.0, 0, emptyList()) }) }
     var loading by remember(freelancerId) { mutableStateOf(true) }
     var error by remember(freelancerId) { mutableStateOf("") }
-    var profilePhotoBitmap by remember(freelancerId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var profilePhotoBitmap by remember(freelancerId, initialPhoto) { mutableStateOf(initialPhoto) }
     var coverPhotoBitmap by remember(freelancerId) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var previewBitmap by remember(freelancerId) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var previewDescription by remember(freelancerId) { mutableStateOf("Profile photo") }
