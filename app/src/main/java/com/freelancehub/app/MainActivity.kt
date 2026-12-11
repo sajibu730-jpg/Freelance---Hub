@@ -4279,30 +4279,6 @@ fun RemoteCommunicationScreen(
             .onSuccess { myUserId = it.id }
     }
 
-    LaunchedEffect(conversations, accountRepo) {
-        val account = accountRepo ?: return@LaunchedEffect
-        val pending = conversations.filter { !conversationProfiles.containsKey(it.participantId) }
-        if (pending.isEmpty()) return@LaunchedEffect
-        val loaded = withContext(Dispatchers.IO) {
-            pending.associate { conversation ->
-                conversation.participantId to runCatching {
-                    val profile = account.getPublicProfile(conversation.participantId)
-                    val bitmap = profile.photoPath?.let { photoPath ->
-                        runCatching {
-                            val bytes = account.downloadProfilePhoto(photoPath)
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        }.getOrNull()
-                    }
-                    profile.displayName to bitmap
-                }.getOrElse { conversation.participantName to null }
-            }
-        }
-        conversationProfiles = conversationProfiles + loaded
-        conversations = conversations.map { item ->
-            loaded[item.participantId]?.first?.takeIf { it.isNotBlank() }?.let { item.copy(participantName = it) } ?: item
-        }
-    }
-
     LaunchedEffect(selected?.participantId, accountRepo) {
         val id = selected?.participantId ?: return@LaunchedEffect
         val account = accountRepo ?: return@LaunchedEffect
@@ -4449,15 +4425,7 @@ fun RemoteCommunicationScreen(
                         Modifier.fillMaxWidth().padding(14.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
-                        val cachedProfile = conversationProfiles[conversation.participantId]
-                        if (cachedProfile?.second != null) {
-                            androidx.compose.foundation.Image(
-                                bitmap = cachedProfile.second!!.asImageBitmap(),
-                                contentDescription = "Participant profile photo",
-                                modifier = Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                            )
-                        } else {
-                            Surface(
+                        Surface(
                                 shape = androidx.compose.foundation.shape.CircleShape,
                                 color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
                                 modifier = Modifier.size(48.dp)
@@ -4472,7 +4440,7 @@ fun RemoteCommunicationScreen(
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text((cachedProfile?.first?.takeIf { it.isNotBlank() } ?: conversation.participantName).ifBlank { "Freelance Hub member" },
+                            Text(conversation.participantName.ifBlank { "Freelance Hub member" },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = androidx.compose.ui.graphics.Color(0xFF102A56))
                             Text(
