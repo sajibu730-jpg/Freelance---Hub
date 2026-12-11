@@ -16,26 +16,33 @@ class RemoteCommunicationRepository(
         require(limit in 1..50)
         val token = requireAccessToken()
         val userId = currentUserId(token)
-        val path = "/rest/v1/conversations?select=id,job_id,client_id,freelancer_id,updated_at&order=updated_at.desc&limit=$limit"
+        val payload = JSONObject().put("p_limit", limit).toString()
+            .toByteArray(StandardCharsets.UTF_8)
         val rows = JSONArray(String(
-            client.readJsonResponse(client.openGet(path, token)),
+            client.readJsonResponse(
+                client.openJsonPost(
+                    "/rest/v1/rpc/list_my_conversations",
+                    payload,
+                    token,
+                    SecureApiClient.newIdempotencyKey()
+                )
+            ),
             StandardCharsets.UTF_8
         ))
 
         return (0 until rows.length()).map { i ->
             val x = rows.getJSONObject(i)
-            val clientId = x.optString("client_id")
-            val freelancerId = x.optString("freelancer_id")
-            val otherId = if (userId == clientId) freelancerId else clientId
-
             RemoteConversation(
                 id = x.getString("id"),
-                jobId = x.optString("job_id", ""),
-                participantId = otherId,
-                participantName = "",
-                lastMessage = "",
-                lastMessageAt = x.optString("updated_at", ""),
-                unreadCount = 0
+                jobId = x.optString("job_id", "").takeUnless { it == "null" }.orEmpty(),
+                participantId = x.getString("participant_id"),
+                participantName = x.optString("participant_name").takeUnless { it == "null" }.orEmpty(),
+                lastMessage = x.optString("last_message").takeUnless { it == "null" }.orEmpty(),
+                lastMessageAt = x.optString("last_message_at").takeUnless { it == "null" }
+                    ?: x.optString("updated_at", ""),
+                unreadCount = x.optInt("unread_count"),
+                participantPhotoPath = x.optString("participant_photo_path")
+                    .takeUnless { it.isBlank() || it == "null" }
             )
         }
     }
@@ -324,7 +331,8 @@ data class RemoteConversation(
     val participantName: String,
     val lastMessage: String,
     val lastMessageAt: String,
-    val unreadCount: Int
+    val unreadCount: Int,
+    val participantPhotoPath: String? = null
 )
 
 data class RemoteMessage(
