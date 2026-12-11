@@ -4437,7 +4437,6 @@ fun RemoteCommunicationScreen(
                                     )
                                 }
                             }
-                        }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(conversation.participantName.ifBlank { "Freelance Hub member" },
