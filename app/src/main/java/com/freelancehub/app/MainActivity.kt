@@ -4449,21 +4449,30 @@ fun RemoteCommunicationScreen(
                         Modifier.fillMaxWidth().padding(14.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = androidx.compose.foundation.shape.CircleShape,
-                            color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                Text(
-                                    conversation.participantName.firstOrNull()?.uppercase() ?: "M",
-                                    style = MaterialTheme.typography.titleMedium
-                                )
+                        val cachedProfile = conversationProfiles[conversation.participantId]
+                        if (cachedProfile?.second != null) {
+                            androidx.compose.foundation.Image(
+                                bitmap = cachedProfile.second!!.asImageBitmap(),
+                                contentDescription = "Participant profile photo",
+                                modifier = Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            )
+                        } else {
+                            Surface(
+                                shape = androidx.compose.foundation.shape.CircleShape,
+                                color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                    Text(
+                                        conversation.participantName.firstOrNull()?.uppercase() ?: "M",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(conversation.participantName.ifBlank { "Freelance Hub member" },
+                            Text((cachedProfile?.first?.takeIf { it.isNotBlank() } ?: conversation.participantName).ifBlank { "Freelance Hub member" },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = androidx.compose.ui.graphics.Color(0xFF102A56))
                             Text(
