@@ -5636,7 +5636,6 @@ fun RemotePublicClientProfileScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         TextButton(onClick = back) { Text("‹  Back", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
-        TextButton(onClick = back) { Text("‹  Back", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         profile?.let { p ->
