@@ -4251,6 +4251,7 @@ fun RemoteCommunicationScreen(
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
+    var scrollToLatestRequested by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf("") }
     var showComposerEmojiPicker by remember { mutableStateOf(false) }
     var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
@@ -4344,7 +4345,10 @@ fun RemoteCommunicationScreen(
         val conversation = selected ?: return@LaunchedEffect
         val remote = repo ?: return@LaunchedEffect
         runCatching { withContext(Dispatchers.IO) { remote.listMessages(conversation.id) } }
-            .onSuccess { messages = it }
+            .onSuccess { loaded ->
+                scrollToLatestRequested = true
+                messages = loaded
+            }
             .onFailure { error = it.message ?: "Unable to load messages." }
     }
 
@@ -4453,7 +4457,12 @@ fun RemoteCommunicationScreen(
         } else {
             val conversation = selected!!
             val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
-            LaunchedEffect(messages.size) { if (messages.isNotEmpty()) messageListState.animateScrollToItem(messages.lastIndex) }
+            LaunchedEffect(messages.size, scrollToLatestRequested) {
+                if (scrollToLatestRequested && messages.isNotEmpty()) {
+                    messageListState.animateScrollToItem(messages.lastIndex)
+                    scrollToLatestRequested = false
+                }
+            }
             LazyColumn(
                 state = messageListState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -4597,6 +4606,7 @@ fun RemoteCommunicationScreen(
                                             )
                                         }
                                     }.onSuccess { sent ->
+                                        scrollToLatestRequested = true
                                         messages = messages + sent
                                         body = ""
                                         replyTarget = null
