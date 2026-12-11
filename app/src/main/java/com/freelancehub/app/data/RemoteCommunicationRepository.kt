@@ -210,10 +210,14 @@ class RemoteCommunicationRepository(
         val payload = JSONObject().put("message_id", messageId)
             .put("user_id", userId).put("emoji", emoji)
             .toString().toByteArray(StandardCharsets.UTF_8)
-        client.readJsonResponse(client.openJsonPost(
-            "/rest/v1/message_reactions",
-            payload, token, SecureApiClient.newIdempotencyKey()
-        ))
+        client.readJsonResponse(
+            client.openJsonPost(
+                "/rest/v1/message_reactions",
+                payload, token, SecureApiClient.newIdempotencyKey(),
+                preferMinimal = true
+            ),
+            allowEmptySuccess = true
+        )
         return true
     }
 
