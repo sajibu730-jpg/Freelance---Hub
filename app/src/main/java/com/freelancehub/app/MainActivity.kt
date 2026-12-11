@@ -1919,6 +1919,9 @@ Surface(
         )
     }
     var tab by remember{mutableStateOf(0)}
+    var messageChatOpen by remember { mutableStateOf(false) }
+    var chatProfileTargetId by remember { mutableStateOf<String?>(null) }
+    var chatProfileTargetRole by remember { mutableStateOf<UserRole?>(null) }
     var notificationRefreshKey by remember { mutableIntStateOf(0) }
     var editing by remember{mutableStateOf(false)}
     var showSettings by remember{mutableStateOf(false)}
@@ -2048,7 +2051,7 @@ if (showExitDialog) {
 }
 
 Scaffold(bottomBar={
-    NavigationBar(
+    if (!(tab == 3 && messageChatOpen)) NavigationBar(
     containerColor = androidx.compose.ui.graphics.Color.White,
     contentColor = androidx.compose.ui.graphics.Color(0xFF243B64),
     tonalElevation = 8.dp
@@ -2121,12 +2124,20 @@ Scaffold(bottomBar={
             showProjectAnalysis->ProjectAnalysisScreen({showProjectAnalysis=false})
             showMatching->RemoteJobMatchingScreen(remoteMarketplace,remoteAccount,{showMatching=false})
             showFreelancerAnalysis->RemoteFreelancerAnalysisScreen(remoteAccount,{showFreelancerAnalysis=false})
+            chatProfileTargetId != null -> {
+                val targetId = chatProfileTargetId!!
+                if (chatProfileTargetRole == UserRole.CLIENT) {
+                    RemotePublicClientProfileScreen(targetId, remoteAccount) { chatProfileTargetId = null; chatProfileTargetRole = null }
+                } else {
+                    RemotePublicFreelancerProfileScreen(targetId, remoteAccount, { chatProfileTargetId = null; chatProfileTargetRole = null }, viewerRole = role)
+                }
+            }
             showSettings->RemoteSettingsScreen(remoteAccount,auth,{showSettings=false})
             editing->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{editing=false},{logout()},cacheRepo=repo)
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
-            tab==3->RemoteCommunicationScreen(role = role)
+            tab==3->RemoteCommunicationScreen(role = role, onConversationOpenChange = { messageChatOpen = it }, onOpenParticipantProfile = { id, participantRole -> chatProfileTargetId = id; chatProfileTargetRole = participantRole })
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }}
     }
@@ -4210,7 +4221,9 @@ Button(
 fun RemoteCommunicationScreen(
     role: UserRole,
     initialConversationId: String? = null,
-    onBack: (() -> Unit)? = null
+    onBack: (() -> Unit)? = null,
+    onConversationOpenChange: ((Boolean) -> Unit)? = null,
+    onOpenParticipantProfile: ((String, UserRole) -> Unit)? = null
 ){
     val context = LocalContext.current
     val config = remember { RuntimeBackendConfig.current() }
@@ -4306,6 +4319,8 @@ fun RemoteCommunicationScreen(
         loading = false
     }
 
+    LaunchedEffect(selected?.id) { onConversationOpenChange?.invoke(selected != null) }
+
     LaunchedEffect(selected?.id, presenceRepo) {
         val conversation = selected
         val remotePresence = presenceRepo
@@ -4351,18 +4366,18 @@ fun RemoteCommunicationScreen(
                         replyTarget = null
                         showComposerEmojiPicker = false
                     }
-                }) { Text("‹ Inbox", color = androidx.compose.ui.graphics.Color(0xFF246BFD)) }
+                }) { Text("‹", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontSize = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
                 Spacer(Modifier.width(6.dp))
                 if (participantPhoto != null) {
                     androidx.compose.foundation.Image(
                         bitmap = participantPhoto!!.asImageBitmap(),
                         contentDescription = "Profile photo",
-                        modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT) }
                     )
                 } else {
                     Surface(shape = androidx.compose.foundation.shape.CircleShape,
                         color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
-                        modifier = Modifier.size(42.dp)) {
+                        modifier = Modifier.size(42.dp).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT) }) {
                         Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
                             Text((participantProfile?.displayName ?: conversationHeader.participantName)
                                 .firstOrNull()?.uppercase() ?: "U")
@@ -4370,7 +4385,7 @@ fun RemoteCommunicationScreen(
                     }
                 }
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT) }) {
                     Text(
                         participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
                             ?: conversationHeader.participantName.ifBlank { "Freelance Hub member" },
@@ -4437,7 +4452,10 @@ fun RemoteCommunicationScreen(
             }
         } else {
             val conversation = selected!!
+            val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(messages.size) { if (messages.isNotEmpty()) messageListState.animateScrollToItem(messages.lastIndex) }
             LazyColumn(
+                state = messageListState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -4477,7 +4495,7 @@ fun RemoteCommunicationScreen(
                                 onLongClick = { if (!message.deleted) messageActionTarget = message }
                             )
                         ) {
-                            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Column(Modifier.padding(horizontal = 11.dp, vertical = 7.dp)) {
                                 if (message.deleted) {
                                     Text("This message was deleted", color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .75f) else androidx.compose.ui.graphics.Color(0xFF66758A), fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
                                 } else {
@@ -4574,7 +4592,7 @@ fun RemoteCommunicationScreen(
                                         withContext(Dispatchers.IO) {
                                             repo.sendMessage(
                                                 conversation.id,
-                                                MessageTranslator.translateToEnglish(text),
+                                                if (text.none { it.isLetter() }) text else MessageTranslator.translateToEnglish(text),
                                                 replyTarget?.id
                                             )
                                         }
