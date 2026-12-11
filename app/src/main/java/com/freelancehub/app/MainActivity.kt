@@ -4414,7 +4414,7 @@ fun RemoteCommunicationScreen(
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (selected == null) {
-            Text(if (loading) "Loading…" else "Conversations", style = MaterialTheme.typography.titleLarge)
+            Text("Conversations", style = MaterialTheme.typography.titleLarge)
             if (conversations.isEmpty() && !loading) Text("No server conversations yet.")
             conversations.forEach { conversation ->
                 ElevatedCard(
@@ -4504,7 +4504,7 @@ fun RemoteCommunicationScreen(
                                 onLongClick = { if (!message.deleted) messageActionTarget = message }
                             )
                         ) {
-                            Column(Modifier.padding(horizontal = 11.dp, vertical = 7.dp)) {
+                            Column(Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
                                 if (message.deleted) {
                                     Text("This message was deleted", color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .75f) else androidx.compose.ui.graphics.Color(0xFF66758A), fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
                                 } else {
@@ -4634,13 +4634,8 @@ fun RemoteCommunicationScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("React to this message")
-                    val reactionEmojis = listOf(
-                        "😀","😃","😄","😁","😆","😅","😂","🤣","😊","😇","🙂","🙃","😉","😍","🥰","😘",
-                        "😋","😎","🤩","🥳","😏","😔","😢","😭","😡","🤬","😱","😮","😴","🤗","🤔","🫡",
-                        "👍","👎","👏","🙌","🙏","🤝","💪","👋","👌","✌️","🤞","🫶","❤️","🧡","💛","💚",
-                        "💙","💜","🖤","🤍","💔","💕","💞","💯","🔥","✨","⭐","🌟","🎉","🎊","💐","🌹",
-                        "🍀","☀️","🌈","☕","🍕","⚽","🏆","🎯","🚀","💡","📌","✅","❌","⚠️","💬","🎁"
-                    )
+                    // Match the server-side allowed reaction values exactly.
+                    val reactionEmojis = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
                     androidx.compose.foundation.lazy.LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -7776,14 +7771,11 @@ private fun formatMessageTimeLabel(rawTimestamp: String): String {
     val elapsedSeconds = java.time.Duration.between(
         instant, java.time.Instant.now()
     ).seconds.coerceAtLeast(0L)
-    val label = when {
-        elapsedSeconds < 60L -> "এইমাত্র"
-        elapsedSeconds < 3_600L -> "${elapsedSeconds / 60L} মিনিট"
-        elapsedSeconds < 86_400L -> "${elapsedSeconds / 3_600L} ঘণ্টা"
+    return when {
+        elapsedSeconds < 60L -> "Just now"
+        elapsedSeconds < 3_600L -> "${elapsedSeconds / 60L} minute${if (elapsedSeconds / 60L == 1L) "" else "s"}"
+        elapsedSeconds < 86_400L -> "${elapsedSeconds / 3_600L} hour${if (elapsedSeconds / 3_600L == 1L) "" else "s"}"
         else -> java.time.format.DateTimeFormatter.ofPattern("dd - MM - yyyy", java.util.Locale.US)
             .withZone(java.time.ZoneId.systemDefault()).format(instant)
     }
-    return label.map { ch ->
-        if (ch in '0'..'9') ('০'.code + (ch.code - '0'.code)).toChar() else ch
-    }.joinToString("")
 }
