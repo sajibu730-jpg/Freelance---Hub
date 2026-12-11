@@ -2048,7 +2048,7 @@ if (showExitDialog) {
 }
 
 Scaffold(bottomBar={
-    if (!keyboardVisible) NavigationBar(
+    NavigationBar(
     containerColor = androidx.compose.ui.graphics.Color.White,
     contentColor = androidx.compose.ui.graphics.Color(0xFF243B64),
     tonalElevation = 8.dp
@@ -7721,8 +7721,11 @@ private fun GlobalGlobeMark(
 
 
 private fun formatMessageTimeLabel(rawTimestamp: String): String {
-    val instant = runCatching { java.time.Instant.parse(rawTimestamp) }.getOrNull()
-        ?: return rawTimestamp
+    val instant = runCatching {
+        java.time.Instant.parse(rawTimestamp)
+    }.recoverCatching {
+        java.time.OffsetDateTime.parse(rawTimestamp).toInstant()
+    }.getOrNull() ?: return "সময় পাওয়া যায়নি"
     val elapsedSeconds = java.time.Duration.between(
         instant, java.time.Instant.now()
     ).seconds.coerceAtLeast(0L)
