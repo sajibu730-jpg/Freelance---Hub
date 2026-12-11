@@ -4333,10 +4333,60 @@ fun RemoteCommunicationScreen(
             .onFailure { error = it.message ?: "Unable to load messages." }
     }
 
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            if (onBack != null) TextButton(onClick = onBack) { Text("Back") }
-            Text("Messages", style = MaterialTheme.typography.headlineSmall)
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (selected == null) {
+            Text("Messages", style = MaterialTheme.typography.headlineSmall,
+                color = androidx.compose.ui.graphics.Color(0xFF102A56))
+        } else {
+            val conversationHeader = selected!!
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                TextButton(onClick = {
+                    if (onBack != null) onBack() else {
+                        selected = null
+                        messages = emptyList()
+                        body = ""
+                        replyTarget = null
+                        showComposerEmojiPicker = false
+                    }
+                }) { Text("‹ Inbox", color = androidx.compose.ui.graphics.Color(0xFF246BFD)) }
+                Spacer(Modifier.width(6.dp))
+                if (participantPhoto != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = participantPhoto!!.asImageBitmap(),
+                        contentDescription = "Profile photo",
+                        modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    )
+                } else {
+                    Surface(shape = androidx.compose.foundation.shape.CircleShape,
+                        color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
+                        modifier = Modifier.size(42.dp)) {
+                        Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            Text((participantProfile?.displayName ?: conversationHeader.participantName)
+                                .firstOrNull()?.uppercase() ?: "U")
+                        }
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
+                            ?: conversationHeader.participantName.ifBlank { "Freelance Hub member" },
+                        color = androidx.compose.ui.graphics.Color(0xFF102A56),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                    )
+                    Text(
+                        formatPresenceStatus(participantPresence),
+                        color = if (participantPresence?.isOnline == true)
+                            androidx.compose.ui.graphics.Color(0xFF16834A)
+                        else androidx.compose.ui.graphics.Color(0xFF718096),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
         if (repo == null) {
@@ -4371,53 +4421,22 @@ fun RemoteCommunicationScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(conversation.participantName.ifBlank { "Freelance Hub member" },
-                                style = MaterialTheme.typography.titleMedium)
-                            if (conversation.unreadCount > 0) Text("${conversation.unreadCount} unread", style = MaterialTheme.typography.labelMedium)
+                                style = MaterialTheme.typography.titleMedium,
+                                color = androidx.compose.ui.graphics.Color(0xFF102A56))
+                            Text(
+                                if (conversation.unreadCount > 0) "${conversation.unreadCount} unread" else "Open conversation",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = androidx.compose.ui.graphics.Color(0xFF718096),
+                                maxLines = 1
+                            )
                         }
+                        Text("›", color = androidx.compose.ui.graphics.Color(0xFF718096),
+                            style = MaterialTheme.typography.headlineSmall)
                     }
                 }
             }
         } else {
             val conversation = selected!!
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-            ) {
-                    if (participantPhoto != null) {
-                        androidx.compose.foundation.Image(
-                            bitmap = participantPhoto!!.asImageBitmap(),
-                            contentDescription = "Profile photo",
-                            modifier = Modifier.size(46.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                        )
-                    } else {
-                        Surface(shape = androidx.compose.foundation.shape.CircleShape, color = androidx.compose.ui.graphics.Color(0xFFE3EAF5), modifier = Modifier.size(46.dp)) {
-                            Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                Text(
-                                    (participantProfile?.displayName ?: conversation.participantName).firstOrNull()?.uppercase() ?: "U",
-                                    color = androidx.compose.ui.graphics.Color(0xFF102A56),
-                                    style = MaterialTheme.typography.titleLarge
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
-                                ?: conversation.participantName.ifBlank { "Loading profile…" },
-                            color = androidx.compose.ui.graphics.Color(0xFF102A56),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                        )
-                        Text(
-                            formatPresenceStatus(participantPresence),
-                            color = if (participantPresence?.isOnline == true)
-                                androidx.compose.ui.graphics.Color(0xFF16834A)
-                            else androidx.compose.ui.graphics.Color(0xFF718096),
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-            }
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
