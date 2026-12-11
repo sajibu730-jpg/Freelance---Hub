@@ -4283,6 +4283,7 @@ fun RemoteCommunicationScreen(
         val id = selected?.participantId ?: return@LaunchedEffect
         val account = accountRepo ?: return@LaunchedEffect
         participantPhoto = conversationProfiles[id]?.second
+        participantProfile = null
         runCatching {
             withContext(Dispatchers.IO) {
                 val profile = account.getPublicProfile(id)
@@ -4301,7 +4302,7 @@ fun RemoteCommunicationScreen(
             conversations = conversations.map {
                 if (it.participantId == id) it.copy(participantName = profile.displayName) else it
             }
-        }.onFailure { error = it.message ?: "Unable to load participant profile." }
+        }.onFailure { /* Keep instant fallback; profile tap still opens the profile. */ }
     }
 
     LaunchedEffect(repo, initialConversationId) {
@@ -4499,7 +4500,7 @@ fun RemoteCommunicationScreen(
                                 bottomStart = if (mine) 18.dp else 4.dp
                             ),
                             color = if (expandedMessageTimeId == message.id) androidx.compose.ui.graphics.Color(0xFF173B70) else if (mine) androidx.compose.ui.graphics.Color(0xFF246BFD) else androidx.compose.ui.graphics.Color(0xFFEAF0F8),
-                            modifier = Modifier.widthIn(max = 260.dp).combinedClickable(
+                            modifier = Modifier.widthIn(max = 280.dp).wrapContentWidth().combinedClickable(
                                 onClick = { expandedMessageTimeId = if (expandedMessageTimeId == message.id) null else message.id },
                                 onLongClick = { if (!message.deleted) messageActionTarget = message }
                             )
@@ -4608,22 +4609,34 @@ fun RemoteCommunicationScreen(
                             if (text.isNotBlank() && !sending) {
                                 sending = true
                                 error = ""
+                                val replyId = replyTarget?.id
+                                body = ""
+                                replyTarget = null
+                                showComposerEmojiPicker = false
                                 scope.launch {
+                                    var pendingId: String? = null
                                     runCatching {
-                                        withContext(Dispatchers.IO) {
-                                            repo.sendMessage(
-                                                conversation.id,
-                                                if (text.none { it.isLetter() }) text else MessageTranslator.translateToEnglish(text),
-                                                replyTarget?.id
-                                            )
+                                        val englishText = withContext(Dispatchers.Default) {
+                                            if (text.none { it.isLetter() }) text else MessageTranslator.translateToEnglish(text)
                                         }
-                                    }.onSuccess { sent ->
+                                        val pending = RemoteMessage(
+                                            id = "pending-" + java.util.UUID.randomUUID().toString(),
+                                            conversationId = conversation.id,
+                                            senderId = myUserId,
+                                            senderName = "You",
+                                            body = englishText,
+                                            createdAt = java.time.Instant.now().toString(),
+                                            read = false,
+                                            replyToMessageId = replyId
+                                        )
+                                        pendingId = pending.id
+                                        messages = messages + pending
                                         scrollToLatestRequested = true
-                                        messages = messages + sent
-                                        body = ""
-                                        replyTarget = null
-                                        showComposerEmojiPicker = false
+                                        withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, englishText, replyId) }
+                                    }.onSuccess { sent ->
+                                        messages = messages.map { if (it.id == pendingId) sent else it }
                                     }.onFailure {
+                                        if (pendingId != null) messages = messages.filterNot { it.id == pendingId }
                                         error = it.message ?: "Unable to send message."
                                     }
                                     sending = false
@@ -5327,7 +5340,6 @@ fun RemoteProfileScreen(
         Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3F6FC))
             .verticalScroll(rememberScrollState())
     ) {
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
         if (notice.isNotBlank()) Text(notice, color = androidx.compose.ui.graphics.Color(0xFF168675), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         if (savingPhoto) Row(
