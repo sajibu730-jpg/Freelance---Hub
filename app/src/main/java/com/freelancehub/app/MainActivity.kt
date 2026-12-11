@@ -5653,7 +5653,7 @@ fun RemotePublicClientProfileScreen(
                     }
                     val c = loaded.coverPhotoUrl?.let { url -> loadRemoteCoverBitmap(url) }
                     val blocked = runCatching { messageRepo?.getUserBlockStatus(clientId)?.let { it.iBlockedThem || it.theyBlockedMe } ?: false }.getOrDefault(false)
-                    withContext(Dispatchers.Main) { profile = loaded; photo = p; cover = c; messagingBlocked = blocked; loading = false }
+                    withContext(Dispatchers.Main) { profile = loaded; photo = p ?: initialPhoto; cover = c; messagingBlocked = blocked; loading = false }
                 }
                 .onFailure { e ->
                     withContext(Dispatchers.Main) { error = e.message ?: "Unable to load Client profile."; loading = false }
@@ -5832,7 +5832,7 @@ fun RemotePublicFreelancerProfileScreen(
                 }
                 val cover = current.coverPhotoUrl?.let(::loadRemoteCoverBitmap)
                 withContext(Dispatchers.Main) {
-                    profilePhotoBitmap = photo
+                    profilePhotoBitmap = photo ?: initialPhoto
                     coverPhotoBitmap = cover
                 }
             }
