@@ -4234,12 +4234,12 @@ fun RemoteCommunicationScreen(
     var myUserId by remember { mutableStateOf("") }
     var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var conversationProfiles by remember { mutableStateOf<Map<String, Pair<String, android.graphics.Bitmap?>>>(emptyMap()) }
     var expandedMessageTimeId by remember { mutableStateOf<String?>(null) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     var body by remember { mutableStateOf("") }
+    var showComposerEmojiPicker by remember { mutableStateOf(false) }
     var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var messageActionBusy by remember { mutableStateOf(false) }
@@ -4262,31 +4262,6 @@ fun RemoteCommunicationScreen(
         val account = accountRepo ?: return@LaunchedEffect
         runCatching { withContext(Dispatchers.IO) { account.currentUser() } }
             .onSuccess { myUserId = it.id }
-    }
-
-    LaunchedEffect(conversations, accountRepo) {
-        val account = accountRepo ?: return@LaunchedEffect
-        val pending = conversations.filter { !conversationProfiles.containsKey(it.participantId) }
-        if (pending.isEmpty()) return@LaunchedEffect
-        val loaded = withContext(Dispatchers.IO) {
-            pending.associate { conversation ->
-                conversation.participantId to runCatching {
-                    val profile = account.getPublicProfile(conversation.participantId)
-                    val bitmap = profile.photoPath?.let { path ->
-                        runCatching {
-                            val bytes = account.downloadProfilePhoto(path)
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        }.getOrNull()
-                    }
-                    profile.displayName to bitmap
-                }.getOrElse { "" to null }
-            }
-        }
-        conversationProfiles = conversationProfiles + loaded
-        conversations = conversations.map { c ->
-            val p = loaded[c.participantId]
-            if (p != null && p.first.isNotBlank()) c.copy(participantName = p.first) else c
-        }
     }
 
     LaunchedEffect(selected?.participantId, accountRepo) {
@@ -4373,8 +4348,6 @@ fun RemoteCommunicationScreen(
             Text(if (loading) "Loading…" else "Conversations", style = MaterialTheme.typography.titleLarge)
             if (conversations.isEmpty() && !loading) Text("No server conversations yet.")
             conversations.forEach { conversation ->
-                val profileEntry = conversationProfiles[conversation.participantId]
-                val avatar = profileEntry?.second
                 ElevatedCard(
                     onClick = { selected = conversation; error = "" },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
@@ -4383,26 +4356,21 @@ fun RemoteCommunicationScreen(
                         Modifier.fillMaxWidth().padding(14.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
-                        if (avatar != null) {
-                            androidx.compose.foundation.Image(
-                                bitmap = avatar.asImageBitmap(),
-                                contentDescription = "Freelancer profile photo",
-                                modifier = Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                            )
-                        } else {
-                            Surface(shape = androidx.compose.foundation.shape.CircleShape,
-                                color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
-                                modifier = Modifier.size(48.dp)) {
-                                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                    Text((profileEntry?.first?.takeIf { it.isNotBlank() } ?: conversation.participantName)
-                                        .firstOrNull()?.uppercase() ?: "U", style = MaterialTheme.typography.titleMedium)
-                                }
+                        Surface(
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                Text(
+                                    conversation.participantName.firstOrNull()?.uppercase() ?: "M",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
                             }
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(profileEntry?.first?.takeIf { it.isNotBlank() }
-                                ?: conversation.participantName.ifBlank { "Freelance Hub member" },
+                            Text(conversation.participantName.ifBlank { "Freelance Hub member" },
                                 style = MaterialTheme.typography.titleMedium)
                             if (conversation.unreadCount > 0) Text("${conversation.unreadCount} unread", style = MaterialTheme.typography.labelMedium)
                         }
@@ -4456,22 +4424,9 @@ fun RemoteCommunicationScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(messages, key = { it.id }) { message ->
-                    val messageIndex = messages.indexOf(message)
-                    val previous = messages.getOrNull(messageIndex - 1)
-                    val showGroupTime = previous == null || runCatching {
-                        java.time.Duration.between(java.time.Instant.parse(previous.createdAt),
-                            java.time.Instant.parse(message.createdAt)).toMinutes() >= 15L
-                    }.getOrDefault(true)
                     val showMessageTime = expandedMessageTimeId == message.id
                     val mine = message.senderId == myUserId
                     Column(Modifier.fillMaxWidth()) {
-                        if (showGroupTime || showMessageTime) {
-                            Text(formatMessageTimeLabel(message.createdAt),
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                color = androidx.compose.ui.graphics.Color(0xFF718096),
-                                style = MaterialTheme.typography.labelSmall)
-                        }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
@@ -4517,6 +4472,14 @@ fun RemoteCommunicationScreen(
                                         }
                                     }
                                     Text(message.body, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49))
+                                    Text(
+                                        formatMessageTimeLabel(message.createdAt),
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                        color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f)
+                                            else androidx.compose.ui.graphics.Color(0xFF718096),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
                                     if (message.reactions.isNotEmpty()) {
                                         Spacer(Modifier.height(4.dp))
                                         Text(message.reactions.entries.joinToString("   ") { "${it.key} ${it.value}" }, style = MaterialTheme.typography.labelMedium, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49))
@@ -4545,6 +4508,21 @@ fun RemoteCommunicationScreen(
                         TextButton(onClick = { replyTarget = null }) { Text("Cancel") }
                     }
                 }
+                if (showComposerEmojiPicker) {
+                    val composerEmojis = listOf(
+                        "😀","😂","😊","😍","🥰","😘","😉","😎","🤔","😢","😭","😡",
+                        "👍","👎","👏","🙌","🙏","🤝","💪","👋","👌","🫶","❤️","💙",
+                        "💚","💜","💯","🔥","✨","⭐","🎉","🚀","💡","✅","❌","🌹"
+                    )
+                    androidx.compose.foundation.lazy.LazyRow(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        items(composerEmojis) { emoji ->
+                            TextButton(onClick = { body += emoji }) { Text(emoji) }
+                        }
+                    }
+                }
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
@@ -4553,6 +4531,9 @@ fun RemoteCommunicationScreen(
                 ) {
                     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        TextButton(onClick = { showComposerEmojiPicker = !showComposerEmojiPicker }) {
+                            Text("😊")
+                        }
                         OutlinedTextField(
                             value = body, onValueChange = { body = it },
                             placeholder = { Text(if (replyTarget == null) "Write a message…" else "Write a reply…") },
@@ -4567,17 +4548,29 @@ fun RemoteCommunicationScreen(
                         TextButton(onClick = {
                             val text = body.trim()
                             if (text.isNotBlank() && !sending) {
-                                sending = true; error = ""
+                                sending = true
+                                error = ""
                                 scope.launch {
-                                    runCatching { withContext(Dispatchers.IO) {
-                                        repo.sendMessage(conversation.id, MessageTranslator.translateToEnglish(text), replyTarget?.id)
-                                    } }.onSuccess { sent ->
-                                        messages = messages + sent; body = ""; replyTarget = null
-                                    }.onFailure { error = it.message ?: "Unable to send message." }
+                                    runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            repo.sendMessage(
+                                                conversation.id,
+                                                MessageTranslator.translateToEnglish(text),
+                                                replyTarget?.id
+                                            )
+                                        }
+                                    }.onSuccess { sent ->
+                                        messages = messages + sent
+                                        body = ""
+                                        replyTarget = null
+                                        showComposerEmojiPicker = false
+                                    }.onFailure {
+                                        error = it.message ?: "Unable to send message."
+                                    }
                                     sending = false
                                 }
                             }
-                        }, enabled = !sending && body.trim().isNotBlank()) {
+                        }, enabled = body.trim().isNotBlank()) {
                             Text("Send", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                         }
                     }
@@ -7728,11 +7721,19 @@ private fun GlobalGlobeMark(
 
 
 private fun formatMessageTimeLabel(rawTimestamp: String): String {
-    val instant = runCatching { java.time.Instant.parse(rawTimestamp) }.getOrNull() ?: return rawTimestamp
-    val minutes = java.time.Duration.between(instant, java.time.Instant.now()).toMinutes().coerceAtLeast(0)
-    if (minutes >= 24 * 60) return java.time.format.DateTimeFormatter.ofPattern("dd - MM - yyyy", java.util.Locale.US)
-        .withZone(java.time.ZoneId.systemDefault()).format(instant)
-    if (minutes >= 60) return "${minutes / 60} hour${if (minutes / 60 == 1L) "" else "s"}"
-    if (minutes >= 1) return "${minutes} minute${if (minutes == 1L) "" else "s"}"
-    return "Just now"
+    val instant = runCatching { java.time.Instant.parse(rawTimestamp) }.getOrNull()
+        ?: return rawTimestamp
+    val elapsedSeconds = java.time.Duration.between(
+        instant, java.time.Instant.now()
+    ).seconds.coerceAtLeast(0L)
+    val label = when {
+        elapsedSeconds < 60L -> "এইমাত্র"
+        elapsedSeconds < 3_600L -> "${elapsedSeconds / 60L} মিনিট"
+        elapsedSeconds < 86_400L -> "${elapsedSeconds / 3_600L} ঘণ্টা"
+        else -> java.time.format.DateTimeFormatter.ofPattern("dd - MM - yyyy", java.util.Locale.US)
+            .withZone(java.time.ZoneId.systemDefault()).format(instant)
+    }
+    return label.map { ch ->
+        if (ch in '0'..'9') ('০'.code + (ch.code - '0'.code)).toChar() else ch
+    }.joinToString("")
 }
