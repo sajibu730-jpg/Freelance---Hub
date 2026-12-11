@@ -21,7 +21,7 @@ object MessageTranslator {
         // Ignore emoji pictographs during language detection, but keep them in
         // the original text passed to translation so they remain in the sent message.
         val detectionText = source
-            .replace(Regex("[\\\\p{So}\\\\p{Sk}\\\\x{FE0F}\\\\x{200D}\\\\x{1F3FB}-\\\\x{1F3FF}\\\\x{1F1E6}-\\\\x{1F1FF}]"), " ")
+            .replace(Regex("[\\p{So}\\p{Sk}\\x{FE0F}\\x{200D}\\x{1F3FB}-\\x{1F3FF}\\x{1F1E6}-\\x{1F1FF}]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
         if (detectionText.isEmpty()) return source
