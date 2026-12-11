@@ -4247,6 +4247,7 @@ fun RemoteCommunicationScreen(
     var myUserId by remember { mutableStateOf("") }
     var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var conversationProfiles by remember { mutableStateOf<Map<String, Pair<String, android.graphics.Bitmap?>>>(emptyMap()) }
     var expandedMessageTimeId by remember { mutableStateOf<String?>(null) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
@@ -4278,11 +4279,34 @@ fun RemoteCommunicationScreen(
             .onSuccess { myUserId = it.id }
     }
 
+    LaunchedEffect(conversations, accountRepo) {
+        val account = accountRepo ?: return@LaunchedEffect
+        val pending = conversations.filter { !conversationProfiles.containsKey(it.participantId) }
+        if (pending.isEmpty()) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) {
+            pending.associate { conversation ->
+                conversation.participantId to runCatching {
+                    val profile = account.getPublicProfile(conversation.participantId)
+                    val bitmap = profile.photoPath?.let { photoPath ->
+                        runCatching {
+                            val bytes = account.downloadProfilePhoto(photoPath)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }.getOrNull()
+                    }
+                    profile.displayName to bitmap
+                }.getOrElse { conversation.participantName to null }
+            }
+        }
+        conversationProfiles = conversationProfiles + loaded
+        conversations = conversations.map { item ->
+            loaded[item.participantId]?.first?.takeIf { it.isNotBlank() }?.let { item.copy(participantName = it) } ?: item
+        }
+    }
+
     LaunchedEffect(selected?.participantId, accountRepo) {
         val id = selected?.participantId ?: return@LaunchedEffect
         val account = accountRepo ?: return@LaunchedEffect
-        participantProfile = null
-        participantPhoto = null
+        participantPhoto = conversationProfiles[id]?.second
         runCatching {
             withContext(Dispatchers.IO) {
                 val profile = account.getPublicProfile(id)
@@ -5613,6 +5637,8 @@ fun RemotePublicClientProfileScreen(
             .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        TextButton(onClick = back) { Text("‹  Back", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
+        TextButton(onClick = back) { Text("‹  Back", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         profile?.let { p ->
