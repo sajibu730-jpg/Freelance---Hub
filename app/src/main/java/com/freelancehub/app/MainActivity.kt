@@ -4396,7 +4396,7 @@ fun RemoteCommunicationScreen(
                 } else {
                     Surface(shape = androidx.compose.foundation.shape.CircleShape,
                         color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
-                        modifier = Modifier.size(42.dp).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT) }) {
+                        modifier = Modifier.size(42.dp).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }) {
                         Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
                             Text((participantProfile?.displayName ?: conversationHeader.participantName)
                                 .firstOrNull()?.uppercase() ?: "U")
@@ -4404,7 +4404,7 @@ fun RemoteCommunicationScreen(
                     }
                 }
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT) }) {
+                Column(Modifier.weight(1f).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }) {
                     Text(
                         participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
                             ?: conversationHeader.participantName.ifBlank { "Freelance Hub member" },
@@ -5676,7 +5676,7 @@ fun RemotePublicClientProfileScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         TextButton(onClick = back) { Text("‹  Back", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (loading && profile == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         profile?.let { p ->
             ElevatedCard(Modifier.fillMaxWidth()) {
@@ -5819,7 +5819,7 @@ fun RemotePublicFreelancerProfileScreen(
 
     LaunchedEffect(profile?.photoPath, profile?.coverPhotoUrl) {
         val current = profile
-        profilePhotoBitmap = null
+        if (initialPhoto == null) profilePhotoBitmap = null
         coverPhotoBitmap = null
         if (current != null) {
             withContext(Dispatchers.IO) {
@@ -5850,7 +5850,7 @@ fun RemotePublicFreelancerProfileScreen(
             .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (loading && profile == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         profile?.let { p ->
             ElevatedCard(Modifier.fillMaxWidth()) {
