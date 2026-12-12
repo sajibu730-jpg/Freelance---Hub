@@ -4500,7 +4500,7 @@ fun RemoteCommunicationScreen(
                                     Text(message.body, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49), fontSize = 16.sp)
                                     Text(
                                         formatMessageTimeLabel(message.createdAt),
-                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        modifier = Modifier.align(androidx.compose.ui.Alignment.End).padding(top = 4.dp),
                                         textAlign = androidx.compose.ui.text.style.TextAlign.End,
                                         color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f)
                                             else androidx.compose.ui.graphics.Color(0xFF718096),
