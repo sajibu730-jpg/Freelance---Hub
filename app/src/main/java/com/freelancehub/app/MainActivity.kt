@@ -4253,6 +4253,7 @@ fun RemoteCommunicationScreen(
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
+    var clientFirstMessageSent by remember { mutableStateOf(false) }
     var scrollToLatestRequested by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf("") }
     var showComposerEmojiPicker by remember { mutableStateOf(false) }
@@ -4350,6 +4351,21 @@ fun RemoteCommunicationScreen(
                 messages = loaded
             }
             .onFailure { error = it.message ?: "Unable to load messages." }
+    }
+
+    // Check the actual oldest server message; the visible latest-50 page may not include it.
+    LaunchedEffect(selected?.id, role, repo) {
+        val conversation = selected
+        val remote = repo
+        clientFirstMessageSent = false
+        if (conversation != null && remote != null && role == UserRole.FREELANCER) {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    remote.hasClientSentFirstMessage(conversation.id, conversation.participantId)
+                }
+            }.onSuccess { clientFirstMessageSent = it }
+                .onFailure { error = it.message ?: "Unable to verify the client's first message." }
+        }
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -4558,9 +4574,7 @@ fun RemoteCommunicationScreen(
                     }
                 }
             }
-            val clientHasStarted = role != UserRole.FREELANCER ||
-                messages.firstOrNull()?.senderId == conversation.participantId
-            val canReply = role == UserRole.CLIENT || clientHasStarted
+            val canReply = role != UserRole.FREELANCER || clientFirstMessageSent
             if (!canReply) {
                 Text(
                     "The client must send the first message. You can reply after the client messages you.",
