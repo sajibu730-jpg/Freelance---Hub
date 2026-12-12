@@ -128,8 +128,14 @@ class RemoteCommunicationRepository(
     fun hasClientSentFirstMessage(conversationId: String, clientId: String): Boolean {
         requireUuid(conversationId)
         requireUuid(clientId)
-        val first = listMessages(conversationId, 1).firstOrNull() ?: return false
-        return first.senderId == clientId
+        val token = requireAccessToken()
+        val path = "/rest/v1/messages?select=id,sender_id&conversation_id=eq.$conversationId&order=created_at.asc,id.asc&limit=1"
+        val rows = JSONArray(String(
+            client.readJsonResponse(client.openGet(path, token)),
+            StandardCharsets.UTF_8
+        ))
+        val first = rows.optJSONObject(0) ?: return false
+        return first.optString("sender_id") == clientId
     }
 
     /**
