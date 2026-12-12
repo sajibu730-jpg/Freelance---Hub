@@ -97,24 +97,19 @@ class RemoteCommunicationRepository(
             .toString()
             .toByteArray(StandardCharsets.UTF_8)
 
-        client.readJsonResponse(
+        val response = client.readJsonResponse(
             client.openJsonPost(
-                "/rest/v1/messages",
+                "/rest/v1/messages?select=id,conversation_id,sender_id,body,read_at,created_at,deleted_at,reply_to_message_id,message_reactions(emoji,user_id)",
                 payload,
                 token,
                 SecureApiClient.newIdempotencyKey(),
-                preferMinimal = true
-            ),
-            allowEmptySuccess = true
+                preferRepresentation = true
+            )
         )
-        val saved = listMessages(conversationId).lastOrNull {
-            it.senderId == senderId &&
-                it.body == normalized &&
-                (replyToMessageId == null || it.replyToMessageId == replyToMessageId)
-        }
-        return saved ?: throw IllegalStateException(
-            "The message request completed, but the saved message could not be retrieved."
-        )
+        val rows = JSONArray(String(response, StandardCharsets.UTF_8))
+        val saved = rows.optJSONObject(0)
+            ?: throw IllegalStateException("The server did not return the saved message.")
+        return parseMessage(saved)
     }
 
     /**
