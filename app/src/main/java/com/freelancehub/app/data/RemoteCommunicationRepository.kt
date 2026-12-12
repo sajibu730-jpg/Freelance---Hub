@@ -73,12 +73,12 @@ class RemoteCommunicationRepository(
         require(limit in 1..50)
         val token = requireAccessToken()
         val path = "/rest/v1/messages?select=id,conversation_id,sender_id,body,read_at,created_at,deleted_at,reply_to_message_id,message_reactions(emoji,user_id)" +
-            "&conversation_id=eq.$conversationId&order=created_at.asc&limit=$limit"
+            "&conversation_id=eq.$conversationId&order=created_at.desc,id.desc&limit=$limit"
         val rows = JSONArray(String(
             client.readJsonResponse(client.openGet(path, token)),
             StandardCharsets.UTF_8
         ))
-        return (0 until rows.length()).map { parseMessage(rows.getJSONObject(it)) }
+        return (0 until rows.length()).map { parseMessage(rows.getJSONObject(it)) }.asReversed()
     }
 
     fun sendMessage(conversationId: String, body: String, replyToMessageId: String? = null): RemoteMessage {
