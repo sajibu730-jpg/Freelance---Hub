@@ -4249,7 +4249,6 @@ fun RemoteCommunicationScreen(
     var myUserId by remember { mutableStateOf("") }
     var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var conversationProfiles by remember { mutableStateOf<Map<String, Pair<String, android.graphics.Bitmap?>>>(emptyMap()) }
     var expandedMessageTimeId by remember { mutableStateOf<String?>(null) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
@@ -4281,42 +4280,10 @@ fun RemoteCommunicationScreen(
             .onSuccess { myUserId = it.id }
     }
 
-    LaunchedEffect(selected?.participantId, selected?.participantPhotoPath, accountRepo) {
-        val conversation = selected ?: return@LaunchedEffect
-        val account = accountRepo ?: return@LaunchedEffect
-        val id = conversation.participantId
+    // No profile photo requests are made while browsing the inbox or chat.
+    LaunchedEffect(selected?.id) {
         participantProfile = null
-        participantPhoto = conversationProfiles[id]?.second
-        if (participantPhoto == null) {
-            val photoPath = conversation.participantPhotoPath ?: return@LaunchedEffect
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    val bytes = account.downloadProfilePhoto(photoPath)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                }
-            }.onSuccess { bitmap ->
-                participantPhoto = bitmap
-                conversationProfiles = conversationProfiles + (id to (conversation.participantName to bitmap))
-            }
-        }
-    }
-
-    LaunchedEffect(conversations, accountRepo) {
-        val account = accountRepo ?: return@LaunchedEffect
-        val missingPhotos = conversations.filter {
-            it.participantPhotoPath != null && !conversationProfiles.containsKey(it.participantId)
-        }
-        if (missingPhotos.isEmpty()) return@LaunchedEffect
-        val loaded = withContext(Dispatchers.IO) {
-            missingPhotos.mapNotNull { conversation ->
-                runCatching {
-                    val bytes = account.downloadProfilePhoto(conversation.participantPhotoPath!!)
-                    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    conversation.participantId to (conversation.participantName to bitmap)
-                }.getOrNull()
-            }.toMap()
-        }
-        conversationProfiles = conversationProfiles + loaded
+        participantPhoto = null
     }
 
     LaunchedEffect(repo, initialConversationId) {
@@ -4440,25 +4407,14 @@ fun RemoteCommunicationScreen(
                         Modifier.fillMaxWidth().padding(14.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
-                        val inboxPhoto = conversationProfiles[conversation.participantId]?.second
-                        if (inboxPhoto != null) {
-                            androidx.compose.foundation.Image(
-                                bitmap = inboxPhoto.asImageBitmap(),
-                                contentDescription = "Profile photo",
-                                modifier = Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                            )
-                        } else {
-                            Surface(
-                                shape = androidx.compose.foundation.shape.CircleShape,
-                                color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                    Text(
-                                        conversation.participantName.firstOrNull()?.uppercase() ?: "M",
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                }
+                        Surface(
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                Text(conversation.participantName.firstOrNull()?.uppercase() ?: "M",
+                                    style = MaterialTheme.typography.titleMedium)
                             }
                         }
                         Spacer(Modifier.width(12.dp))
@@ -5801,7 +5757,6 @@ fun RemotePublicFreelancerProfileScreen(
     var loading by remember(freelancerId) { mutableStateOf(true) }
     var error by remember(freelancerId) { mutableStateOf("") }
     var profilePhotoBitmap by remember(freelancerId, initialPhoto) { mutableStateOf(initialPhoto) }
-    var coverPhotoBitmap by remember(freelancerId) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var previewBitmap by remember(freelancerId) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var previewDescription by remember(freelancerId) { mutableStateOf("Profile photo") }
     ProfileImagePreviewDialog(previewBitmap, previewDescription) { previewBitmap = null }
@@ -5817,10 +5772,9 @@ fun RemotePublicFreelancerProfileScreen(
         }
     }
 
-    LaunchedEffect(profile?.photoPath, profile?.coverPhotoUrl) {
+    LaunchedEffect(profile?.photoPath) {
         val current = profile
         if (initialPhoto == null) profilePhotoBitmap = null
-        coverPhotoBitmap = null
         if (current != null) {
             withContext(Dispatchers.IO) {
                 val photo = current.photoPath?.takeIf { it.isNotBlank() }?.let { path ->
@@ -5830,11 +5784,7 @@ fun RemotePublicFreelancerProfileScreen(
                         }
                     }.getOrNull()
                 }
-                val cover = current.coverPhotoUrl?.let(::loadRemoteCoverBitmap)
-                withContext(Dispatchers.Main) {
-                    profilePhotoBitmap = photo ?: initialPhoto
-                    coverPhotoBitmap = cover
-                }
+                withContext(Dispatchers.Main) { profilePhotoBitmap = photo ?: initialPhoto }
             }
         }
     }
@@ -5855,31 +5805,6 @@ fun RemotePublicFreelancerProfileScreen(
         profile?.let { p ->
             ElevatedCard(Modifier.fillMaxWidth()) {
                 Column {
-                    Box(
-                        Modifier.fillMaxWidth().height(230.dp)
-                            .background(androidx.compose.ui.graphics.Color(0xFF3157D5))
-                            .clickable(enabled = coverPhotoBitmap != null) {
-                                coverPhotoBitmap?.let { previewBitmap = it; previewDescription = "Freelancer cover photo" }
-                            }
-                    ) {
-                        if (coverPhotoBitmap != null) {
-                            androidx.compose.foundation.Image(
-                                bitmap = coverPhotoBitmap!!.asImageBitmap(),
-                                contentDescription = "Freelancer cover photo",
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                Icon(
-                                    Icons.Filled.Image,
-                                    contentDescription = "Cover photo unavailable",
-                                    tint = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.75f),
-                                    modifier = Modifier.size(42.dp)
-                                )
-                            }
-                        }
-                    }
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -5923,6 +5848,30 @@ fun RemotePublicFreelancerProfileScreen(
                     }
                 }
             }
+            if (messageNotice.isNotBlank()) Text(messageNotice, color = MaterialTheme.colorScheme.error)
+        Button(
+            enabled = !messageBusy && messageRepo != null && !messagingBlocked,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                messageBusy = true
+                messageNotice = ""
+                messageScope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val repo = requireNotNull(messageRepo) { "Messaging is not configured." }
+                            if (viewerRole == UserRole.CLIENT) {
+                                repo.startClientConversation(requireNotNull(jobId) { "A published job is required to start a Client conversation." })
+                            } else {
+                                repo.findReplyableConversationWith(freelancerId)?.id
+                                    ?: throw IllegalStateException("Please wait for the Client to message you first.")
+                            }
+                        }
+                    }.onSuccess { openedConversationId = it }
+                        .onFailure { messageNotice = it.message ?: "Unable to open this conversation." }
+                    messageBusy = false
+                }
+            }
+        ) { Text(if (messageBusy) "Opening…" else "Message") }
             ElevatedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Work Statistics", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
@@ -5971,30 +5920,7 @@ fun RemotePublicFreelancerProfileScreen(
         TextButton(onClick = back) { Text("Back") }
         RemoteBlockControls(freelancerId, messageRepo) { status -> messagingBlocked = status.iBlockedThem || status.theyBlockedMe }
         if (messageNotice.isNotBlank()) Text(messageNotice, color = MaterialTheme.colorScheme.error)
-        Button(
-            enabled = !messageBusy && messageRepo != null && !messagingBlocked &&
-                (viewerRole == UserRole.FREELANCER || !jobId.isNullOrBlank()),
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                messageBusy = true
-                messageNotice = ""
-                messageScope.launch {
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            val repo = requireNotNull(messageRepo) { "Messaging is not configured." }
-                            if (viewerRole == UserRole.CLIENT) {
-                                repo.startClientConversation(requireNotNull(jobId))
-                            } else {
-                                repo.findReplyableConversationWith(freelancerId)?.id
-                                    ?: throw IllegalStateException("Please wait for the Client to message you first.")
-                            }
-                        }
-                    }.onSuccess { openedConversationId = it }
-                        .onFailure { messageNotice = it.message ?: "Unable to open this conversation." }
-                    messageBusy = false
-                }
-            }
-        ) { Text(if (messageBusy) "Opening…" else "Message") }
+
     }
 }
 @Composable
