@@ -4466,11 +4466,18 @@ fun RemoteCommunicationScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = androidx.compose.ui.graphics.Color(0xFF102A56))
                             Text(
-                                if (conversation.unreadCount > 0) "${conversation.unreadCount} unread" else "Open conversation",
+                                conversation.lastMessage.ifBlank { "No messages yet" },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = androidx.compose.ui.graphics.Color(0xFF718096),
                                 maxLines = 1
                             )
+                            if (conversation.unreadCount > 0) {
+                                Text(
+                                    "${conversation.unreadCount} unread",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = androidx.compose.ui.graphics.Color(0xFF246BFD)
+                                )
+                            }
                         }
                         Text("›", color = androidx.compose.ui.graphics.Color(0xFF718096),
                             style = MaterialTheme.typography.headlineSmall)
@@ -4659,6 +4666,11 @@ fun RemoteCommunicationScreen(
                                         withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, englishText, replyId) }
                                     }.onSuccess { sent ->
                                         messages = messages.map { if (it.id == pendingId) sent else it }
+                                        runCatching {
+                                            withContext(Dispatchers.IO) { repo.listConversations() }
+                                        }.onSuccess { refreshedConversations ->
+                                            conversations = refreshedConversations
+                                        }
                                         // Confirm the saved row is readable from the server so it remains
                                         // available after leaving and reopening the inbox.
                                         runCatching {
