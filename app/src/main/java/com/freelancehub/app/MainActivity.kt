@@ -4304,7 +4304,7 @@ fun RemoteCommunicationScreen(
             sending = true
             error = ""
             scope.launch {
-                runCatching {
+                try {
                     val file = withContext(Dispatchers.IO) {
                         val mime = context.contentResolver.getType(uri)
                             ?: throw IllegalArgumentException("The selected file type could not be identified.")
@@ -4330,17 +4330,24 @@ fun RemoteCommunicationScreen(
                         }
                         Triple(name, mime, output.toByteArray())
                     }
-                    withContext(Dispatchers.IO) {
+                    val sent = withContext(Dispatchers.IO) {
                         requireNotNull(repo).sendFileMessage(conversationId, file.first, file.second, file.third)
                     }
-                }.onSuccess {
-                    withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversationId) }
-                        .also { messages = it; scrollToLatestRequested = true }
-                    withContext(Dispatchers.IO) { requireNotNull(repo).listConversations() }
-                        .also { conversations = it }
-                }.onFailure { error = it.message ?: "Unable to send attachment." }
-                sending = false
+                    messages = messages + sent
+                    scrollToLatestRequested = true
+                    runCatching {
+                        withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversationId) }
+                    }.onSuccess { messages = it }
+                    runCatching {
+                        withContext(Dispatchers.IO) { requireNotNull(repo).listConversations() }
+                    }.onSuccess { conversations = it }
+                } catch (failure: Throwable) {
+                    error = failure.message ?: "Unable to send attachment."
+                } finally {
+                    sending = false
+                }
             }
+
         }
     }
 
