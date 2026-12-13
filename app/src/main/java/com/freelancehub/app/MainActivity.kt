@@ -4249,7 +4249,6 @@ fun RemoteCommunicationScreen(
     var myUserId by remember { mutableStateOf("") }
     var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var participantPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
@@ -4281,28 +4280,20 @@ fun RemoteCommunicationScreen(
             .onSuccess { myUserId = it.id }
     }
 
-    // Load the other participant's public profile photos for inbox rows and the open chat.
-    LaunchedEffect(conversations, accountRepo) {
-        val account = accountRepo ?: return@LaunchedEffect
-        val photoPaths = conversations.mapNotNull { conversation ->
-            conversation.participantPhotoPath?.takeIf { it.isNotBlank() }
-                ?.let { conversation.participantId to it }
-        }.distinctBy { it.first }
-        val loadedPhotos = withContext(Dispatchers.IO) {
-            photoPaths.mapNotNull { (userId, path) ->
-                runCatching {
-                    val bytes = account.downloadProfilePhoto(path)
-                    val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    bitmap?.let { userId to it }
-                }.getOrNull()
-            }.toMap()
-        }
-        participantPhotos = loadedPhotos
-    }
-
-    LaunchedEffect(selected?.id, participantPhotos) {
+    // Load a profile photo only after a conversation is opened; keep the inbox list lightweight.
+    LaunchedEffect(selected?.id, accountRepo) {
         participantProfile = null
-        participantPhoto = selected?.participantId?.let { participantPhotos[it] }
+        participantPhoto = null
+        val conversation = selected ?: return@LaunchedEffect
+        val account = accountRepo ?: return@LaunchedEffect
+        val path = conversation.participantPhotoPath?.takeIf { it.isNotBlank() }
+            ?: return@LaunchedEffect
+        participantPhoto = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = account.downloadProfilePhoto(path)
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
     }
 
     LaunchedEffect(repo, initialConversationId) {
@@ -4441,23 +4432,14 @@ fun RemoteCommunicationScreen(
                         Modifier.fillMaxWidth().padding(14.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
-                        val inboxPhoto = participantPhotos[conversation.participantId]
-                        if (inboxPhoto != null) {
-                            androidx.compose.foundation.Image(
-                                bitmap = inboxPhoto.asImageBitmap(),
-                                contentDescription = "Profile photo",
-                                modifier = Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                            )
-                        } else {
-                            Surface(
-                                shape = androidx.compose.foundation.shape.CircleShape,
-                                color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                    Text(conversation.participantName.firstOrNull()?.uppercase() ?: "M",
-                                        style = MaterialTheme.typography.titleMedium)
-                                }
+                        Surface(
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                Text(conversation.participantName.firstOrNull()?.uppercase() ?: "M",
+                                    style = MaterialTheme.typography.titleMedium)
                             }
                         }
                         Spacer(Modifier.width(12.dp))
@@ -4654,30 +4636,14 @@ fun RemoteCommunicationScreen(
                                 replyTarget = null
                                 showComposerEmojiPicker = false
                                 scope.launch {
-                                    var pendingId: String? = null
                                     runCatching {
-                                        val pending = RemoteMessage(
-                                            id = "pending-" + java.util.UUID.randomUUID().toString(),
-                                            conversationId = conversation.id,
-                                            senderId = myUserId,
-                                            senderName = "You",
-                                            body = "Translating…",
-                                            createdAt = java.time.Instant.now().toString(),
-                                            read = false,
-                                            replyToMessageId = replyId
-                                        )
-                                        pendingId = pending.id
-                                        messages = messages + pending
-                                        scrollToLatestRequested = true
                                         val englishText = withContext(Dispatchers.Default) {
                                             if (text.none { it.isLetter() }) text else MessageTranslator.translateToEnglish(text)
                                         }
-                                        messages = messages.map {
-                                            if (it.id == pendingId) it.copy(body = englishText) else it
-                                        }
                                         withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, englishText, replyId) }
                                     }.onSuccess { sent ->
-                                        messages = messages.map { if (it.id == pendingId) sent else it }
+                                        messages = messages + sent
+                                        scrollToLatestRequested = true
                                         runCatching {
                                             withContext(Dispatchers.IO) { repo.listConversations() }
                                         }.onSuccess { refreshedConversations ->
@@ -4697,13 +4663,12 @@ fun RemoteCommunicationScreen(
                                             error = "Message was sent, but message history could not be refreshed: ${it.message ?: "please try again"}"
                                         }
                                     }.onFailure {
-                                        if (pendingId != null) messages = messages.filterNot { it.id == pendingId }
                                         error = it.message ?: "Unable to send message."
                                     }
                                     sending = false
                                 }
                             }
-                        }, enabled = body.trim().isNotBlank()) {
+                        }, enabled = body.trim().isNotBlank() && !sending) {
                             Text("Send", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                         }
                     }
