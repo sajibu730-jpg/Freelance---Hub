@@ -4257,6 +4257,11 @@ fun RemoteCommunicationScreen(
     var body by remember { mutableStateOf("") }
     var showComposerEmojiPicker by remember { mutableStateOf(false) }
     var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var editTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var editBody by remember { mutableStateOf("") }
+    var pendingAttachmentBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingAttachmentName by remember { mutableStateOf("attachment") }
+    var attachmentConversationId by remember { mutableStateOf<String?>(null) }
     var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var messageActionBusy by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
@@ -4273,6 +4278,71 @@ fun RemoteCommunicationScreen(
         } else null
     }
     val scope = rememberCoroutineScope()
+    val saveAttachmentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        val bytes = pendingAttachmentBytes
+        if (uri != null && bytes != null) {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            ?: throw IllegalStateException("Unable to save the downloaded file.")
+                    }
+                }.onFailure { error = it.message ?: "Unable to save attachment." }
+                pendingAttachmentBytes = null
+            }
+        } else {
+            pendingAttachmentBytes = null
+        }
+    }
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val conversationId = attachmentConversationId
+        if (uri != null && conversationId != null && !sending) {
+            sending = true
+            error = ""
+            scope.launch {
+                runCatching {
+                    val file = withContext(Dispatchers.IO) {
+                        val mime = context.contentResolver.getType(uri)
+                            ?: throw IllegalArgumentException("The selected file type could not be identified.")
+                        val name = context.contentResolver.query(
+                            uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                            null, null, null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        } ?: "attachment"
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: throw IllegalStateException("Unable to read the selected file.")
+                        val output = java.io.ByteArrayOutputStream()
+                        input.use { stream ->
+                            val buffer = ByteArray(8192)
+                            var total = 0
+                            while (true) {
+                                val count = stream.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                require(total <= 20 * 1024 * 1024) { "Files must be 20 MB or smaller." }
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                        Triple(name, mime, output.toByteArray())
+                    }
+                    withContext(Dispatchers.IO) {
+                        requireNotNull(repo).sendFileMessage(conversationId, file.first, file.second, file.third)
+                    }
+                }.onSuccess {
+                    withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversationId) }
+                        .also { messages = it; scrollToLatestRequested = true }
+                    withContext(Dispatchers.IO) { requireNotNull(repo).listConversations() }
+                        .also { conversations = it }
+                }.onFailure { error = it.message ?: "Unable to send attachment." }
+                sending = false
+            }
+        }
+    }
 
     LaunchedEffect(accountRepo) {
         val account = accountRepo ?: return@LaunchedEffect
@@ -4552,6 +4622,31 @@ fun RemoteCommunicationScreen(
                                         }
                                     }
                                     Text(message.body, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49), fontSize = 16.sp)
+                                    if (message.editedAt != null) {
+                                        Text("Edited", color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .72f) else androidx.compose.ui.graphics.Color(0xFF718096), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    message.attachments.forEach { attachment ->
+                                        TextButton(
+                                            enabled = !messageActionBusy,
+                                            onClick = {
+                                                messageActionBusy = true
+                                                scope.launch {
+                                                    runCatching {
+                                                        withContext(Dispatchers.IO) {
+                                                            requireNotNull(repo).downloadMessageAttachment(attachment.storagePath)
+                                                        }
+                                                    }.onSuccess { bytes ->
+                                                        pendingAttachmentBytes = bytes
+                                                        pendingAttachmentName = attachment.fileName
+                                                        saveAttachmentLauncher.launch(attachment.fileName)
+                                                    }.onFailure { error = it.message ?: "Unable to download attachment." }
+                                                    messageActionBusy = false
+                                                }
+                                            }
+                                        ) {
+                                            Text("📎 ${attachment.fileName}  •  Download", color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF246BFD))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -4612,6 +4707,13 @@ fun RemoteCommunicationScreen(
                 ) {
                     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        TextButton(
+                            enabled = !sending,
+                            onClick = {
+                                attachmentConversationId = conversation.id
+                                filePickerLauncher.launch(arrayOf("*/*"))
+                            }
+                        ) { Text("📎") }
                         TextButton(onClick = { showComposerEmojiPicker = !showComposerEmojiPicker }) {
                             Text("😊")
                         }
@@ -4686,7 +4788,7 @@ fun RemoteCommunicationScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("React to this message")
                     // Match the server-side allowed reaction values exactly.
-                    val reactionEmojis = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+                    val reactionEmojis = listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉", "👏", "🥰", "💯", "🤔")
                     androidx.compose.foundation.lazy.LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -4735,7 +4837,17 @@ fun RemoteCommunicationScreen(
             },
             dismissButton = {
                 Row {
-                    if (activeConversation != null && target.senderId != activeConversation.participantId && !target.deleted) {
+                    if (target.senderId == myUserId && !target.deleted) {
+                        TextButton(
+                            enabled = !messageActionBusy,
+                            onClick = {
+                                editBody = target.body
+                                editTarget = target
+                                messageActionTarget = null
+                            }
+                        ) { Text("Edit") }
+                    }
+                    if (activeConversation != null && target.senderId == myUserId && !target.deleted) {
                         TextButton(
                             enabled = !messageActionBusy,
                             onClick = {
@@ -4754,6 +4866,57 @@ fun RemoteCommunicationScreen(
                     }
                     TextButton(enabled = !messageActionBusy, onClick = { messageActionTarget = null }) { Text("Close") }
                 }
+            }
+        )
+    }
+
+    editTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!messageActionBusy) editTarget = null },
+            title = { Text("Edit message") },
+            text = {
+                OutlinedTextField(
+                    value = editBody,
+                    onValueChange = { editBody = it },
+                    minLines = 2,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !messageActionBusy && editBody.trim().isNotBlank() && editBody != target.body,
+                    onClick = {
+                        messageActionBusy = true
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    requireNotNull(repo).editMessage(target.id, editBody)
+                                }
+                            }.onSuccess { updated ->
+                                if (updated) {
+                                    selected?.let { conversation ->
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                requireNotNull(repo).listMessages(conversation.id)
+                                            }
+                                        }.onSuccess { messages = it }
+                                    }
+                                    editTarget = null
+                                } else {
+                                    error = "The message could not be updated. Please refresh and try again."
+                                }
+                            }.onFailure { error = it.message ?: "Unable to edit message." }
+                            messageActionBusy = false
+                        }
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !messageActionBusy,
+                    onClick = { editTarget = null }
+                ) { Text("Cancel") }
             }
         )
     }
