@@ -81,7 +81,7 @@ object MessageTranslator {
         } catch (error: Exception) {
             // Translation is optional: never block delivery because a model is
             // unavailable or translation fails. Preserve and send the original.
-            source
+            return source
         }
     }
 
