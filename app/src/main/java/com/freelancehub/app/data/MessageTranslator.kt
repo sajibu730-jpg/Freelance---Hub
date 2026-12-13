@@ -1,47 +1,80 @@
 package com.freelancehub.app.data
 
 import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
 import java.util.Locale
 
 /**
- * Detects the message language and translates it to English on-device.
- * The source text is never returned to the message repository.
- * ML Kit downloads the required language model when it is first needed.
+ * Translates messages to English on-device. Bengali is detected directly so
+ * sending Bengali does not wait for a separate language-identification request.
  */
 object MessageTranslator {
+    @Volatile private var bengaliTranslator: Translator? = null
+    @Volatile private var bengaliModelReady = false
     @Volatile private var bengaliPreparationStarted = false
+    private val translatorLock = Any()
 
     /**
-     * Download the Bengali-to-English model in the background as soon as the
-     * messaging screen opens, rather than making the first Send tap wait for it.
+     * Start downloading the Bengali model once and retain the translator for
+     * subsequent sends. Do not close it after preparation: the same instance
+     * is reused when the user taps Send.
      */
     fun prepareForBengali() {
         if (bengaliPreparationStarted) return
-        synchronized(this) {
+        synchronized(translatorLock) {
             if (bengaliPreparationStarted) return
             bengaliPreparationStarted = true
+            val translator = getBengaliTranslatorLocked()
+            translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
+                .addOnSuccessListener { bengaliModelReady = true }
+                .addOnFailureListener { bengaliModelReady = false }
         }
-        val translator = Translation.getClient(
+    }
+
+    private fun getBengaliTranslatorLocked(): Translator {
+        bengaliTranslator?.let { return it }
+        return Translation.getClient(
             TranslatorOptions.Builder()
                 .setSourceLanguage(TranslateLanguage.BENGALI)
                 .setTargetLanguage(TranslateLanguage.ENGLISH)
                 .build()
-        )
-        translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
-            .addOnCompleteListener { translator.close() }
+        ).also { bengaliTranslator = it }
+    }
+
+    private fun translateBengali(source: String): String {
+        val translator = synchronized(translatorLock) { getBengaliTranslatorLocked() }
+        try {
+            if (!bengaliModelReady) {
+                Tasks.await(translator.downloadModelIfNeeded(DownloadConditions.Builder().build()))
+                bengaliModelReady = true
+            }
+            val translated = Tasks.await(translator.translate(source)).trim()
+            check(translated.isNotEmpty()) {
+                "English translation returned an empty result. The message was not sent."
+            }
+            return translated
+        } catch (error: Exception) {
+            throw IllegalStateException(
+                "Could not translate this message to English. Check your internet connection and try again. The message was not sent.",
+                error
+            )
+        }
     }
 
     fun translateToEnglish(sourceText: String): String {
         val source = sourceText.trim()
         require(source.isNotEmpty()) { "Write a message before sending." }
 
-        // Ignore emoji pictographs during language detection, but keep them in
-        // the original text passed to translation so they remain in the sent message.
+        // Bengali messages bypass language identification entirely.
+        if (Regex("[\\u0980-\\u09FF]").containsMatchIn(source)) {
+            return translateBengali(source)
+        }
+
         val detectionText = source
             .replace(Regex("[\\p{So}\\p{Sk}\\x{FE0F}\\x{200D}\\x{1F3FB}-\\x{1F3FF}\\x{1F1E6}-\\x{1F1FF}]"), " ")
             .replace(Regex("\\s+"), " ")
@@ -56,8 +89,6 @@ object MessageTranslator {
         }
 
         if (languageTag == "und") {
-            // ML Kit can return "und" for very short, common English messages such as "Hi".
-            // These are already English, so they can be sent without translation.
             val shortEnglishMessages = setOf(
                 "hi", "hello", "hey", "hiya", "howdy",
                 "good morning", "good afternoon", "good evening",
@@ -82,9 +113,7 @@ object MessageTranslator {
 
         if (sourceLanguage == TranslateLanguage.ENGLISH ||
             languageTag.lowercase(Locale.ROOT).startsWith("en")
-        ) {
-            return source
-        }
+        ) return source
 
         val translator = Translation.getClient(
             TranslatorOptions.Builder()
@@ -94,11 +123,7 @@ object MessageTranslator {
         )
 
         return try {
-            Tasks.await(
-                translator.downloadModelIfNeeded(
-                    DownloadConditions.Builder().build()
-                )
-            )
+            Tasks.await(translator.downloadModelIfNeeded(DownloadConditions.Builder().build()))
             val translated = Tasks.await(translator.translate(source)).trim()
             check(translated.isNotEmpty()) {
                 "English translation returned an empty result. The message was not sent."
