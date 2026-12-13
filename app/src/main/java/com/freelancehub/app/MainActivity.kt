@@ -4499,20 +4499,32 @@ fun RemoteCommunicationScreen(
                 contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (messages.isNotEmpty()) {
-                    item(key = "conversation-start-time") {
+                items(messages, key = { it.id }) { message ->
+                    val messageIndex = messages.indexOfFirst { it.id == message.id }
+                    val showTime = messageIndex == 0 || (
+                        messageIndex > 0 && runCatching {
+                            val current = java.time.Instant.parse(message.createdAt)
+                            val previous = java.time.Instant.parse(messages[messageIndex - 1].createdAt)
+                            java.time.Duration.between(previous, current).toMinutes() >= 30
+                        }.getOrElse {
+                            runCatching {
+                                val current = java.time.OffsetDateTime.parse(message.createdAt).toInstant()
+                                val previous = java.time.OffsetDateTime.parse(messages[messageIndex - 1].createdAt).toInstant()
+                                java.time.Duration.between(previous, current).toMinutes() >= 30
+                            }.getOrDefault(false)
+                        }
+                    )
+                    val mine = message.senderId == myUserId
+                    Column(Modifier.fillMaxWidth()) {
+                    if (showTime) {
                         Text(
-                            formatMessageTimeLabel(messages.first().createdAt),
+                            formatMessageTimeLabel(message.createdAt),
                             modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             color = androidx.compose.ui.graphics.Color(0xFF718096),
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
-                }
-                items(messages, key = { it.id }) { message ->
-                    val mine = message.senderId == myUserId
-                    Column(Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
