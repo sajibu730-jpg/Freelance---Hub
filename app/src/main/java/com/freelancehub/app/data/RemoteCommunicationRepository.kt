@@ -162,11 +162,10 @@ class RemoteCommunicationRepository(
                 ),
                 allowEmptySuccess = true
             )
-            return listMessages(conversationId).firstOrNull { it.id == message.id }
-                ?: message.copy(attachments = listOf(RemoteMessageAttachment(
-                    id = "", fileName = safeName, mimeType = mimeType,
-                    sizeBytes = bytes.size.toLong(), storagePath = storagePath, createdAt = ""
-                )))
+            return message.copy(attachments = listOf(RemoteMessageAttachment(
+                id = "", fileName = safeName, mimeType = mimeType,
+                sizeBytes = bytes.size.toLong(), storagePath = storagePath, createdAt = ""
+            )))
         } catch (failure: Throwable) {
             runCatching { client.deleteMessageAttachment(storagePath, token) }
             sentMessageId?.let { runCatching { deleteMessage(it) } }
