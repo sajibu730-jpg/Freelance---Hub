@@ -79,10 +79,9 @@ object MessageTranslator {
             }
             return translated
         } catch (error: Exception) {
-            throw IllegalStateException(
-                "Could not translate this message to English. Check your internet connection and try again. The message was not sent.",
-                error
-            )
+            // Translation is optional: never block delivery because a model is
+            // unavailable or translation fails. Preserve and send the original.
+            source
         }
     }
 
@@ -121,24 +120,21 @@ object MessageTranslator {
                 .trim()
             if (normalized in shortEnglishMessages) return source
 
-            throw IllegalStateException(
-                "We couldn't identify the message language. Please add a few more words and try again."
-            )
+            // Short codes and abbreviations (for example BD or QRS) are valid
+            // messages even when language identification returns "und".
+            return source
         }
 
         // Normalize regional tags (for example, zh-Hans) to the supported
         // base language code before checking the translation catalogue.
         val normalizedLanguageTag = languageTag.substringBefore('-').lowercase(Locale.ROOT)
         if (normalizedLanguageTag !in supportedLanguageCodes) {
-            throw IllegalStateException(
-                "This language is not in the on-device translation list yet. The message was not sent."
-            )
+            // Unsupported language: send the original text unchanged.
+            return source
         }
 
         val sourceLanguage = TranslateLanguage.fromLanguageTag(normalizedLanguageTag)
-            ?: throw IllegalStateException(
-                "Translation to English is not available for this language on this device yet."
-            )
+            ?: return source
 
         if (sourceLanguage == TranslateLanguage.ENGLISH) return source
 
@@ -152,15 +148,10 @@ object MessageTranslator {
         return try {
             Tasks.await(translator.downloadModelIfNeeded(DownloadConditions.Builder().build()))
             val translated = Tasks.await(translator.translate(source)).trim()
-            check(translated.isNotEmpty()) {
-                "English translation returned an empty result. The message was not sent."
-            }
-            translated
+            if (translated.isNotEmpty()) translated else source
         } catch (error: Exception) {
-            throw IllegalStateException(
-                "Could not translate this message to English. Check your internet connection and try again. The message was not sent.",
-                error
-            )
+            // Keep the message send path available when on-device translation fails.
+            source
         } finally {
             translator.close()
         }
