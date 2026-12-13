@@ -4835,7 +4835,7 @@ fun RemoteCommunicationScreen(
             },
             dismissButton = {
                 Row {
-                    if (target.senderId == myUserId && !target.deleted) {
+                    if (activeConversation != null && target.senderId != activeConversation.participantId && !target.deleted) {
                         TextButton(
                             enabled = !messageActionBusy,
                             onClick = {
@@ -4845,7 +4845,7 @@ fun RemoteCommunicationScreen(
                             }
                         ) { Text("Edit") }
                     }
-                    if (activeConversation != null && target.senderId == myUserId && !target.deleted) {
+                    if (activeConversation != null && target.senderId != activeConversation.participantId && !target.deleted) {
                         TextButton(
                             enabled = !messageActionBusy,
                             onClick = {
