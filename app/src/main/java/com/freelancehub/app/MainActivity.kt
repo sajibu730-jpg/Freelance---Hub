@@ -4220,6 +4220,7 @@ Button(
 }
 
 @Composable
+// Inbox now supports secure attachments, sender-only message edits, and changeable reactions.
 fun RemoteCommunicationScreen(
     role: UserRole,
     initialConversationId: String? = null,
