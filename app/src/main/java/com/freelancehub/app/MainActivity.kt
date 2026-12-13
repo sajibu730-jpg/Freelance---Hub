@@ -4779,26 +4779,16 @@ fun RemoteCommunicationScreen(
                                         }
                                         withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, englishText, replyId) }
                                     }.onSuccess { sent ->
+                                        // The POST response already contains the persisted server row.
+                                        // Update the UI immediately; history is reloaded when the chat is reopened.
                                         messages = messages + sent
+                                        conversations = conversations.map { item ->
+                                            if (item.id == conversation.id) item.copy(
+                                                lastMessage = sent.body,
+                                                lastMessageAt = sent.createdAt
+                                            ) else item
+                                        }
                                         scrollToLatestRequested = true
-                                        runCatching {
-                                            withContext(Dispatchers.IO) { repo.listConversations() }
-                                        }.onSuccess { refreshedConversations ->
-                                            conversations = refreshedConversations
-                                        }
-                                        // Confirm the saved row is readable from the server so it remains
-                                        // available after leaving and reopening the inbox.
-                                        runCatching {
-                                            withContext(Dispatchers.IO) { repo.listMessages(conversation.id) }
-                                        }.onSuccess { refreshed ->
-                                            if (refreshed.any { it.id == sent.id }) {
-                                                messages = refreshed
-                                            } else {
-                                                error = "Message was sent, but the server history could not confirm it yet. Please refresh and check again."
-                                            }
-                                        }.onFailure {
-                                            error = "Message was sent, but message history could not be refreshed: ${it.message ?: "please try again"}"
-                                        }
                                     }.onFailure {
                                         error = it.message ?: "Unable to send message."
                                     }
