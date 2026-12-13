@@ -4250,6 +4250,7 @@ fun RemoteCommunicationScreen(
     var myUserId by remember { mutableStateOf("") }
     var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
@@ -4357,7 +4358,25 @@ fun RemoteCommunicationScreen(
             .onSuccess { myUserId = it.id }
     }
 
-    // Load a profile photo only after a conversation is opened; keep the inbox list lightweight.
+    // Load participant photos for inbox rows and the active conversation.
+    LaunchedEffect(conversations, accountRepo) {
+        val account = accountRepo ?: return@LaunchedEffect
+        val missing = conversations.filter { it.participantPhotoPath != null && !conversationPhotos.containsKey(it.id) }
+        if (missing.isNotEmpty()) {
+            val loaded = withContext(Dispatchers.IO) {
+                missing.mapNotNull { conversation ->
+                    val bitmap = runCatching {
+                        val bytes = account.downloadProfilePhoto(requireNotNull(conversation.participantPhotoPath))
+                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }.getOrNull()
+                    bitmap?.let { conversation.id to it }
+                }.toMap()
+            }
+            if (loaded.isNotEmpty()) conversationPhotos = conversationPhotos + loaded
+        }
+    }
+
+    // Keep the active conversation photo available in the chat header and message rows.
     LaunchedEffect(selected?.id, accountRepo) {
         participantProfile = null
         participantPhoto = null
@@ -4375,6 +4394,7 @@ fun RemoteCommunicationScreen(
 
     LaunchedEffect(repo, initialConversationId) {
         if (repo == null) return@LaunchedEffect
+        MessageTranslator.prepareForBengali()
         loading = true
         error = ""
         runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
@@ -4509,14 +4529,23 @@ fun RemoteCommunicationScreen(
                         Modifier.fillMaxWidth().padding(14.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = androidx.compose.foundation.shape.CircleShape,
-                            color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                Text(conversation.participantName.firstOrNull()?.uppercase() ?: "M",
-                                    style = MaterialTheme.typography.titleMedium)
+                        val inboxPhoto = conversationPhotos[conversation.id]
+                        if (inboxPhoto != null) {
+                            androidx.compose.foundation.Image(
+                                bitmap = inboxPhoto.asImageBitmap(),
+                                contentDescription = "Profile photo",
+                                modifier = Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            )
+                        } else {
+                            Surface(
+                                shape = androidx.compose.foundation.shape.CircleShape,
+                                color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                    Text(conversation.participantName.firstOrNull()?.uppercase() ?: "M",
+                                        style = MaterialTheme.typography.titleMedium)
+                                }
                             }
                         }
                         Spacer(Modifier.width(12.dp))
@@ -4628,7 +4657,7 @@ fun RemoteCommunicationScreen(
                                             )
                                         }
                                     }
-                                    Text(message.body, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49), fontSize = 16.sp)
+                                    Text(message.body, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49), fontSize = 18.sp)
                                     if (message.editedAt != null) {
                                         Text("Edited", color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .72f) else androidx.compose.ui.graphics.Color(0xFF718096), style = MaterialTheme.typography.labelSmall)
                                     }
@@ -4667,7 +4696,7 @@ fun RemoteCommunicationScreen(
                                 Text(
                                     message.reactions.entries.joinToString("   ") { "${it.key} ${it.value}" },
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 18.sp),
                                     color = androidx.compose.ui.graphics.Color(0xFF172B49)
                                 )
                             }
@@ -4826,7 +4855,7 @@ fun RemoteCommunicationScreen(
                                         messageActionBusy = false
                                     }
                                 }
-                            ) { Text(emoji) }
+                            ) { Text(emoji, fontSize = 26.sp) }
                         }
                     }
                     Text("Choose Reply to respond to this specific message.")
