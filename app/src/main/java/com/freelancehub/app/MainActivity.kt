@@ -4260,7 +4260,6 @@ fun RemoteCommunicationScreen(
     var editTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var editBody by remember { mutableStateOf("") }
     var pendingAttachmentBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var pendingAttachmentName by remember { mutableStateOf("attachment") }
     var attachmentConversationId by remember { mutableStateOf<String?>(null) }
     var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var messageActionBusy by remember { mutableStateOf(false) }
@@ -4637,7 +4636,6 @@ fun RemoteCommunicationScreen(
                                                         }
                                                     }.onSuccess { bytes ->
                                                         pendingAttachmentBytes = bytes
-                                                        pendingAttachmentName = attachment.fileName
                                                         saveAttachmentLauncher.launch(attachment.fileName)
                                                     }.onFailure { error = it.message ?: "Unable to download attachment." }
                                                     messageActionBusy = false
@@ -4890,8 +4888,13 @@ fun RemoteCommunicationScreen(
                         messageActionBusy = true
                         scope.launch {
                             runCatching {
+                                val revisedText = editBody.trim()
+                                val englishText = withContext(Dispatchers.Default) {
+                                    if (revisedText.none { it.isLetter() }) revisedText
+                                    else MessageTranslator.translateToEnglish(revisedText)
+                                }
                                 withContext(Dispatchers.IO) {
-                                    requireNotNull(repo).editMessage(target.id, editBody)
+                                    requireNotNull(repo).editMessage(target.id, englishText)
                                 }
                             }.onSuccess { updated ->
                                 if (updated) {
