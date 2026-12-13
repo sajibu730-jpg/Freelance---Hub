@@ -14,6 +14,28 @@ import java.util.Locale
  * ML Kit downloads the required language model when it is first needed.
  */
 object MessageTranslator {
+    @Volatile private var bengaliPreparationStarted = false
+
+    /**
+     * Download the Bengali-to-English model in the background as soon as the
+     * messaging screen opens, rather than making the first Send tap wait for it.
+     */
+    fun prepareForBengali() {
+        if (bengaliPreparationStarted) return
+        synchronized(this) {
+            if (bengaliPreparationStarted) return
+            bengaliPreparationStarted = true
+        }
+        val translator = Translation.getClient(
+            TranslatorOptions.Builder()
+                .setSourceLanguage(TranslateLanguage.BENGALI)
+                .setTargetLanguage(TranslateLanguage.ENGLISH)
+                .build()
+        )
+        translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
+            .addOnCompleteListener { translator.close() }
+    }
+
     fun translateToEnglish(sourceText: String): String {
         val source = sourceText.trim()
         require(source.isNotEmpty()) { "Write a message before sending." }
