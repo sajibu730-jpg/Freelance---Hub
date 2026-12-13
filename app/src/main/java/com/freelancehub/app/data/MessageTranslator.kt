@@ -10,10 +10,30 @@ import com.google.mlkit.nl.translate.TranslatorOptions
 import java.util.Locale
 
 /**
- * Translates messages to English on-device. Bengali is detected directly so
- * sending Bengali does not wait for a separate language-identification request.
+ * Translates messages to English on-device.
+ *
+ * ML Kit's documented translation set contains 59 languages including English
+ * (58 source languages can therefore be translated into English). Models are
+ * downloaded on demand and message text is processed on the device.
  */
 object MessageTranslator {
+    /**
+     * BCP-47 language codes in Google's documented ML Kit translation support
+     * list. Keep this in sync with Google's official language support page.
+     */
+    val supportedLanguageCodes: Set<String> = setOf(
+        "af", "ar", "be", "bg", "bn", "ca", "cs", "cy", "da", "de",
+        "el", "en", "eo", "es", "et", "fa", "fi", "fr", "ga", "gl",
+        "gu", "he", "hi", "hr", "ht", "hu", "id", "is", "it", "ja",
+        "ka", "kn", "ko", "lt", "lv", "mk", "mr", "ms", "mt", "nl",
+        "no", "pl", "pt", "ro", "ru", "sk", "sl", "sq", "sv", "sw",
+        "ta", "te", "th", "tl", "tr", "uk", "ur", "vi", "zh"
+    )
+
+    /** Number of non-English source languages supported for translation to English. */
+    val supportedSourceLanguageCount: Int
+        get() = supportedLanguageCodes.size - 1
+
     @Volatile private var bengaliTranslator: Translator? = null
     @Volatile private var bengaliModelReady = false
     @Volatile private var bengaliPreparationStarted = false
@@ -106,14 +126,21 @@ object MessageTranslator {
             )
         }
 
-        val sourceLanguage = TranslateLanguage.fromLanguageTag(languageTag)
+        // Normalize regional tags (for example, zh-Hans) to the supported
+        // base language code before checking the translation catalogue.
+        val normalizedLanguageTag = languageTag.substringBefore('-').lowercase(Locale.ROOT)
+        if (normalizedLanguageTag !in supportedLanguageCodes) {
+            throw IllegalStateException(
+                "This language is not in the on-device translation list yet. The message was not sent."
+            )
+        }
+
+        val sourceLanguage = TranslateLanguage.fromLanguageTag(normalizedLanguageTag)
             ?: throw IllegalStateException(
                 "Translation to English is not available for this language on this device yet."
             )
 
-        if (sourceLanguage == TranslateLanguage.ENGLISH ||
-            languageTag.lowercase(Locale.ROOT).startsWith("en")
-        ) return source
+        if (sourceLanguage == TranslateLanguage.ENGLISH) return source
 
         val translator = Translation.getClient(
             TranslatorOptions.Builder()
