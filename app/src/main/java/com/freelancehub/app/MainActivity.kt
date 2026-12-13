@@ -4358,38 +4358,11 @@ fun RemoteCommunicationScreen(
             .onSuccess { myUserId = it.id }
     }
 
-    // Load participant photos for inbox rows and the active conversation.
-    LaunchedEffect(conversations, accountRepo) {
-        val account = accountRepo ?: return@LaunchedEffect
-        val missing = conversations.filter { it.participantPhotoPath != null && !conversationPhotos.containsKey(it.id) }
-        if (missing.isNotEmpty()) {
-            val loaded = withContext(Dispatchers.IO) {
-                missing.mapNotNull { conversation ->
-                    val bitmap = runCatching {
-                        val bytes = account.downloadProfilePhoto(requireNotNull(conversation.participantPhotoPath))
-                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    }.getOrNull()
-                    bitmap?.let { conversation.id to it }
-                }.toMap()
-            }
-            if (loaded.isNotEmpty()) conversationPhotos = conversationPhotos + loaded
-        }
-    }
-
-    // Keep the active conversation photo available in the chat header and message rows.
-    LaunchedEffect(selected?.id, accountRepo) {
+    // Message screens intentionally do not fetch or display participant profile photos.
+    LaunchedEffect(selected?.id) {
         participantProfile = null
         participantPhoto = null
-        val conversation = selected ?: return@LaunchedEffect
-        val account = accountRepo ?: return@LaunchedEffect
-        val path = conversation.participantPhotoPath?.takeIf { it.isNotBlank() }
-            ?: return@LaunchedEffect
-        participantPhoto = withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = account.downloadProfilePhoto(path)
-                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            }.getOrNull()
-        }
+        conversationPhotos = emptyMap()
     }
 
     LaunchedEffect(repo, initialConversationId) {
@@ -4476,22 +4449,6 @@ fun RemoteCommunicationScreen(
                     }
                 }) { Text("‹", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontSize = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
                 Spacer(Modifier.width(6.dp))
-                if (participantPhoto != null) {
-                    androidx.compose.foundation.Image(
-                        bitmap = participantPhoto!!.asImageBitmap(),
-                        contentDescription = "Profile photo",
-                        modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }
-                    )
-                } else {
-                    Surface(shape = androidx.compose.foundation.shape.CircleShape,
-                        color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
-                        modifier = Modifier.size(42.dp).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }) {
-                        Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                            Text((participantProfile?.displayName ?: conversationHeader.participantName)
-                                .firstOrNull()?.uppercase() ?: "U")
-                        }
-                    }
-                }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }) {
                     Text(
@@ -4529,25 +4486,6 @@ fun RemoteCommunicationScreen(
                         Modifier.fillMaxWidth().padding(14.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
-                        val inboxPhoto = conversationPhotos[conversation.id]
-                        if (inboxPhoto != null) {
-                            androidx.compose.foundation.Image(
-                                bitmap = inboxPhoto.asImageBitmap(),
-                                contentDescription = "Profile photo",
-                                modifier = Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                            )
-                        } else {
-                            Surface(
-                                shape = androidx.compose.foundation.shape.CircleShape,
-                                color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                    Text(conversation.participantName.firstOrNull()?.uppercase() ?: "M",
-                                        style = MaterialTheme.typography.titleMedium)
-                                }
-                            }
-                        }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(conversation.participantName.ifBlank { "Freelance Hub member" },
@@ -4619,17 +4557,6 @@ fun RemoteCommunicationScreen(
                         verticalAlignment = androidx.compose.ui.Alignment.Bottom
                     ) {
                         if (!mine) {
-                            if (participantPhoto != null) {
-                                androidx.compose.foundation.Image(
-                                    bitmap = participantPhoto!!.asImageBitmap(),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                )
-                            } else {
-                                Surface(shape = androidx.compose.foundation.shape.CircleShape, color = androidx.compose.ui.graphics.Color(0xFFE3EAF5), modifier = Modifier.size(28.dp)) {
-                                    Box(contentAlignment = androidx.compose.ui.Alignment.Center) { Text((participantProfile?.displayName ?: "U").firstOrNull()?.uppercase() ?: "U", style = MaterialTheme.typography.labelSmall) }
-                                }
-                            }
                             Spacer(Modifier.width(6.dp))
                         }
                         Surface(
