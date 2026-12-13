@@ -103,6 +103,9 @@ object MessageTranslator {
         val identifier = LanguageIdentification.getClient()
         val languageTag = try {
             Tasks.await(identifier.identifyLanguage(detectionText))
+        } catch (_: Exception) {
+            // Language detection is best-effort; never reject a valid message.
+            return source
         } finally {
             identifier.close()
         }
