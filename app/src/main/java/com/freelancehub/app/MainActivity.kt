@@ -4417,7 +4417,6 @@ fun RemoteCommunicationScreen(
     LaunchedEffect(selected?.id) {
         translatedMessages = emptyMap()
         translatingMessageIds = emptySet()
-        readLanguageMenuExpanded = false
     }
 
     var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
