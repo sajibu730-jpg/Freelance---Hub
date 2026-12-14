@@ -296,10 +296,22 @@ class RemoteCommunicationRepository(
         return true
     }
 
-    // Message UPDATE is not attempted until a secure read-receipt RLS policy exists.
-    fun markMessageRead(messageId: String): Boolean {
-        requireUuid(messageId)
-        return false
+    // Mark all incoming messages in an opened conversation as read via a server-side,
+    // auth.uid()-scoped RPC. The client cannot mark another user's messages as read.
+    fun markConversationMessagesRead(conversationId: String): Boolean {
+        requireUuid(conversationId)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("p_conversation_id", conversationId)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        client.readJsonResponse(
+            client.openJsonPost(
+                "/rest/v1/rpc/mark_conversation_messages_read",
+                payload, token, SecureApiClient.newIdempotencyKey(),
+                preferMinimal = true
+            ),
+            allowEmptySuccess = true
+        )
+        return true
     }
 
     fun listNotifications(limit: Int = 50, cursor: String? = null): List<RemoteNotification> {
