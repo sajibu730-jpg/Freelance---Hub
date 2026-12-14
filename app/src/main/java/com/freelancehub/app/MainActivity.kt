@@ -4441,12 +4441,26 @@ fun RemoteCommunicationScreen(
     LaunchedEffect(selected?.id) {
         val conversation = selected ?: return@LaunchedEffect
         val remote = repo ?: return@LaunchedEffect
-        runCatching { withContext(Dispatchers.IO) { remote.listMessages(conversation.id) } }
-            .onSuccess { loaded ->
-                scrollToLatestRequested = true
-                messages = loaded
+        runCatching {
+            withContext(Dispatchers.IO) {
+                remote.listMessages(conversation.id)
             }
-            .onFailure { error = it.message ?: "Unable to load messages." }
+        }.onSuccess { loaded ->
+            scrollToLatestRequested = true
+            messages = loaded
+            // Opening the chat marks incoming messages as read; refresh both the
+            // conversation badge and message read receipts immediately afterward.
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    remote.markConversationMessagesRead(conversation.id)
+                    remote.listMessages(conversation.id)
+                }
+            }.onSuccess { refreshed ->
+                messages = refreshed
+                runCatching { withContext(Dispatchers.IO) { remote.listConversations() } }
+                    .onSuccess { conversations = it }
+            }.onFailure { error = it.message ?: "Unable to update message read status." }
+        }.onFailure { error = it.message ?: "Unable to load messages." }
     }
 
     // Check the actual oldest server message; the visible latest-50 page may not include it.
@@ -4598,6 +4612,7 @@ fun RemoteCommunicationScreen(
                     scrollToLatestRequested = false
                 }
             }
+            val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
             LazyColumn(
                 state = messageListState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -4700,6 +4715,15 @@ fun RemoteCommunicationScreen(
                             }
                         }
                         if (mine) Spacer(Modifier.width(2.dp))
+                    }
+                    if (mine && message.id == latestOutgoingMessageId && !message.deleted) {
+                        Text(
+                            if (message.read) "Seen" else "Not seen",
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp, end = 6.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                            color = androidx.compose.ui.graphics.Color(0xFF718096),
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
                     if (message.reactions.isNotEmpty()) {
                         Row(
