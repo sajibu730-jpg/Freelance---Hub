@@ -144,6 +144,79 @@ config.anonKey.takeIf { it.isNotBlank() }?.let {
         return connection
     }
 
+    fun uploadMessageAttachment(
+        conversationId: String,
+        userId: String,
+        bytes: ByteArray,
+        contentType: String,
+        accessToken: String
+    ): String {
+        val uuid = Regex("^[0-9a-fA-F-]{36}$")
+        require(conversationId.matches(uuid) && userId.matches(uuid)) { "Invalid conversation or user id" }
+        val allowed = setOf(
+            "image/jpeg","image/png","image/webp","image/gif","application/pdf","text/plain",
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.ms-excel",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.ms-powerpoint",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/zip"
+        )
+        require(contentType in allowed) { "This file type is not supported" }
+        require(bytes.isNotEmpty() && bytes.size <= 20 * 1024 * 1024) { "File must be between 1 byte and 20 MB" }
+        val extension = when (contentType) {
+            "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"; "image/gif" -> "gif"
+            "application/pdf" -> "pdf"; "text/plain" -> "txt"; "application/msword" -> "doc"
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
+            "application/vnd.ms-excel" -> "xls"
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "xlsx"
+            "application/vnd.ms-powerpoint" -> "ppt"
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "pptx"
+            else -> "zip"
+        }
+        val objectPath = "$conversationId/$userId/${UUID.randomUUID()}.$extension"
+        val connection = open("POST", "/storage/v1/object/message-attachments/$objectPath", accessToken, bytes)
+        connection.setRequestProperty("Content-Type", contentType)
+        connection.setRequestProperty("x-upsert", "false")
+        connection.doOutput = true
+        connection.outputStream.use { it.write(bytes) }
+        readJsonResponse(connection)
+        return objectPath
+    }
+
+    fun downloadMessageAttachment(objectPath: String, accessToken: String): ByteArray {
+        require(objectPath.matches(Regex("^[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}\\.(jpg|png|webp|gif|pdf|txt|doc|docx|xls|xlsx|ppt|pptx|zip)$"))) {
+            "Invalid attachment path"
+        }
+        val connection = open("GET", "/storage/v1/object/message-attachments/$objectPath", accessToken, null)
+        val status = connection.responseCode
+        if (status !in 200..299) {
+            val error = connection.errorStream?.use { it.bufferedReader().use { reader -> reader.readText().take(300) } }.orEmpty()
+            throw IllegalStateException("Attachment download failed: HTTP $status $error")
+        }
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        connection.inputStream.use { input ->
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= 20 * 1024 * 1024) { "Attachment exceeds 20 MB" }
+                output.write(buffer, 0, count)
+            }
+        }
+        return output.toByteArray()
+    }
+
+    fun deleteMessageAttachment(objectPath: String, accessToken: String) {
+        require(objectPath.matches(Regex("^[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}\\.(jpg|png|webp|gif|pdf|txt|doc|docx|xls|xlsx|ppt|pptx|zip)$"))) {
+            "Invalid attachment path"
+        }
+        readJsonResponse(openDelete("/storage/v1/object/message-attachments/$objectPath", accessToken), allowEmptySuccess = true)
+    }
+
     fun uploadCoverPhoto(
         userId: String,
         imageBytes: ByteArray,

@@ -41,6 +41,7 @@ class RemoteCommunicationRepository(
                 lastMessageAt = x.optString("last_message_at").takeUnless { it == "null" }
                     ?: x.optString("updated_at", ""),
                 unreadCount = x.optInt("unread_count"),
+                messageCount = x.optInt("message_count"),
                 participantPhotoPath = x.optString("participant_photo_path")
                     .takeUnless { it.isBlank() || it == "null" }
             )
@@ -72,13 +73,13 @@ class RemoteCommunicationRepository(
         requireUuid(conversationId)
         require(limit in 1..50)
         val token = requireAccessToken()
-        val path = "/rest/v1/messages?select=id,conversation_id,sender_id,body,read_at,created_at,deleted_at,reply_to_message_id,message_reactions(emoji,user_id)" +
-            "&conversation_id=eq.$conversationId&order=created_at.asc&limit=$limit"
+        val path = "/rest/v1/messages?select=id,conversation_id,sender_id,body,read_at,created_at,edited_at,deleted_at,reply_to_message_id,message_reactions(emoji,user_id),message_attachments(id,file_name,mime_type,size_bytes,storage_path,created_at)" +
+            "&conversation_id=eq.$conversationId&order=created_at.desc,id.desc&limit=$limit"
         val rows = JSONArray(String(
             client.readJsonResponse(client.openGet(path, token)),
             StandardCharsets.UTF_8
         ))
-        return (0 until rows.length()).map { parseMessage(rows.getJSONObject(it)) }
+        return (0 until rows.length()).map { parseMessage(rows.getJSONObject(it)) }.asReversed()
     }
 
     fun sendMessage(conversationId: String, body: String, replyToMessageId: String? = null): RemoteMessage {
@@ -99,7 +100,7 @@ class RemoteCommunicationRepository(
 
         val response = client.readJsonResponse(
             client.openJsonPost(
-                "/rest/v1/messages?select=id,conversation_id,sender_id,body,read_at,created_at,deleted_at,reply_to_message_id,message_reactions(emoji,user_id)",
+                "/rest/v1/messages?select=id,conversation_id,sender_id,body,read_at,created_at,edited_at,deleted_at,reply_to_message_id,message_reactions(emoji,user_id),message_attachments(id,file_name,mime_type,size_bytes,storage_path,created_at)",
                 payload,
                 token,
                 SecureApiClient.newIdempotencyKey(),
@@ -110,6 +111,72 @@ class RemoteCommunicationRepository(
         val saved = rows.optJSONObject(0)
             ?: throw IllegalStateException("The server did not return the saved message.")
         return parseMessage(saved)
+    }
+
+    fun editMessage(messageId: String, newBody: String): Boolean {
+        requireUuid(messageId)
+        val normalized = MessageValidation.normalize(newBody)
+        val validationError = MessageValidation.validate(normalized)
+        require(validationError == null) { validationError ?: "Invalid message" }
+        val token = requireAccessToken()
+        val payload = JSONObject().put("body", normalized).toString().toByteArray(StandardCharsets.UTF_8)
+        val response = client.readJsonResponse(
+            client.openJsonPatch(
+                "/rest/v1/messages?id=eq.$messageId",
+                payload, token, SecureApiClient.newIdempotencyKey(),
+                preferRepresentation = true
+            )
+        )
+        return JSONArray(String(response, StandardCharsets.UTF_8)).length() > 0
+    }
+
+    fun sendFileMessage(
+        conversationId: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray
+    ): RemoteMessage {
+        requireUuid(conversationId)
+        require(fileName.isNotBlank() && fileName.length <= 255)
+        val token = requireAccessToken()
+        val userId = currentUserId(token)
+        val safeName = fileName.replace(Regex("[\\r\\n]"), " ").trim().take(255)
+        val storagePath = client.uploadMessageAttachment(conversationId, userId, bytes, mimeType, token)
+        var sentMessageId: String? = null
+        try {
+            val message = sendMessage(conversationId, "📎 $safeName")
+            sentMessageId = message.id
+            val attachmentPayload = JSONObject()
+                .put("message_id", message.id)
+                .put("conversation_id", conversationId)
+                .put("uploaded_by", userId)
+                .put("storage_path", storagePath)
+                .put("file_name", safeName)
+                .put("mime_type", mimeType)
+                .put("size_bytes", bytes.size)
+                .toString().toByteArray(StandardCharsets.UTF_8)
+            client.readJsonResponse(
+                client.openJsonPost(
+                    "/rest/v1/message_attachments",
+                    attachmentPayload, token, SecureApiClient.newIdempotencyKey(),
+                    preferMinimal = true
+                ),
+                allowEmptySuccess = true
+            )
+            return message.copy(attachments = listOf(RemoteMessageAttachment(
+                id = "", fileName = safeName, mimeType = mimeType,
+                sizeBytes = bytes.size.toLong(), storagePath = storagePath, createdAt = ""
+            )))
+        } catch (failure: Throwable) {
+            runCatching { client.deleteMessageAttachment(storagePath, token) }
+            sentMessageId?.let { runCatching { deleteMessage(it) } }
+            throw failure
+        }
+    }
+
+    fun downloadMessageAttachment(storagePath: String): ByteArray {
+        val token = requireAccessToken()
+        return client.downloadMessageAttachment(storagePath, token)
     }
 
     /**
@@ -128,8 +195,14 @@ class RemoteCommunicationRepository(
     fun hasClientSentFirstMessage(conversationId: String, clientId: String): Boolean {
         requireUuid(conversationId)
         requireUuid(clientId)
-        val first = listMessages(conversationId, 1).firstOrNull() ?: return false
-        return first.senderId == clientId
+        val token = requireAccessToken()
+        val path = "/rest/v1/messages?select=id,sender_id&conversation_id=eq.$conversationId&order=created_at.asc,id.asc&limit=1"
+        val rows = JSONArray(String(
+            client.readJsonResponse(client.openGet(path, token)),
+            StandardCharsets.UTF_8
+        ))
+        val first = rows.optJSONObject(0) ?: return false
+        return first.optString("sender_id") == clientId
     }
 
     /**
@@ -200,7 +273,7 @@ class RemoteCommunicationRepository(
 
     fun setMessageReaction(messageId: String, emoji: String): Boolean {
         requireUuid(messageId)
-        require(emoji in listOf("👍", "❤️", "😂", "😮", "😢", "🙏"))
+        require(emoji in listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉", "👏", "🥰", "💯", "🤔"))
         val token = requireAccessToken()
         val userId = currentUserId(token)
         client.readJsonResponse(
@@ -223,10 +296,22 @@ class RemoteCommunicationRepository(
         return true
     }
 
-    // Message UPDATE is not attempted until a secure read-receipt RLS policy exists.
-    fun markMessageRead(messageId: String): Boolean {
-        requireUuid(messageId)
-        return false
+    // Mark all incoming messages in an opened conversation as read via a server-side,
+    // auth.uid()-scoped RPC. The client cannot mark another user's messages as read.
+    fun markConversationMessagesRead(conversationId: String): Boolean {
+        requireUuid(conversationId)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("p_conversation_id", conversationId)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        client.readJsonResponse(
+            client.openJsonPost(
+                "/rest/v1/rpc/mark_conversation_messages_read",
+                payload, token, SecureApiClient.newIdempotencyKey(),
+                preferMinimal = true
+            ),
+            allowEmptySuccess = true
+        )
+        return true
     }
 
     fun listNotifications(limit: Int = 50, cursor: String? = null): List<RemoteNotification> {
@@ -303,13 +388,28 @@ class RemoteCommunicationRepository(
         senderName = "",
         body = x.optString("body", ""),
         createdAt = x.optString("created_at", ""),
+        editedAt = x.optString("edited_at", "").takeIf { it.isNotBlank() && it != "null" },
         read = !x.isNull("read_at"),
         deleted = !x.isNull("deleted_at"),
         replyToMessageId = x.optString("reply_to_message_id", "").takeIf { it.isNotBlank() && it != "null" },
         reactions = buildList {
             val a = x.optJSONArray("message_reactions") ?: JSONArray()
             for (i in 0 until a.length()) add(a.getJSONObject(i).optString("emoji"))
-        }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
+        }.filter { it.isNotBlank() }.groupingBy { it }.eachCount(),
+        attachments = buildList {
+            val a = x.optJSONArray("message_attachments") ?: JSONArray()
+            for (i in 0 until a.length()) {
+                val item = a.getJSONObject(i)
+                add(RemoteMessageAttachment(
+                    id = item.optString("id", ""),
+                    fileName = item.optString("file_name", "Attachment"),
+                    mimeType = item.optString("mime_type", "application/octet-stream"),
+                    sizeBytes = item.optLong("size_bytes"),
+                    storagePath = item.optString("storage_path", ""),
+                    createdAt = item.optString("created_at", "")
+                ))
+            }
+        }
     )
 
     private fun requireUuid(value: String) {
@@ -327,6 +427,7 @@ data class RemoteConversation(
     val lastMessage: String,
     val lastMessageAt: String,
     val unreadCount: Int,
+    val messageCount: Int = 0,
     val participantPhotoPath: String? = null
 )
 
@@ -340,7 +441,18 @@ data class RemoteMessage(
     val read: Boolean,
     val deleted: Boolean = false,
     val replyToMessageId: String? = null,
-    val reactions: Map<String, Int> = emptyMap()
+    val reactions: Map<String, Int> = emptyMap(),
+    val editedAt: String? = null,
+    val attachments: List<RemoteMessageAttachment> = emptyList()
+)
+
+data class RemoteMessageAttachment(
+    val id: String,
+    val fileName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val storagePath: String,
+    val createdAt: String
 )
 
 data class RemoteNotification(

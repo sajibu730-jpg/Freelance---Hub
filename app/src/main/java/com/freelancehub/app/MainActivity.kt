@@ -4220,6 +4220,7 @@ Button(
 }
 
 @Composable
+// Inbox now supports secure attachments, sender-only message edits, and changeable reactions.
 fun RemoteCommunicationScreen(
     role: UserRole,
     initialConversationId: String? = null,
@@ -4249,14 +4250,19 @@ fun RemoteCommunicationScreen(
     var myUserId by remember { mutableStateOf("") }
     var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var expandedMessageTimeId by remember { mutableStateOf<String?>(null) }
+    var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
+    var clientFirstMessageSent by remember { mutableStateOf(false) }
     var scrollToLatestRequested by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf("") }
     var showComposerEmojiPicker by remember { mutableStateOf(false) }
     var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var editTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var editBody by remember { mutableStateOf("") }
+    var pendingAttachmentBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var attachmentConversationId by remember { mutableStateOf<String?>(null) }
     var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var messageActionBusy by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
@@ -4273,6 +4279,78 @@ fun RemoteCommunicationScreen(
         } else null
     }
     val scope = rememberCoroutineScope()
+    val saveAttachmentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        val bytes = pendingAttachmentBytes
+        if (uri != null && bytes != null) {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            ?: throw IllegalStateException("Unable to save the downloaded file.")
+                    }
+                }.onFailure { error = it.message ?: "Unable to save attachment." }
+                pendingAttachmentBytes = null
+            }
+        } else {
+            pendingAttachmentBytes = null
+        }
+    }
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val conversationId = attachmentConversationId
+        if (uri != null && conversationId != null && !sending) {
+            sending = true
+            error = ""
+            scope.launch {
+                try {
+                    val file = withContext(Dispatchers.IO) {
+                        val mime = context.contentResolver.getType(uri)
+                            ?: throw IllegalArgumentException("The selected file type could not be identified.")
+                        val name = context.contentResolver.query(
+                            uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                            null, null, null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        } ?: "attachment"
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: throw IllegalStateException("Unable to read the selected file.")
+                        val output = java.io.ByteArrayOutputStream()
+                        input.use { stream ->
+                            val buffer = ByteArray(8192)
+                            var total = 0
+                            while (true) {
+                                val count = stream.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                require(total <= 20 * 1024 * 1024) { "Files must be 20 MB or smaller." }
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                        Triple(name, mime, output.toByteArray())
+                    }
+                    val sent = withContext(Dispatchers.IO) {
+                        requireNotNull(repo).sendFileMessage(conversationId, file.first, file.second, file.third)
+                    }
+                    messages = messages + sent
+                    scrollToLatestRequested = true
+                    runCatching {
+                        withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversationId) }
+                    }.onSuccess { messages = it }
+                    runCatching {
+                        withContext(Dispatchers.IO) { requireNotNull(repo).listConversations() }
+                    }.onSuccess { conversations = it }
+                } catch (failure: Throwable) {
+                    error = failure.message ?: "Unable to send attachment."
+                } finally {
+                    sending = false
+                }
+            }
+
+        }
+    }
 
     LaunchedEffect(accountRepo) {
         val account = accountRepo ?: return@LaunchedEffect
@@ -4280,26 +4358,63 @@ fun RemoteCommunicationScreen(
             .onSuccess { myUserId = it.id }
     }
 
-    // No profile photo requests are made while browsing the inbox or chat.
-    LaunchedEffect(selected?.id) {
-        participantProfile = null
-        participantPhoto = null
-    }
-
+    // Load conversations first so the inbox opens without waiting for profile images.
+    // Photos are fetched quietly in the background; no photo-loading indicator is shown.
     LaunchedEffect(repo, initialConversationId) {
         if (repo == null) return@LaunchedEffect
-        loading = true
+        MessageTranslator.prepareForBengali()
+        loading = false
         error = ""
         runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
-            .onSuccess { c ->
-                conversations = c
+            .onSuccess { loadedConversations ->
+                conversations = loadedConversations
                 if (!initialConversationId.isNullOrBlank()) {
-                    selected = c.firstOrNull { it.id == initialConversationId }
+                    selected = loadedConversations.firstOrNull { it.id == initialConversationId }
                     if (selected == null) error = "That conversation is not available for this account."
                 }
+                loading = false
             }
-            .onFailure { error = it.message ?: "Unable to load communication data." }
-        loading = false
+            .onFailure {
+                error = it.message ?: "Unable to load communication data."
+                loading = false
+            }
+    }
+
+    // Fetch inbox photos separately after the conversation rows are already visible.
+    LaunchedEffect(conversations, accountRepo) {
+        val account = accountRepo ?: return@LaunchedEffect
+        val pending = conversations.filter {
+            !it.participantPhotoPath.isNullOrBlank() && !conversationPhotos.containsKey(it.id)
+        }
+        if (pending.isEmpty()) return@LaunchedEffect
+        val photos = withContext(Dispatchers.IO) {
+            pending.mapNotNull { conversation ->
+                val path = conversation.participantPhotoPath ?: return@mapNotNull null
+                val bitmap = runCatching {
+                    val bytes = account.downloadProfilePhoto(path)
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }.getOrNull()
+                bitmap?.let { conversation.id to it }
+            }.toMap()
+        }
+        if (photos.isNotEmpty()) conversationPhotos = conversationPhotos + photos
+    }
+
+    var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(selected?.id, accountRepo) {
+        participantProfile = null
+        participantPhoto = null
+        timeVisibleForMessageId = null
+        val conversation = selected ?: return@LaunchedEffect
+        val path = conversation.participantPhotoPath?.takeIf { it.isNotBlank() }
+            ?: return@LaunchedEffect
+        val account = accountRepo ?: return@LaunchedEffect
+        participantPhoto = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = account.downloadProfilePhoto(path)
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
     }
 
     LaunchedEffect(selected?.id) { onConversationOpenChange?.invoke(selected != null) }
@@ -4326,12 +4441,41 @@ fun RemoteCommunicationScreen(
     LaunchedEffect(selected?.id) {
         val conversation = selected ?: return@LaunchedEffect
         val remote = repo ?: return@LaunchedEffect
-        runCatching { withContext(Dispatchers.IO) { remote.listMessages(conversation.id) } }
-            .onSuccess { loaded ->
-                scrollToLatestRequested = true
-                messages = loaded
+        runCatching {
+            withContext(Dispatchers.IO) {
+                remote.listMessages(conversation.id)
             }
-            .onFailure { error = it.message ?: "Unable to load messages." }
+        }.onSuccess { loaded ->
+            scrollToLatestRequested = true
+            messages = loaded
+            // Opening the chat marks incoming messages as read; refresh both the
+            // conversation badge and message read receipts immediately afterward.
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    remote.markConversationMessagesRead(conversation.id)
+                    remote.listMessages(conversation.id)
+                }
+            }.onSuccess { refreshed ->
+                messages = refreshed
+                runCatching { withContext(Dispatchers.IO) { remote.listConversations() } }
+                    .onSuccess { conversations = it }
+            }.onFailure { error = it.message ?: "Unable to update message read status." }
+        }.onFailure { error = it.message ?: "Unable to load messages." }
+    }
+
+    // Check the actual oldest server message; the visible latest-50 page may not include it.
+    LaunchedEffect(selected?.id, role, repo) {
+        val conversation = selected
+        val remote = repo
+        clientFirstMessageSent = false
+        if (conversation != null && remote != null && role == UserRole.FREELANCER) {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    remote.hasClientSentFirstMessage(conversation.id, conversation.participantId)
+                }
+            }.onSuccess { clientFirstMessageSent = it }
+                .onFailure { error = it.message ?: "Unable to verify the client's first message." }
+        }
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -4358,15 +4502,17 @@ fun RemoteCommunicationScreen(
                     androidx.compose.foundation.Image(
                         bitmap = participantPhoto!!.asImageBitmap(),
                         contentDescription = "Profile photo",
-                        modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }
+                        modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            .clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }
                     )
                 } else {
-                    Surface(shape = androidx.compose.foundation.shape.CircleShape,
+                    Surface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
                         color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
-                        modifier = Modifier.size(42.dp).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }) {
+                        modifier = Modifier.size(42.dp)
+                    ) {
                         Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                            Text((participantProfile?.displayName ?: conversationHeader.participantName)
-                                .firstOrNull()?.uppercase() ?: "U")
+                            Text(conversationHeader.participantName.firstOrNull()?.uppercase() ?: "U")
                         }
                     }
                 }
@@ -4407,14 +4553,23 @@ fun RemoteCommunicationScreen(
                         Modifier.fillMaxWidth().padding(14.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = androidx.compose.foundation.shape.CircleShape,
-                            color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                Text(conversation.participantName.firstOrNull()?.uppercase() ?: "M",
-                                    style = MaterialTheme.typography.titleMedium)
+                        val inboxPhoto = conversationPhotos[conversation.id]
+                        if (inboxPhoto != null) {
+                            androidx.compose.foundation.Image(
+                                bitmap = inboxPhoto.asImageBitmap(),
+                                contentDescription = "Profile photo",
+                                modifier = Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            )
+                        } else {
+                            Surface(
+                                shape = androidx.compose.foundation.shape.CircleShape,
+                                color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                    Text(conversation.participantName.firstOrNull()?.uppercase() ?: "M",
+                                        style = MaterialTheme.typography.titleMedium)
+                                }
                             }
                         }
                         Spacer(Modifier.width(12.dp))
@@ -4423,11 +4578,25 @@ fun RemoteCommunicationScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = androidx.compose.ui.graphics.Color(0xFF102A56))
                             Text(
-                                if (conversation.unreadCount > 0) "${conversation.unreadCount} unread" else "Open conversation",
+                                conversation.lastMessage.ifBlank { "No messages yet" },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = androidx.compose.ui.graphics.Color(0xFF718096),
                                 maxLines = 1
                             )
+                            if (conversation.unreadCount > 0) {
+                                Surface(
+                                    shape = androidx.compose.foundation.shape.CircleShape,
+                                    color = androidx.compose.ui.graphics.Color(0xFF246BFD),
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    Text(
+                                        "${conversation.unreadCount}",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                                        color = androidx.compose.ui.graphics.Color.White
+                                    )
+                                }
+                            }
                         }
                         Text("›", color = androidx.compose.ui.graphics.Color(0xFF718096),
                             style = MaterialTheme.typography.headlineSmall)
@@ -4443,6 +4612,7 @@ fun RemoteCommunicationScreen(
                     scrollToLatestRequested = false
                 }
             }
+            val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
             LazyColumn(
                 state = messageListState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -4450,26 +4620,37 @@ fun RemoteCommunicationScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(messages, key = { it.id }) { message ->
-                    val showMessageTime = expandedMessageTimeId == message.id
+                    val messageIndex = messages.indexOfFirst { it.id == message.id }
+                    val showTime = messageIndex == 0 || (
+                        messageIndex > 0 && runCatching {
+                            val current = java.time.Instant.parse(message.createdAt)
+                            val previous = java.time.Instant.parse(messages[messageIndex - 1].createdAt)
+                            java.time.Duration.between(previous, current).toMinutes() >= 30
+                        }.getOrElse {
+                            runCatching {
+                                val current = java.time.OffsetDateTime.parse(message.createdAt).toInstant()
+                                val previous = java.time.OffsetDateTime.parse(messages[messageIndex - 1].createdAt).toInstant()
+                                java.time.Duration.between(previous, current).toMinutes() >= 30
+                            }.getOrDefault(false)
+                        }
+                    )
                     val mine = message.senderId == myUserId
                     Column(Modifier.fillMaxWidth()) {
+                    if (showTime || timeVisibleForMessageId == message.id) {
+                        Text(
+                            formatMessageTimeLabel(message.createdAt),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            color = androidx.compose.ui.graphics.Color(0xFF718096),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
                         verticalAlignment = androidx.compose.ui.Alignment.Bottom
                     ) {
                         if (!mine) {
-                            if (participantPhoto != null) {
-                                androidx.compose.foundation.Image(
-                                    bitmap = participantPhoto!!.asImageBitmap(),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                )
-                            } else {
-                                Surface(shape = androidx.compose.foundation.shape.CircleShape, color = androidx.compose.ui.graphics.Color(0xFFE3EAF5), modifier = Modifier.size(28.dp)) {
-                                    Box(contentAlignment = androidx.compose.ui.Alignment.Center) { Text((participantProfile?.displayName ?: "U").firstOrNull()?.uppercase() ?: "U", style = MaterialTheme.typography.labelSmall) }
-                                }
-                            }
                             Spacer(Modifier.width(6.dp))
                         }
                         Surface(
@@ -4478,9 +4659,17 @@ fun RemoteCommunicationScreen(
                                 bottomEnd = if (mine) 4.dp else 18.dp,
                                 bottomStart = if (mine) 18.dp else 4.dp
                             ),
-                            color = if (expandedMessageTimeId == message.id) androidx.compose.ui.graphics.Color(0xFF173B70) else if (mine) androidx.compose.ui.graphics.Color(0xFF246BFD) else androidx.compose.ui.graphics.Color(0xFFEAF0F8),
+                            color = if (mine) androidx.compose.ui.graphics.Color(0xFF246BFD) else androidx.compose.ui.graphics.Color(0xFFEAF0F8),
                             modifier = Modifier.widthIn(max = 280.dp).wrapContentWidth().combinedClickable(
-                                onClick = { expandedMessageTimeId = if (expandedMessageTimeId == message.id) null else message.id },
+                                onClick = {
+                                    if (showTime) {
+                                        // The first message / 30-minute break timestamp remains visible.
+                                        timeVisibleForMessageId = null
+                                    } else {
+                                        timeVisibleForMessageId =
+                                            if (timeVisibleForMessageId == message.id) null else message.id
+                                    }
+                                },
                                 onLongClick = { if (!message.deleted) messageActionTarget = message }
                             )
                         ) {
@@ -4497,20 +4686,44 @@ fun RemoteCommunicationScreen(
                                             )
                                         }
                                     }
-                                    Text(message.body, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49), fontSize = 16.sp)
-                                    Text(
-                                        formatMessageTimeLabel(message.createdAt),
-                                        modifier = Modifier.align(androidx.compose.ui.Alignment.End).padding(top = 4.dp),
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                                        color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f)
-                                            else androidx.compose.ui.graphics.Color(0xFF718096),
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-
+                                    Text(message.body, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49), fontSize = 18.sp)
+                                    if (message.editedAt != null) {
+                                        Text("Edited", color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .72f) else androidx.compose.ui.graphics.Color(0xFF718096), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    message.attachments.forEach { attachment ->
+                                        TextButton(
+                                            enabled = !messageActionBusy,
+                                            onClick = {
+                                                messageActionBusy = true
+                                                scope.launch {
+                                                    runCatching {
+                                                        withContext(Dispatchers.IO) {
+                                                            requireNotNull(repo).downloadMessageAttachment(attachment.storagePath)
+                                                        }
+                                                    }.onSuccess { bytes ->
+                                                        pendingAttachmentBytes = bytes
+                                                        saveAttachmentLauncher.launch(attachment.fileName)
+                                                    }.onFailure { error = it.message ?: "Unable to download attachment." }
+                                                    messageActionBusy = false
+                                                }
+                                            }
+                                        ) {
+                                            Text("📎 ${attachment.fileName}  •  Download", color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF246BFD))
+                                        }
+                                    }
                                 }
                             }
                         }
                         if (mine) Spacer(Modifier.width(2.dp))
+                    }
+                    if (mine && message.id == latestOutgoingMessageId && !message.deleted) {
+                        Text(
+                            if (message.read) "Seen" else "Not seen",
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp, end = 6.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                            color = androidx.compose.ui.graphics.Color(0xFF718096),
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
                     if (message.reactions.isNotEmpty()) {
                         Row(
@@ -4521,7 +4734,7 @@ fun RemoteCommunicationScreen(
                                 Text(
                                     message.reactions.entries.joinToString("   ") { "${it.key} ${it.value}" },
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 18.sp),
                                     color = androidx.compose.ui.graphics.Color(0xFF172B49)
                                 )
                             }
@@ -4530,9 +4743,7 @@ fun RemoteCommunicationScreen(
                     }
                 }
             }
-            val clientHasStarted = role != UserRole.FREELANCER ||
-                messages.firstOrNull()?.senderId == conversation.participantId
-            val canReply = role == UserRole.CLIENT || clientHasStarted
+            val canReply = role != UserRole.FREELANCER || clientFirstMessageSent
             if (!canReply) {
                 Text(
                     "The client must send the first message. You can reply after the client messages you.",
@@ -4569,6 +4780,13 @@ fun RemoteCommunicationScreen(
                 ) {
                     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        TextButton(
+                            enabled = !sending,
+                            onClick = {
+                                attachmentConversationId = conversation.id
+                                filePickerLauncher.launch(arrayOf("*/*"))
+                            }
+                        ) { Text("📎") }
                         TextButton(onClick = { showComposerEmojiPicker = !showComposerEmojiPicker }) {
                             Text("😊")
                         }
@@ -4593,38 +4811,29 @@ fun RemoteCommunicationScreen(
                                 replyTarget = null
                                 showComposerEmojiPicker = false
                                 scope.launch {
-                                    var pendingId: String? = null
                                     runCatching {
-                                        val pending = RemoteMessage(
-                                            id = "pending-" + java.util.UUID.randomUUID().toString(),
-                                            conversationId = conversation.id,
-                                            senderId = myUserId,
-                                            senderName = "You",
-                                            body = "Translating…",
-                                            createdAt = java.time.Instant.now().toString(),
-                                            read = false,
-                                            replyToMessageId = replyId
-                                        )
-                                        pendingId = pending.id
-                                        messages = messages + pending
-                                        scrollToLatestRequested = true
                                         val englishText = withContext(Dispatchers.Default) {
                                             if (text.none { it.isLetter() }) text else MessageTranslator.translateToEnglish(text)
                                         }
-                                        messages = messages.map {
-                                            if (it.id == pendingId) it.copy(body = englishText) else it
-                                        }
                                         withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, englishText, replyId) }
                                     }.onSuccess { sent ->
-                                        messages = messages.map { if (it.id == pendingId) sent else it }
+                                        // The POST response already contains the persisted server row.
+                                        // Update the UI immediately; history is reloaded when the chat is reopened.
+                                        messages = messages + sent
+                                        conversations = conversations.map { item ->
+                                            if (item.id == conversation.id) item.copy(
+                                                lastMessage = sent.body,
+                                                lastMessageAt = sent.createdAt
+                                            ) else item
+                                        }
+                                        scrollToLatestRequested = true
                                     }.onFailure {
-                                        if (pendingId != null) messages = messages.filterNot { it.id == pendingId }
                                         error = it.message ?: "Unable to send message."
                                     }
                                     sending = false
                                 }
                             }
-                        }, enabled = body.trim().isNotBlank()) {
+                        }, enabled = body.trim().isNotBlank() && !sending) {
                             Text("Send", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                         }
                     }
@@ -4642,7 +4851,7 @@ fun RemoteCommunicationScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("React to this message")
                     // Match the server-side allowed reaction values exactly.
-                    val reactionEmojis = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+                    val reactionEmojis = listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉", "👏", "🥰", "💯", "🤔")
                     androidx.compose.foundation.lazy.LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -4674,7 +4883,7 @@ fun RemoteCommunicationScreen(
                                         messageActionBusy = false
                                     }
                                 }
-                            ) { Text(emoji) }
+                            ) { Text(emoji, fontSize = 26.sp) }
                         }
                     }
                     Text("Choose Reply to respond to this specific message.")
@@ -4695,6 +4904,16 @@ fun RemoteCommunicationScreen(
                         TextButton(
                             enabled = !messageActionBusy,
                             onClick = {
+                                editBody = target.body
+                                editTarget = target
+                                messageActionTarget = null
+                            }
+                        ) { Text("Edit") }
+                    }
+                    if (activeConversation != null && target.senderId != activeConversation.participantId && !target.deleted) {
+                        TextButton(
+                            enabled = !messageActionBusy,
+                            onClick = {
                                 messageActionBusy = true
                                 scope.launch {
                                     runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).deleteMessage(target.id) } }
@@ -4710,6 +4929,62 @@ fun RemoteCommunicationScreen(
                     }
                     TextButton(enabled = !messageActionBusy, onClick = { messageActionTarget = null }) { Text("Close") }
                 }
+            }
+        )
+    }
+
+    editTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!messageActionBusy) editTarget = null },
+            title = { Text("Edit message") },
+            text = {
+                OutlinedTextField(
+                    value = editBody,
+                    onValueChange = { editBody = it },
+                    minLines = 2,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !messageActionBusy && editBody.trim().isNotBlank() && editBody != target.body,
+                    onClick = {
+                        messageActionBusy = true
+                        scope.launch {
+                            runCatching {
+                                val revisedText = editBody.trim()
+                                val englishText = withContext(Dispatchers.Default) {
+                                    if (revisedText.none { it.isLetter() }) revisedText
+                                    else MessageTranslator.translateToEnglish(revisedText)
+                                }
+                                withContext(Dispatchers.IO) {
+                                    requireNotNull(repo).editMessage(target.id, englishText)
+                                }
+                            }.onSuccess { updated ->
+                                if (updated) {
+                                    selected?.let { conversation ->
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                requireNotNull(repo).listMessages(conversation.id)
+                                            }
+                                        }.onSuccess { messages = it }
+                                    }
+                                    editTarget = null
+                                } else {
+                                    error = "The message could not be updated. Please refresh and try again."
+                                }
+                            }.onFailure { error = it.message ?: "Unable to edit message." }
+                            messageActionBusy = false
+                        }
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !messageActionBusy,
+                    onClick = { editTarget = null }
+                ) { Text("Cancel") }
             }
         )
     }
