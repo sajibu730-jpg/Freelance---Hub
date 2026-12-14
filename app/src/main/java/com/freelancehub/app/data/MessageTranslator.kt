@@ -85,6 +85,36 @@ object MessageTranslator {
         }
     }
 
+    /**
+     * Translate an English message into one of the 58 supported non-English
+     * languages. Translation is performed on-device and the downloaded model
+     * is released after each operation to avoid retaining 58 translator clients.
+     */
+    fun translateFromEnglish(sourceText: String, targetLanguageCode: String): String {
+        val source = sourceText.trim()
+        require(source.isNotEmpty()) { "There is no message text to translate." }
+        val targetCode = targetLanguageCode.substringBefore('-').lowercase(Locale.ROOT)
+        require(targetCode in supportedLanguageCodes && targetCode != "en") {
+            "Choose one of the 58 supported languages."
+        }
+        val targetLanguage = TranslateLanguage.fromLanguageTag(targetCode)
+            ?: throw IllegalArgumentException("This language is not available for translation.")
+        val translator = Translation.getClient(
+            TranslatorOptions.Builder()
+                .setSourceLanguage(TranslateLanguage.ENGLISH)
+                .setTargetLanguage(targetLanguage)
+                .build()
+        )
+        return try {
+            Tasks.await(translator.downloadModelIfNeeded(DownloadConditions.Builder().build()))
+            val translated = Tasks.await(translator.translate(source)).trim()
+            check(translated.isNotEmpty()) { "Translation returned an empty result." }
+            translated
+        } finally {
+            translator.close()
+        }
+    }
+
     fun translateToEnglish(sourceText: String): String {
         val source = sourceText.trim()
         require(source.isNotEmpty()) { "Write a message before sending." }
