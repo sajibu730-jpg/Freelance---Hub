@@ -11,6 +11,9 @@ create table if not exists freelance_hub_private.user_presence (
 );
 
 alter table freelance_hub_private.user_presence enable row level security;
+create policy "No direct access to private presence"
+on freelance_hub_private.user_presence for all to public
+using (false) with check (false);
 revoke all on freelance_hub_private.user_presence from public, anon, authenticated;
 grant usage on schema freelance_hub_private to authenticated;
 

@@ -117,7 +117,7 @@ class MainActivity:ComponentActivity(){
 
 private fun formatPresenceStatus(presence: RemoteUserPresence?): String {
     if (presence == null) return "Checking status…"
-    if (presence.isOnline) return "Active"
+    if (presence.isOnline) return "Online"
     val lastSeen = presence.lastSeenAt ?: return "Offline"
     val elapsed = runCatching {
         java.time.Duration.between(
@@ -4254,6 +4254,29 @@ fun RemoteCommunicationScreen(
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
+    val translationLanguages = remember {
+        MessageTranslator.supportedLanguageCodes.filter { it != "en" }.map { code ->
+            val locale = java.util.Locale.forLanguageTag(code)
+            code to (locale.getDisplayLanguage(java.util.Locale.getDefault()).ifBlank {
+                locale.getDisplayLanguage(java.util.Locale.ENGLISH)
+            })
+        }.sortedBy { it.second.lowercase(java.util.Locale.ROOT) }
+    }
+    val messageLanguagePreferences = remember {
+        context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
+    }
+    var readLanguageCode by remember {
+        val savedCode = messageLanguagePreferences.getString("message_read_language", null)
+        mutableStateOf(
+            savedCode?.takeIf { it in MessageTranslator.supportedLanguageCodes && it != "en" }
+                ?: java.util.Locale.getDefault().language
+                    .takeIf { it in MessageTranslator.supportedLanguageCodes && it != "en" }
+                ?: "bn"
+        )
+    }
+    var readLanguageMenuExpanded by remember { mutableStateOf(false) }
+    var translatedMessages by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var translatingMessageIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var clientFirstMessageSent by remember { mutableStateOf(false) }
     var scrollToLatestRequested by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf("") }
@@ -4400,6 +4423,12 @@ fun RemoteCommunicationScreen(
         if (photos.isNotEmpty()) conversationPhotos = conversationPhotos + photos
     }
 
+    LaunchedEffect(selected?.id) {
+        translatedMessages = emptyMap()
+        translatingMessageIds = emptySet()
+        readLanguageMenuExpanded = false
+    }
+
     var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(selected?.id, accountRepo) {
         participantProfile = null
@@ -4438,29 +4467,39 @@ fun RemoteCommunicationScreen(
         }
     }
 
-    LaunchedEffect(selected?.id) {
+    // Keep the open conversation live without requiring the user to leave and re-enter.
+    // Poll the latest server state every 2.5 seconds; this also refreshes edits and deletions.
+    LaunchedEffect(selected?.id, repo) {
         val conversation = selected ?: return@LaunchedEffect
         val remote = repo ?: return@LaunchedEffect
-        runCatching {
-            withContext(Dispatchers.IO) {
-                remote.listMessages(conversation.id)
-            }
-        }.onSuccess { loaded ->
-            scrollToLatestRequested = true
-            messages = loaded
-            // Opening the chat marks incoming messages as read; refresh both the
-            // conversation badge and message read receipts immediately afterward.
+        var firstLoad = true
+        while (true) {
             runCatching {
-                withContext(Dispatchers.IO) {
-                    remote.markConversationMessagesRead(conversation.id)
-                    remote.listMessages(conversation.id)
+                withContext(Dispatchers.IO) { remote.listMessages(conversation.id) }
+            }.onSuccess { loaded ->
+                val latestChanged = loaded.lastOrNull()?.id != messages.lastOrNull()?.id
+                if (firstLoad || latestChanged) scrollToLatestRequested = true
+                messages = loaded
+                firstLoad = false
+
+                // Newly received messages are marked read while the conversation stays open.
+                if (loaded.any { it.senderId != myUserId && !it.read }) {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            remote.markConversationMessagesRead(conversation.id)
+                            remote.listMessages(conversation.id)
+                        }
+                    }.onSuccess { refreshed ->
+                        messages = refreshed
+                        runCatching { withContext(Dispatchers.IO) { remote.listConversations() } }
+                            .onSuccess { conversations = it }
+                    }.onFailure { error = it.message ?: "Unable to update message read status." }
                 }
-            }.onSuccess { refreshed ->
-                messages = refreshed
-                runCatching { withContext(Dispatchers.IO) { remote.listConversations() } }
-                    .onSuccess { conversations = it }
-            }.onFailure { error = it.message ?: "Unable to update message read status." }
-        }.onFailure { error = it.message ?: "Unable to load messages." }
+            }.onFailure {
+                if (firstLoad) error = it.message ?: "Unable to load messages."
+            }
+            delay(2_500L)
+        }
     }
 
     // Check the actual oldest server message; the visible latest-50 page may not include it.
@@ -4613,6 +4652,39 @@ fun RemoteCommunicationScreen(
                 }
             }
             val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "Translate received messages into:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = androidx.compose.ui.graphics.Color(0xFF718096)
+                )
+                Box {
+                    TextButton(onClick = { readLanguageMenuExpanded = true }) {
+                        val languageName = translationLanguages.firstOrNull { it.first == readLanguageCode }?.second ?: "Bengali"
+                        Text(languageName + " ▾", color = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                    }
+                    DropdownMenu(
+                        expanded = readLanguageMenuExpanded,
+                        onDismissRequest = { readLanguageMenuExpanded = false }
+                    ) {
+                        translationLanguages.forEach { (code, name) ->
+                            DropdownMenuItem(
+                                text = { Text(name) },
+                                onClick = {
+                                    readLanguageCode = code
+                                    messageLanguagePreferences.edit().putString("message_read_language", code).apply()
+                                    translatedMessages = emptyMap()
+                                    readLanguageMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
             LazyColumn(
                 state = messageListState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -4687,6 +4759,49 @@ fun RemoteCommunicationScreen(
                                         }
                                     }
                                     Text(message.body, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49), fontSize = 18.sp)
+                                    if (!mine && message.body.isNotBlank()) {
+                                        val translatedText = translatedMessages[message.id]
+                                        TextButton(
+                                            enabled = message.id !in translatingMessageIds,
+                                            onClick = {
+                                                if (translatedText != null) {
+                                                    translatedMessages = translatedMessages - message.id
+                                                } else {
+                                                    translatingMessageIds = translatingMessageIds + message.id
+                                                    scope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                MessageTranslator.translateFromEnglish(message.body, readLanguageCode)
+                                                            }
+                                                        }.onSuccess { result ->
+                                                            translatedMessages = translatedMessages + (message.id to result)
+                                                        }.onFailure { failure ->
+                                                            error = failure.message ?: "Unable to translate this message."
+                                                        }
+                                                        translatingMessageIds = translatingMessageIds - message.id
+                                                    }
+                                                }
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+                                        ) {
+                                            Text(
+                                                when {
+                                                    message.id in translatingMessageIds -> "Translating…"
+                                                    translatedText != null -> "Hide translation"
+                                                    else -> "Translate to " + (translationLanguages.firstOrNull { it.first == readLanguageCode }?.second ?: "Bengali")
+                                                },
+                                                color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF246BFD),
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        }
+                                        translatedText?.let {
+                                            Text(
+                                                it,
+                                                color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .92f) else androidx.compose.ui.graphics.Color(0xFF172B49),
+                                                fontSize = 17.sp
+                                            )
+                                        }
+                                    }
                                     if (message.editedAt != null) {
                                         Text("Edited", color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .72f) else androidx.compose.ui.graphics.Color(0xFF718096), style = MaterialTheme.typography.labelSmall)
                                     }
@@ -5852,7 +5967,6 @@ fun RemotePublicClientProfileScreen(
 ) {
     var profile by remember(clientId, initialName) { mutableStateOf<RemotePublicProfile?>(initialName.takeIf { it.isNotBlank() }?.let { RemotePublicProfile(clientId, it, null, null, "", "", "", "") }) }
     var photo by remember(clientId, initialPhoto) { mutableStateOf(initialPhoto) }
-    var cover by remember(clientId) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var loading by remember(clientId) { mutableStateOf(true) }
     var error by remember(clientId) { mutableStateOf("") }
     val messageContext = LocalContext.current.applicationContext
@@ -5882,9 +5996,8 @@ fun RemotePublicClientProfileScreen(
                             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                         }.getOrNull()
                     }
-                    val c = loaded.coverPhotoUrl?.let { url -> loadRemoteCoverBitmap(url) }
                     val blocked = runCatching { messageRepo?.getUserBlockStatus(clientId)?.let { it.iBlockedThem || it.theyBlockedMe } ?: false }.getOrDefault(false)
-                    withContext(Dispatchers.Main) { profile = loaded; photo = p ?: initialPhoto; cover = c; messagingBlocked = blocked; loading = false }
+                    withContext(Dispatchers.Main) { profile = loaded; photo = p ?: initialPhoto; messagingBlocked = blocked; loading = false }
                 }
                 .onFailure { e ->
                     withContext(Dispatchers.Main) { error = e.message ?: "Unable to load Client profile."; loading = false }
@@ -5912,20 +6025,6 @@ fun RemotePublicClientProfileScreen(
         profile?.let { p ->
             ElevatedCard(Modifier.fillMaxWidth()) {
                 Column {
-                    Box(
-                        Modifier.fillMaxWidth().height(230.dp)
-                            .background(androidx.compose.ui.graphics.Color(0xFF3157D5))
-                            .clickable(enabled = cover != null) {
-                                cover?.let { previewBitmap = it; previewDescription = "Client cover photo" }
-                            }
-                    ) {
-                        cover?.let {
-                            androidx.compose.foundation.Image(
-                                bitmap = it.asImageBitmap(), contentDescription = "Client cover photo",
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth().height(88.dp),

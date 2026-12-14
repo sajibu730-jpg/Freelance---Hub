@@ -80,6 +80,8 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-messaging")
     implementation("com.google.mlkit:translate:17.0.3")
+    // Override ML Kit Translate's obsolete OkHttp 3.0.0 transitive pin with a maintained 4.x release.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.mlkit:language-id:17.0.6")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.core:core-splashscreen:1.0.1")
