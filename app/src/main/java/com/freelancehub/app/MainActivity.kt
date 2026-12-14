@@ -4358,43 +4358,63 @@ fun RemoteCommunicationScreen(
             .onSuccess { myUserId = it.id }
     }
 
-    // Preload inbox participant photos before showing the conversation list.
-    // No photo spinner or separate loading UI is displayed.
-    LaunchedEffect(repo, accountRepo, initialConversationId) {
+    // Load conversations first so the inbox opens without waiting for profile images.
+    // Photos are fetched quietly in the background; no photo-loading indicator is shown.
+    LaunchedEffect(repo, initialConversationId) {
         if (repo == null) return@LaunchedEffect
         MessageTranslator.prepareForBengali()
-        loading = true
-        error = ""
-        runCatching {
-            withContext(Dispatchers.IO) {
-                val loadedConversations = repo.listConversations()
-                val account = accountRepo
-                val photos = if (account == null) emptyMap() else loadedConversations.mapNotNull { conversation ->
-                    val path = conversation.participantPhotoPath?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                    val bitmap = runCatching {
-                        val bytes = account.downloadProfilePhoto(path)
-                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    }.getOrNull()
-                    bitmap?.let { conversation.id to it }
-                }.toMap()
-                loadedConversations to photos
-            }
-        }.onSuccess { (loadedConversations, photos) ->
-            conversationPhotos = photos
-            conversations = loadedConversations
-            if (!initialConversationId.isNullOrBlank()) {
-                selected = loadedConversations.firstOrNull { it.id == initialConversationId }
-                if (selected == null) error = "That conversation is not available for this account."
-            }
-        }.onFailure { error = it.message ?: "Unable to load communication data." }
         loading = false
+        error = ""
+        runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
+            .onSuccess { loadedConversations ->
+                conversations = loadedConversations
+                if (!initialConversationId.isNullOrBlank()) {
+                    selected = loadedConversations.firstOrNull { it.id == initialConversationId }
+                    if (selected == null) error = "That conversation is not available for this account."
+                }
+                loading = false
+            }
+            .onFailure {
+                error = it.message ?: "Unable to load communication data."
+                loading = false
+            }
+    }
+
+    // Fetch inbox photos separately after the conversation rows are already visible.
+    LaunchedEffect(conversations, accountRepo) {
+        val account = accountRepo ?: return@LaunchedEffect
+        val pending = conversations.filter {
+            !it.participantPhotoPath.isNullOrBlank() && !conversationPhotos.containsKey(it.id)
+        }
+        if (pending.isEmpty()) return@LaunchedEffect
+        val photos = withContext(Dispatchers.IO) {
+            pending.mapNotNull { conversation ->
+                val path = conversation.participantPhotoPath ?: return@mapNotNull null
+                val bitmap = runCatching {
+                    val bytes = account.downloadProfilePhoto(path)
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }.getOrNull()
+                bitmap?.let { conversation.id to it }
+            }.toMap()
+        }
+        if (photos.isNotEmpty()) conversationPhotos = conversationPhotos + photos
     }
 
     var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(selected?.id) {
+    LaunchedEffect(selected?.id, accountRepo) {
         participantProfile = null
         participantPhoto = null
         timeVisibleForMessageId = null
+        val conversation = selected ?: return@LaunchedEffect
+        val path = conversation.participantPhotoPath?.takeIf { it.isNotBlank() }
+            ?: return@LaunchedEffect
+        val account = accountRepo ?: return@LaunchedEffect
+        participantPhoto = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = account.downloadProfilePhoto(path)
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
     }
 
     LaunchedEffect(selected?.id) { onConversationOpenChange?.invoke(selected != null) }
@@ -4464,6 +4484,24 @@ fun RemoteCommunicationScreen(
                     }
                 }) { Text("‹", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontSize = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
                 Spacer(Modifier.width(6.dp))
+                if (participantPhoto != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = participantPhoto!!.asImageBitmap(),
+                        contentDescription = "Profile photo",
+                        modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            .clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }
+                    )
+                } else {
+                    Surface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            Text(conversationHeader.participantName.firstOrNull()?.uppercase() ?: "U")
+                        }
+                    }
+                }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }) {
                     Text(
