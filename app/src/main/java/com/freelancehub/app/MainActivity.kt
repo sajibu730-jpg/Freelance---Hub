@@ -4254,6 +4254,23 @@ fun RemoteCommunicationScreen(
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
+    val translationLanguages = remember {
+        MessageTranslator.supportedLanguageCodes.filter { it != "en" }.map { code ->
+            val locale = java.util.Locale.forLanguageTag(code)
+            code to (locale.getDisplayLanguage(java.util.Locale.getDefault()).ifBlank {
+                locale.getDisplayLanguage(java.util.Locale.ENGLISH)
+            })
+        }.sortedBy { it.second.lowercase(java.util.Locale.ROOT) }
+    }
+    var readLanguageCode by remember {
+        mutableStateOf(
+            java.util.Locale.getDefault().language
+                .takeIf { it in MessageTranslator.supportedLanguageCodes && it != "en" } ?: "bn"
+        )
+    }
+    var readLanguageMenuExpanded by remember { mutableStateOf(false) }
+    var translatedMessages by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var translatingMessageIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var clientFirstMessageSent by remember { mutableStateOf(false) }
     var scrollToLatestRequested by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf("") }
@@ -4398,6 +4415,12 @@ fun RemoteCommunicationScreen(
             }.toMap()
         }
         if (photos.isNotEmpty()) conversationPhotos = conversationPhotos + photos
+    }
+
+    LaunchedEffect(selected?.id) {
+        translatedMessages = emptyMap()
+        translatingMessageIds = emptySet()
+        readLanguageMenuExpanded = false
     }
 
     var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
@@ -4623,6 +4646,38 @@ fun RemoteCommunicationScreen(
                 }
             }
             val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "Translate received messages into:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = androidx.compose.ui.graphics.Color(0xFF718096)
+                )
+                Box {
+                    TextButton(onClick = { readLanguageMenuExpanded = true }) {
+                        val languageName = translationLanguages.firstOrNull { it.first == readLanguageCode }?.second ?: "Bengali"
+                        Text(languageName + " ▾", color = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                    }
+                    DropdownMenu(
+                        expanded = readLanguageMenuExpanded,
+                        onDismissRequest = { readLanguageMenuExpanded = false }
+                    ) {
+                        translationLanguages.forEach { (code, name) ->
+                            DropdownMenuItem(
+                                text = { Text(name) },
+                                onClick = {
+                                    readLanguageCode = code
+                                    translatedMessages = emptyMap()
+                                    readLanguageMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
             LazyColumn(
                 state = messageListState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -4697,6 +4752,49 @@ fun RemoteCommunicationScreen(
                                         }
                                     }
                                     Text(message.body, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49), fontSize = 18.sp)
+                                    if (!mine && message.body.isNotBlank()) {
+                                        val translatedText = translatedMessages[message.id]
+                                        TextButton(
+                                            enabled = message.id !in translatingMessageIds,
+                                            onClick = {
+                                                if (translatedText != null) {
+                                                    translatedMessages = translatedMessages - message.id
+                                                } else {
+                                                    translatingMessageIds = translatingMessageIds + message.id
+                                                    scope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                MessageTranslator.translateFromEnglish(message.body, readLanguageCode)
+                                                            }
+                                                        }.onSuccess { result ->
+                                                            translatedMessages = translatedMessages + (message.id to result)
+                                                        }.onFailure { failure ->
+                                                            error = failure.message ?: "Unable to translate this message."
+                                                        }
+                                                        translatingMessageIds = translatingMessageIds - message.id
+                                                    }
+                                                }
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+                                        ) {
+                                            Text(
+                                                when {
+                                                    message.id in translatingMessageIds -> "Translating…"
+                                                    translatedText != null -> "Hide translation"
+                                                    else -> "Translate to " + (translationLanguages.firstOrNull { it.first == readLanguageCode }?.second ?: "Bengali")
+                                                },
+                                                color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF246BFD),
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        }
+                                        translatedText?.let {
+                                            Text(
+                                                it,
+                                                color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .92f) else androidx.compose.ui.graphics.Color(0xFF172B49),
+                                                fontSize = 17.sp
+                                            )
+                                        }
+                                    }
                                     if (message.editedAt != null) {
                                         Text("Edited", color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .72f) else androidx.compose.ui.graphics.Color(0xFF718096), style = MaterialTheme.typography.labelSmall)
                                     }
