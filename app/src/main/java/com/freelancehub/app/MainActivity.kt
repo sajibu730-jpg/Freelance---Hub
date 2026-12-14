@@ -4262,10 +4262,16 @@ fun RemoteCommunicationScreen(
             })
         }.sortedBy { it.second.lowercase(java.util.Locale.ROOT) }
     }
+    val messageLanguagePreferences = remember {
+        context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
+    }
     var readLanguageCode by remember {
+        val savedCode = messageLanguagePreferences.getString("message_read_language", null)
         mutableStateOf(
-            java.util.Locale.getDefault().language
-                .takeIf { it in MessageTranslator.supportedLanguageCodes && it != "en" } ?: "bn"
+            savedCode?.takeIf { it in MessageTranslator.supportedLanguageCodes && it != "en" }
+                ?: java.util.Locale.getDefault().language
+                    .takeIf { it in MessageTranslator.supportedLanguageCodes && it != "en" }
+                ?: "bn"
         )
     }
     var readLanguageMenuExpanded by remember { mutableStateOf(false) }
@@ -4670,6 +4676,7 @@ fun RemoteCommunicationScreen(
                                 text = { Text(name) },
                                 onClick = {
                                     readLanguageCode = code
+                                    messageLanguagePreferences.edit().putString("message_read_language", code).apply()
                                     translatedMessages = emptyMap()
                                     readLanguageMenuExpanded = false
                                 }
