@@ -41,6 +41,7 @@ class RemoteCommunicationRepository(
                 lastMessageAt = x.optString("last_message_at").takeUnless { it == "null" }
                     ?: x.optString("updated_at", ""),
                 unreadCount = x.optInt("unread_count"),
+                messageCount = x.optInt("message_count"),
                 participantPhotoPath = x.optString("participant_photo_path")
                     .takeUnless { it.isBlank() || it == "null" }
             )
@@ -414,6 +415,7 @@ data class RemoteConversation(
     val lastMessage: String,
     val lastMessageAt: String,
     val unreadCount: Int,
+    val messageCount: Int = 0,
     val participantPhotoPath: String? = null
 )
 
