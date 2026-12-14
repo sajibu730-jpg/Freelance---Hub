@@ -4887,7 +4887,7 @@ fun RemoteCommunicationScreen(
             title = { Text("Message options") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (target.senderId == activeConversation?.participantId && !target.deleted) {
+                    if (!target.deleted) {
                         Text("View message language")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(
