@@ -4570,12 +4570,18 @@ fun RemoteCommunicationScreen(
                                 maxLines = 1
                             )
                             if (conversation.unreadCount > 0) {
-                                Text(
-                                    "${conversation.unreadCount}",
-                                    modifier = Modifier.padding(top = 3.dp),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-                                    color = androidx.compose.ui.graphics.Color.White
-                                )
+                                Surface(
+                                    shape = androidx.compose.foundation.shape.CircleShape,
+                                    color = androidx.compose.ui.graphics.Color(0xFF246BFD),
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    Text(
+                                        "${conversation.unreadCount}",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                                        color = androidx.compose.ui.graphics.Color.White
+                                    )
+                                }
                             }
                         }
                         Text("›", color = androidx.compose.ui.graphics.Color(0xFF718096),
