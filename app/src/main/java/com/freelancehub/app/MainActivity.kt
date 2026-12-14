@@ -4358,28 +4358,43 @@ fun RemoteCommunicationScreen(
             .onSuccess { myUserId = it.id }
     }
 
-    // Message screens intentionally do not fetch or display participant profile photos.
-    LaunchedEffect(selected?.id) {
-        participantProfile = null
-        participantPhoto = null
-        conversationPhotos = emptyMap()
-    }
-
-    LaunchedEffect(repo, initialConversationId) {
+    // Preload inbox participant photos before showing the conversation list.
+    // No photo spinner or separate loading UI is displayed.
+    LaunchedEffect(repo, accountRepo, initialConversationId) {
         if (repo == null) return@LaunchedEffect
         MessageTranslator.prepareForBengali()
         loading = true
         error = ""
-        runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
-            .onSuccess { c ->
-                conversations = c
-                if (!initialConversationId.isNullOrBlank()) {
-                    selected = c.firstOrNull { it.id == initialConversationId }
-                    if (selected == null) error = "That conversation is not available for this account."
-                }
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val loadedConversations = repo.listConversations()
+                val account = accountRepo
+                val photos = if (account == null) emptyMap() else loadedConversations.mapNotNull { conversation ->
+                    val path = conversation.participantPhotoPath?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val bitmap = runCatching {
+                        val bytes = account.downloadProfilePhoto(path)
+                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }.getOrNull()
+                    bitmap?.let { conversation.id to it }
+                }.toMap()
+                loadedConversations to photos
             }
-            .onFailure { error = it.message ?: "Unable to load communication data." }
+        }.onSuccess { (loadedConversations, photos) ->
+            conversationPhotos = photos
+            conversations = loadedConversations
+            if (!initialConversationId.isNullOrBlank()) {
+                selected = loadedConversations.firstOrNull { it.id == initialConversationId }
+                if (selected == null) error = "That conversation is not available for this account."
+            }
+        }.onFailure { error = it.message ?: "Unable to load communication data." }
         loading = false
+    }
+
+    var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(selected?.id) {
+        participantProfile = null
+        participantPhoto = null
+        timeVisibleForMessageId = null
     }
 
     LaunchedEffect(selected?.id) { onConversationOpenChange?.invoke(selected != null) }
@@ -4486,6 +4501,25 @@ fun RemoteCommunicationScreen(
                         Modifier.fillMaxWidth().padding(14.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
+                        val inboxPhoto = conversationPhotos[conversation.id]
+                        if (inboxPhoto != null) {
+                            androidx.compose.foundation.Image(
+                                bitmap = inboxPhoto.asImageBitmap(),
+                                contentDescription = "Profile photo",
+                                modifier = Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            )
+                        } else {
+                            Surface(
+                                shape = androidx.compose.foundation.shape.CircleShape,
+                                color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                    Text(conversation.participantName.firstOrNull()?.uppercase() ?: "M",
+                                        style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
+                        }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(conversation.participantName.ifBlank { "Freelance Hub member" },
@@ -4496,6 +4530,11 @@ fun RemoteCommunicationScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = androidx.compose.ui.graphics.Color(0xFF718096),
                                 maxLines = 1
+                            )
+                            Text(
+                                "${conversation.messageCount} messages",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = androidx.compose.ui.graphics.Color(0xFF718096)
                             )
                             if (conversation.unreadCount > 0) {
                                 Text(
@@ -4542,7 +4581,7 @@ fun RemoteCommunicationScreen(
                     )
                     val mine = message.senderId == myUserId
                     Column(Modifier.fillMaxWidth()) {
-                    if (showTime) {
+                    if (showTime || timeVisibleForMessageId == message.id) {
                         Text(
                             formatMessageTimeLabel(message.createdAt),
                             modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
@@ -4567,7 +4606,15 @@ fun RemoteCommunicationScreen(
                             ),
                             color = if (mine) androidx.compose.ui.graphics.Color(0xFF246BFD) else androidx.compose.ui.graphics.Color(0xFFEAF0F8),
                             modifier = Modifier.widthIn(max = 280.dp).wrapContentWidth().combinedClickable(
-                                onClick = { },
+                                onClick = {
+                                    if (showTime) {
+                                        // The first message / 30-minute break timestamp remains visible.
+                                        timeVisibleForMessageId = null
+                                    } else {
+                                        timeVisibleForMessageId =
+                                            if (timeVisibleForMessageId == message.id) null else message.id
+                                    }
+                                },
                                 onLongClick = { if (!message.deleted) messageActionTarget = message }
                             )
                         ) {
