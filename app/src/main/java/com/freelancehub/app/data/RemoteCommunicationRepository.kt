@@ -317,7 +317,7 @@ class RemoteCommunicationRepository(
     fun listNotifications(limit: Int = 50, cursor: String? = null): List<RemoteNotification> {
         require(limit in 1..50)
         val token = requireAccessToken()
-        val path = "/rest/v1/notifications?select=id,title,body,created_at,is_read,read_at,notification_type,target_type,target_id" +
+        val path = "/rest/v1/notifications?select=id,title,body,created_at,is_read,read_at,notification_type,target_type,target_id,actor_id" +
             "&order=created_at.desc&limit=$limit"
         val rows = JSONArray(String(
             client.readJsonResponse(client.openGet(path, token)),
@@ -334,7 +334,8 @@ class RemoteCommunicationRepository(
                 read = x.optBoolean("is_read", false),
                 notificationType = x.optString("notification_type", ""),
                 targetType = x.optString("target_type", ""),
-                targetId = x.optString("target_id", "").takeIf { it.isNotBlank() && it != "null" }
+                targetId = x.optString("target_id", "").takeIf { it.isNotBlank() && it != "null" },
+                actorId = x.optString("actor_id", "").takeIf { it.isNotBlank() && it != "null" }
             )
         }
     }
@@ -463,5 +464,6 @@ data class RemoteNotification(
     val read: Boolean,
     val notificationType: String = "",
     val targetType: String = "",
-    val targetId: String? = null
+    val targetId: String? = null,
+    val actorId: String? = null
 )

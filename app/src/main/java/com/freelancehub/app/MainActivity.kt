@@ -58,6 +58,7 @@ class MainActivity:ComponentActivity(){
     private lateinit var playUpdateManager: PlayUpdateManager
     private lateinit var activityAuthService: com.freelancehub.app.auth.AuthService
     private val presenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val presenceOfflineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var presenceHeartbeatJob: CoroutineJob? = null
     @Volatile private var startupReady = false
 
@@ -69,8 +70,13 @@ class MainActivity:ComponentActivity(){
         presenceHeartbeatJob?.cancel()
         presenceHeartbeatJob = presenceScope.launch {
             while (true) {
-                runCatching { presence.heartbeat() }
-                delay(30_000L)
+                val heartbeatSucceeded = runCatching { presence.heartbeat() }
+                    .onFailure {
+                        android.util.Log.w("FreelanceHubPresence", "Presence heartbeat failed", it)
+                    }
+                    .getOrDefault(false)
+                // Retry quickly while the session/token is still becoming ready.
+                delay(if (heartbeatSucceeded) 30_000L else 5_000L)
             }
         }
     }
@@ -81,7 +87,10 @@ class MainActivity:ComponentActivity(){
         if (!config.isConfigured()) return
         val store = TokenStore(applicationContext)
         val presence = RemotePresenceRepository(SecureApiClient(config)) { store.readAccessToken() }
-        presenceScope.launch { runCatching { presence.markOffline() } }
+        presenceOfflineScope.launch {
+            runCatching { presence.markOffline() }
+                .onFailure { android.util.Log.w("FreelanceHubPresence", "Mark-offline request failed", it) }
+        }
     }
 
     override fun onCreate(b:Bundle?){
@@ -105,7 +114,7 @@ class MainActivity:ComponentActivity(){
     }
     override fun onDestroy() {
         presenceHeartbeatJob?.cancel()
-        presenceScope.cancel()
+        // Keep the independent one-shot offline request alive if Android destroys the Activity immediately.
         super.onDestroy()
     }
     override fun onStart(){
@@ -115,21 +124,41 @@ class MainActivity:ComponentActivity(){
     }
 }
 
-private fun formatPresenceStatus(presence: RemoteUserPresence?): String {
+private fun parsePresenceInstant(value: String): java.time.Instant? =
+    runCatching { java.time.Instant.parse(value) }
+        .recoverCatching { java.time.OffsetDateTime.parse(value).toInstant() }
+        .recoverCatching {
+            java.time.LocalDateTime.parse(value)
+                .toInstant(java.time.ZoneOffset.UTC)
+        }
+        .getOrNull()
+
+private fun formatPresenceStatus(presence: RemoteUserPresence?, nowElapsedRealtimeMs: Long): String {
     if (presence == null) return "Checking status…"
     if (presence.isOnline) return "Online"
     val lastSeen = presence.lastSeenAt ?: return "Offline"
+    val serverNow = presence.serverNowAt ?: return "Last seen time unavailable"
+    val parsedLastSeen = parsePresenceInstant(lastSeen)
+        ?: return "Last seen time unavailable"
+    val parsedServerNow = parsePresenceInstant(serverNow)
+        ?: return "Last seen time unavailable"
     val elapsed = runCatching {
-        java.time.Duration.between(
-            java.time.Instant.parse(lastSeen),
-            java.time.Instant.now()
-        ).seconds.coerceAtLeast(0)
-    }.getOrDefault(0L)
+        val serverAgeSeconds = java.time.Duration.between(
+            parsedLastSeen,
+            parsedServerNow
+        ).seconds
+        val timeSinceFetchSeconds = (
+            nowElapsedRealtimeMs - presence.receivedElapsedRealtimeMs
+        ).coerceAtLeast(0L) / 1_000L
+        (serverAgeSeconds + timeSinceFetchSeconds).coerceAtLeast(0L)
+    }.getOrElse { return "Last seen time unavailable" }
+    val minutes = ((elapsed + 59L) / 60L).coerceAtLeast(1L)
+    val hours = (elapsed + 3_599L) / 3_600L
+    val days = (elapsed + 86_399L) / 86_400L
     return when {
-        elapsed < 60L -> "Last seen just now"
-        elapsed < 3_600L -> "Last seen ${elapsed / 60L} min ago"
-        elapsed < 86_400L -> "Last seen ${elapsed / 3_600L} hr ago"
-        else -> "Last seen ${elapsed / 86_400L} day ago"
+        elapsed < 3_600L -> "Last seen ${minutes} ${if (minutes == 1L) "minute" else "minutes"} ago"
+        elapsed < 86_400L -> "Last seen ${hours} ${if (hours == 1L) "hour" else "hours"} ago"
+        else -> "Last seen ${days} ${if (days == 1L) "day" else "days"} ago"
     }
 }
 @Composable fun FreelanceHubApp(repo:AppRepository, onStartupReady:()->Unit){
@@ -4247,6 +4276,13 @@ fun RemoteCommunicationScreen(
         } else null
     }
     var participantPresence by remember { mutableStateOf<RemoteUserPresence?>(null) }
+    var presenceClock by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000L)
+            presenceClock = android.os.SystemClock.elapsedRealtime()
+        }
+    }
     var myUserId by remember { mutableStateOf("") }
     var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -4254,14 +4290,6 @@ fun RemoteCommunicationScreen(
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
-    val translationLanguages = remember {
-        MessageTranslator.supportedLanguageCodes.filter { it != "en" }.map { code ->
-            val locale = java.util.Locale.forLanguageTag(code)
-            code to (locale.getDisplayLanguage(java.util.Locale.getDefault()).ifBlank {
-                locale.getDisplayLanguage(java.util.Locale.ENGLISH)
-            })
-        }.sortedBy { it.second.lowercase(java.util.Locale.ROOT) }
-    }
     val messageLanguagePreferences = remember {
         context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
     }
@@ -4274,7 +4302,6 @@ fun RemoteCommunicationScreen(
                 ?: "bn"
         )
     }
-    var readLanguageMenuExpanded by remember { mutableStateOf(false) }
     var translatedMessages by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var translatingMessageIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var clientFirstMessageSent by remember { mutableStateOf(false) }
@@ -4282,6 +4309,7 @@ fun RemoteCommunicationScreen(
     var body by remember { mutableStateOf("") }
     var showComposerEmojiPicker by remember { mutableStateOf(false) }
     var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var showMessageLanguageDialog by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var editBody by remember { mutableStateOf("") }
     var pendingAttachmentBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -4426,7 +4454,6 @@ fun RemoteCommunicationScreen(
     LaunchedEffect(selected?.id) {
         translatedMessages = emptyMap()
         translatingMessageIds = emptySet()
-        readLanguageMenuExpanded = false
     }
 
     var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
@@ -4461,9 +4488,9 @@ fun RemoteCommunicationScreen(
             }.onSuccess {
                 participantPresence = it
             }.onFailure {
-                participantPresence = RemoteUserPresence(isOnline = false, lastSeenAt = null)
+                participantPresence = RemoteUserPresence(isOnline = false, lastSeenAt = null, serverNowAt = null, receivedElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime())
             }
-            delay(30_000L)
+            delay(5_000L)
         }
     }
 
@@ -4565,7 +4592,7 @@ fun RemoteCommunicationScreen(
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                     )
                     Text(
-                        formatPresenceStatus(participantPresence),
+                        formatPresenceStatus(participantPresence, presenceClock),
                         color = if (participantPresence?.isOnline == true)
                             androidx.compose.ui.graphics.Color(0xFF16834A)
                         else androidx.compose.ui.graphics.Color(0xFF718096),
@@ -4652,39 +4679,6 @@ fun RemoteCommunicationScreen(
                 }
             }
             val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    "Translate received messages into:",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = androidx.compose.ui.graphics.Color(0xFF718096)
-                )
-                Box {
-                    TextButton(onClick = { readLanguageMenuExpanded = true }) {
-                        val languageName = translationLanguages.firstOrNull { it.first == readLanguageCode }?.second ?: "Bengali"
-                        Text(languageName + " ▾", color = androidx.compose.ui.graphics.Color(0xFF246BFD))
-                    }
-                    DropdownMenu(
-                        expanded = readLanguageMenuExpanded,
-                        onDismissRequest = { readLanguageMenuExpanded = false }
-                    ) {
-                        translationLanguages.forEach { (code, name) ->
-                            DropdownMenuItem(
-                                text = { Text(name) },
-                                onClick = {
-                                    readLanguageCode = code
-                                    messageLanguagePreferences.edit().putString("message_read_language", code).apply()
-                                    translatedMessages = emptyMap()
-                                    readLanguageMenuExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-            }
             LazyColumn(
                 state = messageListState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -4759,45 +4753,11 @@ fun RemoteCommunicationScreen(
                                         }
                                     }
                                     Text(message.body, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49), fontSize = 18.sp)
-                                    if (!mine && message.body.isNotBlank()) {
-                                        val translatedText = translatedMessages[message.id]
-                                        TextButton(
-                                            enabled = message.id !in translatingMessageIds,
-                                            onClick = {
-                                                if (translatedText != null) {
-                                                    translatedMessages = translatedMessages - message.id
-                                                } else {
-                                                    translatingMessageIds = translatingMessageIds + message.id
-                                                    scope.launch {
-                                                        runCatching {
-                                                            withContext(Dispatchers.IO) {
-                                                                MessageTranslator.translateFromEnglish(message.body, readLanguageCode)
-                                                            }
-                                                        }.onSuccess { result ->
-                                                            translatedMessages = translatedMessages + (message.id to result)
-                                                        }.onFailure { failure ->
-                                                            error = failure.message ?: "Unable to translate this message."
-                                                        }
-                                                        translatingMessageIds = translatingMessageIds - message.id
-                                                    }
-                                                }
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
-                                        ) {
-                                            Text(
-                                                when {
-                                                    message.id in translatingMessageIds -> "Translating…"
-                                                    translatedText != null -> "Hide translation"
-                                                    else -> "Translate to " + (translationLanguages.firstOrNull { it.first == readLanguageCode }?.second ?: "Bengali")
-                                                },
-                                                color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF246BFD),
-                                                style = MaterialTheme.typography.labelMedium
-                                            )
-                                        }
-                                        translatedText?.let {
+                                    if (!mine) {
+                                        translatedMessages[message.id]?.let {
                                             Text(
                                                 it,
-                                                color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .92f) else androidx.compose.ui.graphics.Color(0xFF172B49),
+                                                color = androidx.compose.ui.graphics.Color(0xFF172B49),
                                                 fontSize = 17.sp
                                             )
                                         }
@@ -4963,9 +4923,22 @@ fun RemoteCommunicationScreen(
             onDismissRequest = { if (!messageActionBusy) messageActionTarget = null },
             title = { Text("Message options") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("React to this message")
-                    // Match the server-side allowed reaction values exactly.
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (!target.deleted) {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !messageActionBusy,
+                            onClick = { showMessageLanguageDialog = true }
+                        ) { Text("View message language", modifier = Modifier.fillMaxWidth()) }
+                    }
+                    Text(
+                        "React to this message",
+                        modifier = Modifier.padding(start = 12.dp, top = 8.dp),
+                        style = MaterialTheme.typography.labelMedium
+                    )
                     val reactionEmojis = listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉", "👏", "🥰", "💯", "🤔")
                     androidx.compose.foundation.lazy.LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -4973,7 +4946,7 @@ fun RemoteCommunicationScreen(
                     ) {
                         items(reactionEmojis) { emoji ->
                             TextButton(
-                                enabled = !messageActionBusy,
+                                enabled = !messageActionBusy && !target.deleted,
                                 onClick = {
                                     messageActionBusy = true
                                     val previousMessages = messages
@@ -4998,35 +4971,31 @@ fun RemoteCommunicationScreen(
                                         messageActionBusy = false
                                     }
                                 }
-                            ) { Text(emoji, fontSize = 26.sp) }
+                            ) { Text(emoji, fontSize = 24.sp) }
                         }
                     }
-                    Text("Choose Reply to respond to this specific message.")
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !messageActionBusy && !target.deleted,
-                    onClick = {
-                        replyTarget = target
-                        messageActionTarget = null
+                    if (!target.deleted) {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !messageActionBusy,
+                            onClick = {
+                                replyTarget = target
+                                messageActionTarget = null
+                            }
+                        ) { Text("Reply to this message", modifier = Modifier.fillMaxWidth()) }
                     }
-                ) { Text("Reply") }
-            },
-            dismissButton = {
-                Row {
                     if (activeConversation != null && target.senderId != activeConversation.participantId && !target.deleted) {
                         TextButton(
+                            modifier = Modifier.fillMaxWidth(),
                             enabled = !messageActionBusy,
                             onClick = {
                                 editBody = target.body
                                 editTarget = target
                                 messageActionTarget = null
                             }
-                        ) { Text("Edit") }
-                    }
-                    if (activeConversation != null && target.senderId != activeConversation.participantId && !target.deleted) {
+                        ) { Text("Edit", modifier = Modifier.fillMaxWidth()) }
                         TextButton(
+                            modifier = Modifier.fillMaxWidth(),
                             enabled = !messageActionBusy,
                             onClick = {
                                 messageActionBusy = true
@@ -5040,12 +5009,70 @@ fun RemoteCommunicationScreen(
                                     messageActionBusy = false
                                 }
                             }
-                        ) { Text("Delete") }
+                        ) { Text("Delete", modifier = Modifier.fillMaxWidth()) }
                     }
-                    TextButton(enabled = !messageActionBusy, onClick = { messageActionTarget = null }) { Text("Close") }
+                    TextButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !messageActionBusy,
+                        onClick = { messageActionTarget = null }
+                    ) { Text("Close", modifier = Modifier.fillMaxWidth()) }
                 }
-            }
+            },
+            confirmButton = {},
+            dismissButton = {}
         )
+        if (showMessageLanguageDialog) {
+            AlertDialog(
+                onDismissRequest = { showMessageLanguageDialog = false },
+                title = { Text("View message language") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !messageActionBusy,
+                            onClick = {
+                                translatedMessages = translatedMessages - target.id
+                                showMessageLanguageDialog = false
+                                messageActionTarget = null
+                            }
+                        ) { Text("English", modifier = Modifier.fillMaxWidth()) }
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !messageActionBusy && target.id !in translatingMessageIds,
+                            onClick = {
+                                showMessageLanguageDialog = false
+                                messageActionTarget = null
+                                if (!translatedMessages.containsKey(target.id)) {
+                                    translatingMessageIds = translatingMessageIds + target.id
+                                    scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                MessageTranslator.translateFromEnglish(target.body, readLanguageCode)
+                                            }
+                                        }.onSuccess { result ->
+                                            translatedMessages = translatedMessages + (target.id to result)
+                                        }.onFailure { failure ->
+                                            error = failure.message ?: "Unable to translate this message."
+                                        }
+                                        translatingMessageIds = translatingMessageIds - target.id
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(
+                                java.util.Locale.forLanguageTag(readLanguageCode)
+                                    .getDisplayLanguage(java.util.Locale.getDefault())
+                                    .ifBlank { "My language" },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showMessageLanguageDialog = false }) { Text("Close") }
+                }
+            )
+        }
     }
 
     editTarget?.let { target ->
@@ -5198,6 +5225,13 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
         } else null
     }
     var notifications by remember { mutableStateOf<List<RemoteNotification>>(emptyList()) }
+    val accountRepo = remember(config) {
+        if (config.isConfigured()) RemoteAccountRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
+    var notificationActors by remember { mutableStateOf<Map<String, RemotePublicProfile>>(emptyMap()) }
+    var notificationActorPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var busyNotificationId by remember { mutableStateOf<String?>(null) }
@@ -5225,9 +5259,35 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
         loading = true
         error = ""
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { repo.listNotifications() } }
-                .onSuccess { notifications = it }
-                .onFailure { error = it.message ?: "Unable to load notifications." }
+            runCatching {
+                val loadedNotifications = withContext(Dispatchers.IO) { repo.listNotifications() }
+                // Resolve every sender's name and photo before publishing the list.
+                // Opening a notification therefore uses already-prepared data.
+                val account = accountRepo
+                if (account != null) {
+                    val pendingActorIds = loadedNotifications.mapNotNull { it.actorId }
+                        .distinct()
+                        .filter { it !in notificationActors }
+                    val loadedProfiles = mutableMapOf<String, RemotePublicProfile>()
+                    val loadedPhotos = mutableMapOf<String, android.graphics.Bitmap>()
+                    withContext(Dispatchers.IO) {
+                        pendingActorIds.forEach { actorId ->
+                            runCatching { account.getPublicProfile(actorId) }.onSuccess { profile ->
+                                loadedProfiles[actorId] = profile
+                                profile.photoPath?.takeIf { it.isNotBlank() }?.let { photoPath ->
+                                    runCatching {
+                                        val bytes = account.downloadProfilePhoto(photoPath)
+                                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                    }.getOrNull()?.let { loadedPhotos[actorId] = it }
+                                }
+                            }
+                        }
+                    }
+                    if (loadedProfiles.isNotEmpty()) notificationActors = notificationActors + loadedProfiles
+                    if (loadedPhotos.isNotEmpty()) notificationActorPhotos = notificationActorPhotos + loadedPhotos
+                }
+                notifications = loadedNotifications
+            }.onFailure { error = it.message ?: "Unable to load notifications." }
             loading = false
         }
     }
@@ -5280,17 +5340,38 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                 ) {
                     Column(Modifier.fillMaxWidth().padding(18.dp)) {
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            androidx.compose.foundation.Image(
-                                painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_launcher),
-                                contentDescription = "Freelance Hub logo",
-                                modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                            )
+                            val actorId = selectedNotification!!.actorId
+                            val actorProfile = actorId?.let { notificationActors[it] }
+                            val actorPhoto = actorId?.let { notificationActorPhotos[it] }
+                            if (actorPhoto != null) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = actorPhoto.asImageBitmap(),
+                                    contentDescription = actorProfile?.displayName ?: "Sender profile photo",
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.size(46.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                )
+                            } else {
+                                Surface(
+                                    modifier = Modifier.size(46.dp),
+                                    shape = androidx.compose.foundation.shape.CircleShape,
+                                    color = androidx.compose.ui.graphics.Color(0xFFE3EAF5)
+                                ) {
+                                    Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                        Text(actorProfile?.displayName?.firstOrNull()?.uppercase() ?: "FH")
+                                    }
+                                }
+                            }
                             Spacer(Modifier.width(10.dp))
-                            Text(
-                                selectedNotification!!.title,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = ink
-                            )
+                            Column(Modifier.weight(1f)) {
+                                actorProfile?.displayName?.takeIf { it.isNotBlank() }?.let {
+                                    Text(it, style = MaterialTheme.typography.titleMedium, color = ink)
+                                }
+                                Text(
+                                    selectedNotification!!.title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = ink
+                                )
+                            }
                         }
                         Spacer(Modifier.height(14.dp))
                         Text(selectedNotification!!.message, color = ink, style = MaterialTheme.typography.bodyLarge)
@@ -5382,12 +5463,30 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                                         verticalAlignment = androidx.compose.ui.Alignment.Top,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        androidx.compose.foundation.Image(
-                                            painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_launcher),
-                                            contentDescription = "Freelance Hub logo",
-                                            modifier = Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                        )
+                                        val actorProfile = notification.actorId?.let { notificationActors[it] }
+                                        val actorPhoto = notification.actorId?.let { notificationActorPhotos[it] }
+                                        if (actorPhoto != null) {
+                                            androidx.compose.foundation.Image(
+                                                bitmap = actorPhoto.asImageBitmap(),
+                                                contentDescription = actorProfile?.displayName ?: "Sender profile photo",
+                                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                                modifier = Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                            )
+                                        } else {
+                                            Surface(
+                                                modifier = Modifier.size(44.dp),
+                                                shape = androidx.compose.foundation.shape.CircleShape,
+                                                color = androidx.compose.ui.graphics.Color(0xFFE3EAF5)
+                                            ) {
+                                                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                                    Text(actorProfile?.displayName?.firstOrNull()?.uppercase() ?: "FH", color = ink)
+                                                }
+                                            }
+                                        }
                                         Column(Modifier.weight(1f)) {
+                                            actorProfile?.displayName?.takeIf { it.isNotBlank() }?.let { senderName ->
+                                                Text(senderName, style = MaterialTheme.typography.labelLarge, color = if (notification.read) ink else androidx.compose.ui.graphics.Color.White)
+                                            }
                                             Text(notification.title, style = MaterialTheme.typography.titleMedium, color = if (notification.read) ink else androidx.compose.ui.graphics.Color.White)
                                             Spacer(Modifier.height(3.dp))
                                             Text(notification.message, color = if (notification.read) ink else androidx.compose.ui.graphics.Color.White)
@@ -6480,6 +6579,28 @@ private fun RemoteUserReportSettingsScreen(back: () -> Unit) {
 
 @Composable
 fun RemoteSettingsScreen(account: RemoteAccountRepository, auth: com.freelancehub.app.auth.AuthService, back: () -> Unit) {
+    val context = LocalContext.current
+    val languagePreferences = remember {
+        context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
+    }
+    val messageLanguages = remember {
+        MessageTranslator.supportedLanguageCodes.filter { it != "en" }.map { code ->
+            val locale = java.util.Locale.forLanguageTag(code)
+            code to (locale.getDisplayLanguage(java.util.Locale.getDefault()).ifBlank {
+                locale.getDisplayLanguage(java.util.Locale.ENGLISH)
+            })
+        }.sortedBy { it.second.lowercase(java.util.Locale.ROOT) }
+    }
+    var selectedMessageLanguage by remember {
+        val saved = languagePreferences.getString("message_read_language", null)
+        mutableStateOf(
+            saved?.takeIf { it in MessageTranslator.supportedLanguageCodes && it != "en" }
+                ?: java.util.Locale.getDefault().language
+                    .takeIf { it in MessageTranslator.supportedLanguageCodes && it != "en" }
+                ?: "bn"
+        )
+    }
+    var languageMenuExpanded by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf<RemoteAccount?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
@@ -6616,6 +6737,43 @@ fun RemoteSettingsScreen(account: RemoteAccountRepository, auth: com.freelancehu
                     Icon(Icons.Filled.Security, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("Open Security Center")
+                }
+            }
+        }
+
+        ElevatedCard(
+            Modifier.fillMaxWidth(),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            colors = CardDefaults.elevatedCardColors(containerColor = androidx.compose.ui.graphics.Color.White)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Message language", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFF102A56))
+                Text("Choose the language used when translating messages from English. Open a message in Inbox and press and hold it to choose English or your selected language.", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF65748B))
+                Box {
+                    OutlinedButton(onClick = { languageMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(messageLanguages.firstOrNull { it.first == selectedMessageLanguage }?.second ?: "Bengali")
+                        Spacer(Modifier.weight(1f))
+                        Icon(Icons.Filled.ArrowDropDown, contentDescription = "Choose message language")
+                    }
+                    DropdownMenu(
+                        expanded = languageMenuExpanded,
+                        onDismissRequest = { languageMenuExpanded = false },
+                        modifier = Modifier.heightIn(max = 360.dp)
+                    ) {
+                        messageLanguages.forEach { (code, name) ->
+                            DropdownMenuItem(
+                                text = { Text(name) },
+                                leadingIcon = {
+                                    if (code == selectedMessageLanguage) Icon(Icons.Filled.Check, contentDescription = "Selected")
+                                },
+                                onClick = {
+                                    selectedMessageLanguage = code
+                                    languagePreferences.edit().putString("message_read_language", code).apply()
+                                    languageMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
