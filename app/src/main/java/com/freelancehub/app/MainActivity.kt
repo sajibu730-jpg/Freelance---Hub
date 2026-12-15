@@ -124,15 +124,28 @@ class MainActivity:ComponentActivity(){
     }
 }
 
+private fun parsePresenceInstant(value: String): java.time.Instant? =
+    runCatching { java.time.Instant.parse(value) }
+        .recoverCatching { java.time.OffsetDateTime.parse(value).toInstant() }
+        .recoverCatching {
+            java.time.LocalDateTime.parse(value)
+                .toInstant(java.time.ZoneOffset.UTC)
+        }
+        .getOrNull()
+
 private fun formatPresenceStatus(presence: RemoteUserPresence?, nowElapsedRealtimeMs: Long): String {
     if (presence == null) return "Checking status…"
     if (presence.isOnline) return "Online"
     val lastSeen = presence.lastSeenAt ?: return "Offline"
     val serverNow = presence.serverNowAt ?: return "Last seen time unavailable"
+    val parsedLastSeen = parsePresenceInstant(lastSeen)
+        ?: return "Last seen time unavailable"
+    val parsedServerNow = parsePresenceInstant(serverNow)
+        ?: return "Last seen time unavailable"
     val elapsed = runCatching {
         val serverAgeSeconds = java.time.Duration.between(
-            java.time.Instant.parse(lastSeen),
-            java.time.Instant.parse(serverNow)
+            parsedLastSeen,
+            parsedServerNow
         ).seconds
         val timeSinceFetchSeconds = (
             nowElapsedRealtimeMs - presence.receivedElapsedRealtimeMs
