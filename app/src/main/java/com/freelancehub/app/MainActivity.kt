@@ -124,18 +124,21 @@ class MainActivity:ComponentActivity(){
     }
 }
 
-private fun formatPresenceStatus(presence: RemoteUserPresence?, nowMillis: Long): String {
+private fun formatPresenceStatus(presence: RemoteUserPresence?, nowElapsedRealtimeMs: Long): String {
     if (presence == null) return "Checking status…"
     if (presence.isOnline) return "Online"
     val lastSeen = presence.lastSeenAt ?: return "Offline"
+    val serverNow = presence.serverNowAt ?: return "Last seen time unavailable"
     val elapsed = runCatching {
-        java.time.Duration.between(
+        val serverAgeSeconds = java.time.Duration.between(
             java.time.Instant.parse(lastSeen),
-            java.time.Instant.ofEpochMilli(nowMillis)
-        ).seconds.coerceAtLeast(0)
-    }.getOrDefault(0L)
-    // Round elapsed time upward so the label advances as soon as the next
-    // minute/hour/day begins instead of remaining at "1 minute" for nearly two.
+            java.time.Instant.parse(serverNow)
+        ).seconds
+        val timeSinceFetchSeconds = (
+            nowElapsedRealtimeMs - presence.receivedElapsedRealtimeMs
+        ).coerceAtLeast(0L) / 1_000L
+        (serverAgeSeconds + timeSinceFetchSeconds).coerceAtLeast(0L)
+    }.getOrElse { return "Last seen time unavailable" }
     val minutes = ((elapsed + 59L) / 60L).coerceAtLeast(1L)
     val hours = (elapsed + 3_599L) / 3_600L
     val days = (elapsed + 86_399L) / 86_400L
@@ -4260,11 +4263,11 @@ fun RemoteCommunicationScreen(
         } else null
     }
     var participantPresence by remember { mutableStateOf<RemoteUserPresence?>(null) }
-    var presenceClock by remember { mutableStateOf(System.currentTimeMillis()) }
+    var presenceClock by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(5_000L)
-            presenceClock = System.currentTimeMillis()
+            presenceClock = android.os.SystemClock.elapsedRealtime()
         }
     }
     var myUserId by remember { mutableStateOf("") }
@@ -4472,7 +4475,7 @@ fun RemoteCommunicationScreen(
             }.onSuccess {
                 participantPresence = it
             }.onFailure {
-                participantPresence = RemoteUserPresence(isOnline = false, lastSeenAt = null)
+                participantPresence = RemoteUserPresence(isOnline = false, lastSeenAt = null, serverNowAt = null, receivedElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime())
             }
             delay(5_000L)
         }
