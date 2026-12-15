@@ -7,7 +7,9 @@ import java.nio.charset.StandardCharsets
 
 data class RemoteUserPresence(
     val isOnline: Boolean,
-    val lastSeenAt: String?
+    val lastSeenAt: String?,
+    val serverNowAt: String?,
+    val receivedElapsedRealtimeMs: Long
 )
 
 /** Authenticated presence API. Raw presence rows are never exposed to the client. */
@@ -26,7 +28,7 @@ class RemotePresenceRepository(
             .toString().toByteArray(StandardCharsets.UTF_8)
         val bytes = client.readJsonResponse(
             client.openJsonPost(
-                "/rest/v1/rpc/get_conversation_presence",
+                "/rest/v1/rpc/get_conversation_presence_v2",
                 payload,
                 token,
                 SecureApiClient.newIdempotencyKey()
@@ -34,11 +36,14 @@ class RemotePresenceRepository(
         )
         val rows = JSONArray(String(bytes, StandardCharsets.UTF_8))
         val row = rows.optJSONObject(0)
-            ?: return RemoteUserPresence(isOnline = false, lastSeenAt = null)
+            ?: return RemoteUserPresence(isOnline = false, lastSeenAt = null, serverNowAt = null, receivedElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime())
         return RemoteUserPresence(
             isOnline = row.optBoolean("is_online", false),
             lastSeenAt = row.optString("last_seen_at")
-                .takeIf { it.isNotBlank() && it != "null" }
+                .takeIf { it.isNotBlank() && it != "null" },
+            serverNowAt = row.optString("server_now")
+                .takeIf { it.isNotBlank() && it != "null" },
+            receivedElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime()
         )
     }
 
