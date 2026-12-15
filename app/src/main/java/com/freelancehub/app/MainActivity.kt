@@ -4284,6 +4284,7 @@ fun RemoteCommunicationScreen(
     var body by remember { mutableStateOf("") }
     var showComposerEmojiPicker by remember { mutableStateOf(false) }
     var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var showMessageLanguageDialog by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var editBody by remember { mutableStateOf("") }
     var pendingAttachmentBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -4897,50 +4898,22 @@ fun RemoteCommunicationScreen(
             onDismissRequest = { if (!messageActionBusy) messageActionTarget = null },
             title = { Text("Message options") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     if (!target.deleted) {
-                        Text("View message language")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(
-                                enabled = !messageActionBusy,
-                                onClick = {
-                                    translatedMessages = translatedMessages - target.id
-                                    messageActionTarget = null
-                                }
-                            ) { Text("English") }
-                            TextButton(
-                                enabled = !messageActionBusy && target.id !in translatingMessageIds,
-                                onClick = {
-                                    messageActionTarget = null
-                                    if (translatedMessages.containsKey(target.id)) {
-                                        translatedMessages = translatedMessages - target.id
-                                    } else {
-                                        translatingMessageIds = translatingMessageIds + target.id
-                                        scope.launch {
-                                            runCatching {
-                                                withContext(Dispatchers.IO) {
-                                                    MessageTranslator.translateFromEnglish(target.body, readLanguageCode)
-                                                }
-                                            }.onSuccess { result ->
-                                                translatedMessages = translatedMessages + (target.id to result)
-                                            }.onFailure { failure ->
-                                                error = failure.message ?: "Unable to translate this message."
-                                            }
-                                            translatingMessageIds = translatingMessageIds - target.id
-                                        }
-                                    }
-                                }
-                            ) {
-                                Text(
-                                    java.util.Locale.forLanguageTag(readLanguageCode)
-                                        .getDisplayLanguage(java.util.Locale.getDefault())
-                                        .ifBlank { "Selected language" }
-                                )
-                            }
-                        }
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !messageActionBusy,
+                            onClick = { showMessageLanguageDialog = true }
+                        ) { Text("View message language", modifier = Modifier.fillMaxWidth()) }
                     }
-                    Text("React to this message")
-                    // Match the server-side allowed reaction values exactly.
+                    Text(
+                        "React to this message",
+                        modifier = Modifier.padding(start = 12.dp, top = 8.dp),
+                        style = MaterialTheme.typography.labelMedium
+                    )
                     val reactionEmojis = listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉", "👏", "🥰", "💯", "🤔")
                     androidx.compose.foundation.lazy.LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -4948,7 +4921,7 @@ fun RemoteCommunicationScreen(
                     ) {
                         items(reactionEmojis) { emoji ->
                             TextButton(
-                                enabled = !messageActionBusy,
+                                enabled = !messageActionBusy && !target.deleted,
                                 onClick = {
                                     messageActionBusy = true
                                     val previousMessages = messages
@@ -4973,35 +4946,31 @@ fun RemoteCommunicationScreen(
                                         messageActionBusy = false
                                     }
                                 }
-                            ) { Text(emoji, fontSize = 26.sp) }
+                            ) { Text(emoji, fontSize = 24.sp) }
                         }
                     }
-                    Text("Choose Reply to respond to this specific message.")
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !messageActionBusy && !target.deleted,
-                    onClick = {
-                        replyTarget = target
-                        messageActionTarget = null
+                    if (!target.deleted) {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !messageActionBusy,
+                            onClick = {
+                                replyTarget = target
+                                messageActionTarget = null
+                            }
+                        ) { Text("Reply to this message", modifier = Modifier.fillMaxWidth()) }
                     }
-                ) { Text("Reply") }
-            },
-            dismissButton = {
-                Row {
                     if (activeConversation != null && target.senderId != activeConversation.participantId && !target.deleted) {
                         TextButton(
+                            modifier = Modifier.fillMaxWidth(),
                             enabled = !messageActionBusy,
                             onClick = {
                                 editBody = target.body
                                 editTarget = target
                                 messageActionTarget = null
                             }
-                        ) { Text("Edit") }
-                    }
-                    if (activeConversation != null && target.senderId != activeConversation.participantId && !target.deleted) {
+                        ) { Text("Edit", modifier = Modifier.fillMaxWidth()) }
                         TextButton(
+                            modifier = Modifier.fillMaxWidth(),
                             enabled = !messageActionBusy,
                             onClick = {
                                 messageActionBusy = true
@@ -5015,12 +4984,70 @@ fun RemoteCommunicationScreen(
                                     messageActionBusy = false
                                 }
                             }
-                        ) { Text("Delete") }
+                        ) { Text("Delete", modifier = Modifier.fillMaxWidth()) }
                     }
-                    TextButton(enabled = !messageActionBusy, onClick = { messageActionTarget = null }) { Text("Close") }
+                    TextButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !messageActionBusy,
+                        onClick = { messageActionTarget = null }
+                    ) { Text("Close", modifier = Modifier.fillMaxWidth()) }
                 }
-            }
+            },
+            confirmButton = {},
+            dismissButton = {}
         )
+        if (showMessageLanguageDialog) {
+            AlertDialog(
+                onDismissRequest = { showMessageLanguageDialog = false },
+                title = { Text("View message language") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !messageActionBusy,
+                            onClick = {
+                                translatedMessages = translatedMessages - target.id
+                                showMessageLanguageDialog = false
+                                messageActionTarget = null
+                            }
+                        ) { Text("English", modifier = Modifier.fillMaxWidth()) }
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !messageActionBusy && target.id !in translatingMessageIds,
+                            onClick = {
+                                showMessageLanguageDialog = false
+                                messageActionTarget = null
+                                if (!translatedMessages.containsKey(target.id)) {
+                                    translatingMessageIds = translatingMessageIds + target.id
+                                    scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                MessageTranslator.translateFromEnglish(target.body, readLanguageCode)
+                                            }
+                                        }.onSuccess { result ->
+                                            translatedMessages = translatedMessages + (target.id to result)
+                                        }.onFailure { failure ->
+                                            error = failure.message ?: "Unable to translate this message."
+                                        }
+                                        translatingMessageIds = translatingMessageIds - target.id
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(
+                                java.util.Locale.forLanguageTag(readLanguageCode)
+                                    .getDisplayLanguage(java.util.Locale.getDefault())
+                                    .ifBlank { "My language" },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showMessageLanguageDialog = false }) { Text("Close") }
+                }
+            )
+        }
     }
 
     editTarget?.let { target ->
