@@ -5277,17 +5277,38 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                 ) {
                     Column(Modifier.fillMaxWidth().padding(18.dp)) {
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            androidx.compose.foundation.Image(
-                                painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_launcher),
-                                contentDescription = "Freelance Hub logo",
-                                modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                            )
+                            val actorId = selectedNotification!!.actorId
+                            val actorProfile = actorId?.let { notificationActors[it] }
+                            val actorPhoto = actorId?.let { notificationActorPhotos[it] }
+                            if (actorPhoto != null) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = actorPhoto.asImageBitmap(),
+                                    contentDescription = actorProfile?.displayName ?: "Sender profile photo",
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.size(46.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                )
+                            } else {
+                                Surface(
+                                    modifier = Modifier.size(46.dp),
+                                    shape = androidx.compose.foundation.shape.CircleShape,
+                                    color = androidx.compose.ui.graphics.Color(0xFFE3EAF5)
+                                ) {
+                                    Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                        Text(actorProfile?.displayName?.firstOrNull()?.uppercase() ?: "FH")
+                                    }
+                                }
+                            }
                             Spacer(Modifier.width(10.dp))
-                            Text(
-                                selectedNotification!!.title,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = ink
-                            )
+                            Column(Modifier.weight(1f)) {
+                                actorProfile?.displayName?.takeIf { it.isNotBlank() }?.let {
+                                    Text(it, style = MaterialTheme.typography.titleMedium, color = ink)
+                                }
+                                Text(
+                                    selectedNotification!!.title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = ink
+                                )
+                            }
                         }
                         Spacer(Modifier.height(14.dp))
                         Text(selectedNotification!!.message, color = ink, style = MaterialTheme.typography.bodyLarge)
@@ -5379,12 +5400,30 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                                         verticalAlignment = androidx.compose.ui.Alignment.Top,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        androidx.compose.foundation.Image(
-                                            painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_launcher),
-                                            contentDescription = "Freelance Hub logo",
-                                            modifier = Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                        )
+                                        val actorProfile = notification.actorId?.let { notificationActors[it] }
+                                        val actorPhoto = notification.actorId?.let { notificationActorPhotos[it] }
+                                        if (actorPhoto != null) {
+                                            androidx.compose.foundation.Image(
+                                                bitmap = actorPhoto.asImageBitmap(),
+                                                contentDescription = actorProfile?.displayName ?: "Sender profile photo",
+                                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                                modifier = Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                            )
+                                        } else {
+                                            Surface(
+                                                modifier = Modifier.size(44.dp),
+                                                shape = androidx.compose.foundation.shape.CircleShape,
+                                                color = androidx.compose.ui.graphics.Color(0xFFE3EAF5)
+                                            ) {
+                                                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                                    Text(actorProfile?.displayName?.firstOrNull()?.uppercase() ?: "FH", color = ink)
+                                                }
+                                            }
+                                        }
                                         Column(Modifier.weight(1f)) {
+                                            actorProfile?.displayName?.takeIf { it.isNotBlank() }?.let { senderName ->
+                                                Text(senderName, style = MaterialTheme.typography.labelLarge, color = if (notification.read) ink else androidx.compose.ui.graphics.Color.White)
+                                            }
                                             Text(notification.title, style = MaterialTheme.typography.titleMedium, color = if (notification.read) ink else androidx.compose.ui.graphics.Color.White)
                                             Spacer(Modifier.height(3.dp))
                                             Text(notification.message, color = if (notification.read) ink else androidx.compose.ui.graphics.Color.White)
