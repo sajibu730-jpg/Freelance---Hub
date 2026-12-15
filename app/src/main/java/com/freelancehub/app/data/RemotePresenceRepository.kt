@@ -34,15 +34,40 @@ class RemotePresenceRepository(
                 SecureApiClient.newIdempotencyKey()
             )
         )
-        val rows = JSONArray(String(bytes, StandardCharsets.UTF_8))
-        val row = rows.optJSONObject(0)
-            ?: return RemoteUserPresence(isOnline = false, lastSeenAt = null, serverNowAt = null, receivedElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime())
+        val responseText = String(bytes, StandardCharsets.UTF_8).trim()
+        val row = runCatching {
+            when {
+                responseText.startsWith("[") -> JSONArray(responseText).optJSONObject(0)
+                responseText.startsWith("{") -> JSONObject(responseText)
+                else -> null
+            }
+        }.onFailure {
+            android.util.Log.w("FreelanceHubPresence", "Presence RPC returned invalid JSON", it)
+        }.getOrNull()
+        if (row == null) {
+            android.util.Log.w(
+                "FreelanceHubPresence",
+                "Presence RPC returned no row; responseType=${responseText.take(1)}"
+            )
+            return RemoteUserPresence(
+                isOnline = false,
+                lastSeenAt = null,
+                serverNowAt = null,
+                receivedElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime()
+            )
+        }
+        val lastSeen = row.optString("last_seen_at").takeUnless { it.isBlank() || it == "null" }
+        val serverNow = row.optString("server_now").takeUnless { it.isBlank() || it == "null" }
+        if (lastSeen != null && serverNow == null) {
+            android.util.Log.w(
+                "FreelanceHubPresence",
+                "Presence RPC row is missing server_now; keys=${row.keys().asSequence().toList()}"
+            )
+        }
         return RemoteUserPresence(
             isOnline = row.optBoolean("is_online", false),
-            lastSeenAt = row.optString("last_seen_at")
-                .takeIf { it.isNotBlank() && it != "null" },
-            serverNowAt = row.optString("server_now")
-                .takeIf { it.isNotBlank() && it != "null" },
+            lastSeenAt = lastSeen,
+            serverNowAt = serverNow,
             receivedElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime()
         )
     }
