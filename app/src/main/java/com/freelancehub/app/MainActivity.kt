@@ -125,11 +125,13 @@ private fun formatPresenceStatus(presence: RemoteUserPresence?): String {
             java.time.Instant.now()
         ).seconds.coerceAtLeast(0)
     }.getOrDefault(0L)
+    val minutes = (elapsed / 60L).coerceAtLeast(1L)
+    val hours = elapsed / 3_600L
+    val days = elapsed / 86_400L
     return when {
-        elapsed < 60L -> "Last seen just now"
-        elapsed < 3_600L -> "Last seen ${elapsed / 60L} min ago"
-        elapsed < 86_400L -> "Last seen ${elapsed / 3_600L} hr ago"
-        else -> "Last seen ${elapsed / 86_400L} day ago"
+        elapsed < 3_600L -> "Last seen ${minutes} ${if (minutes == 1L) "minute" else "minutes"} ago"
+        elapsed < 86_400L -> "Last seen ${hours} ${if (hours == 1L) "hour" else "hours"} ago"
+        else -> "Last seen ${days} ${if (days == 1L) "day" else "days"} ago"
     }
 }
 @Composable fun FreelanceHubApp(repo:AppRepository, onStartupReady:()->Unit){
