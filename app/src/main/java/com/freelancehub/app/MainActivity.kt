@@ -4317,6 +4317,8 @@ fun RemoteCommunicationScreen(
     var editBody by remember { mutableStateOf("") }
     var pendingAttachmentBytes by remember { mutableStateOf<ByteArray?>(null) }
     var showFilesLinks by remember { mutableStateOf(false) }
+    var conversationFiles by remember { mutableStateOf<List<RemoteMessageAttachment>>(emptyList()) }
+    var filesLinksLoading by remember { mutableStateOf(false) }
     var filesLinksQuery by remember { mutableStateOf("") }
     var filesLinksType by remember { mutableStateOf("All") }
     var attachmentConversationId by remember { mutableStateOf<String?>(null) }
@@ -4982,13 +4984,23 @@ fun RemoteCommunicationScreen(
         }
     }
 
+    LaunchedEffect(showFilesLinks, selected?.id, repo) {
+        if (showFilesLinks) {
+            val conversationId = selected?.id ?: return@LaunchedEffect
+            filesLinksLoading = true
+            runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).listConversationAttachments(conversationId) } }
+                .onSuccess { conversationFiles = it }
+                .onFailure { error = it.message ?: "Unable to load shared files." }
+            filesLinksLoading = false
+        }
+    }
+
     if (showFilesLinks) {
-        val sharedFiles = messages.flatMap { message -> message.attachments.map { attachment -> Triple(message, attachment, message.createdAt) } }
-            .filter { (_, attachment, _) ->
+        val sharedFiles = conversationFiles.filter { attachment ->
                 val matchesQuery = filesLinksQuery.isBlank() || attachment.fileName.contains(filesLinksQuery, ignoreCase = true)
                 val category = when { attachment.mimeType.startsWith("image/") -> "Images"; attachment.mimeType == "application/pdf" -> "PDF"; else -> "Documents" }
                 matchesQuery && (filesLinksType == "All" || filesLinksType == category)
-            }.sortedByDescending { it.third }
+            }.sortedByDescending { it.createdAt }
         AlertDialog(onDismissRequest = { if (!messageActionBusy) showFilesLinks = false }, title = { Text("Files & Links") },
             text = {
                 Column(Modifier.fillMaxWidth().heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -4996,10 +5008,11 @@ fun RemoteCommunicationScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf("All", "Images", "PDF", "Documents").forEach { type -> FilterChip(selected = filesLinksType == type, onClick = { filesLinksType = type }, label = { Text(type) }) }
                     }
-                    Text("${sharedFiles.size} file(s) in loaded messages", style = MaterialTheme.typography.labelSmall)
-                    if (sharedFiles.isEmpty()) Text(if (messages.any { it.attachments.isNotEmpty() }) "No files match this filter." else "No shared files in this conversation yet.")
+                    Text("${sharedFiles.size} file(s) shared in this conversation", style = MaterialTheme.typography.labelSmall)
+                    if (filesLinksLoading) { CircularProgressIndicator() }
+                    else if (sharedFiles.isEmpty()) Text(if (conversationFiles.isNotEmpty()) "No files match this filter." else "No shared files in this conversation yet.")
                     else LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(sharedFiles, key = { it.second.id }) { (message, attachment, _) ->
+                        items(sharedFiles, key = { it.id }) { attachment ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(attachment.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
@@ -5015,7 +5028,7 @@ fun RemoteCommunicationScreen(
                                     }
                                 }) { Text("Download") }
                             }
-                            Text("Shared ${formatMessageTimeLabel(message.createdAt)}", style = MaterialTheme.typography.labelSmall)
+                            Text("Shared ${formatMessageTimeLabel(attachment.createdAt)}", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
