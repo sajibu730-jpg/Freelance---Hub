@@ -5164,6 +5164,13 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
         } else null
     }
     var notifications by remember { mutableStateOf<List<RemoteNotification>>(emptyList()) }
+    val accountRepo = remember(config) {
+        if (config.isConfigured()) RemoteAccountRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
+    var notificationActors by remember { mutableStateOf<Map<String, RemotePublicProfile>>(emptyMap()) }
+    var notificationActorPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var busyNotificationId by remember { mutableStateOf<String?>(null) }
@@ -5204,6 +5211,30 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
             delay(30_000L)
             loadNotifications()
         }
+    }
+
+    LaunchedEffect(notifications, accountRepo) {
+        val account = accountRepo ?: return@LaunchedEffect
+        val pendingActorIds = notifications.mapNotNull { it.actorId }.distinct()
+            .filter { it !in notificationActors }
+        if (pendingActorIds.isEmpty()) return@LaunchedEffect
+        val loadedProfiles = mutableMapOf<String, RemotePublicProfile>()
+        val loadedPhotos = mutableMapOf<String, android.graphics.Bitmap>()
+        withContext(Dispatchers.IO) {
+            pendingActorIds.forEach { actorId ->
+                runCatching { account.getPublicProfile(actorId) }.onSuccess { profile ->
+                    loadedProfiles[actorId] = profile
+                    profile.photoPath?.takeIf { it.isNotBlank() }?.let { photoPath ->
+                        runCatching {
+                            val bytes = account.downloadProfilePhoto(photoPath)
+                            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }.getOrNull()?.let { loadedPhotos[actorId] = it }
+                    }
+                }
+            }
+        }
+        if (loadedProfiles.isNotEmpty()) notificationActors = notificationActors + loadedProfiles
+        if (loadedPhotos.isNotEmpty()) notificationActorPhotos = notificationActorPhotos + loadedPhotos
     }
 
     val pageBackground = androidx.compose.ui.graphics.Color(0xFFE7F0FF)
