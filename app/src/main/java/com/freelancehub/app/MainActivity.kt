@@ -125,9 +125,11 @@ private fun formatPresenceStatus(presence: RemoteUserPresence?, nowMillis: Long)
             java.time.Instant.ofEpochMilli(nowMillis)
         ).seconds.coerceAtLeast(0)
     }.getOrDefault(0L)
-    val minutes = (elapsed / 60L).coerceAtLeast(1L)
-    val hours = elapsed / 3_600L
-    val days = elapsed / 86_400L
+    // Round elapsed time upward so the label advances as soon as the next
+    // minute/hour/day begins instead of remaining at "1 minute" for nearly two.
+    val minutes = ((elapsed + 59L) / 60L).coerceAtLeast(1L)
+    val hours = (elapsed + 3_599L) / 3_600L
+    val days = (elapsed + 86_399L) / 86_400L
     return when {
         elapsed < 3_600L -> "Last seen ${minutes} ${if (minutes == 1L) "minute" else "minutes"} ago"
         elapsed < 86_400L -> "Last seen ${hours} ${if (hours == 1L) "hour" else "hours"} ago"
@@ -5205,9 +5207,35 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
         loading = true
         error = ""
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { repo.listNotifications() } }
-                .onSuccess { notifications = it }
-                .onFailure { error = it.message ?: "Unable to load notifications." }
+            runCatching {
+                val loadedNotifications = withContext(Dispatchers.IO) { repo.listNotifications() }
+                // Resolve every sender's name and photo before publishing the list.
+                // Opening a notification therefore uses already-prepared data.
+                val account = accountRepo
+                if (account != null) {
+                    val pendingActorIds = loadedNotifications.mapNotNull { it.actorId }
+                        .distinct()
+                        .filter { it !in notificationActors }
+                    val loadedProfiles = mutableMapOf<String, RemotePublicProfile>()
+                    val loadedPhotos = mutableMapOf<String, android.graphics.Bitmap>()
+                    withContext(Dispatchers.IO) {
+                        pendingActorIds.forEach { actorId ->
+                            runCatching { account.getPublicProfile(actorId) }.onSuccess { profile ->
+                                loadedProfiles[actorId] = profile
+                                profile.photoPath?.takeIf { it.isNotBlank() }?.let { photoPath ->
+                                    runCatching {
+                                        val bytes = account.downloadProfilePhoto(photoPath)
+                                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                    }.getOrNull()?.let { loadedPhotos[actorId] = it }
+                                }
+                            }
+                        }
+                    }
+                    if (loadedProfiles.isNotEmpty()) notificationActors = notificationActors + loadedProfiles
+                    if (loadedPhotos.isNotEmpty()) notificationActorPhotos = notificationActorPhotos + loadedPhotos
+                }
+                notifications = loadedNotifications
+            }.onFailure { error = it.message ?: "Unable to load notifications." }
             loading = false
         }
     }
@@ -5218,30 +5246,6 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
             delay(30_000L)
             loadNotifications()
         }
-    }
-
-    LaunchedEffect(notifications, accountRepo) {
-        val account = accountRepo ?: return@LaunchedEffect
-        val pendingActorIds = notifications.mapNotNull { it.actorId }.distinct()
-            .filter { it !in notificationActors }
-        if (pendingActorIds.isEmpty()) return@LaunchedEffect
-        val loadedProfiles = mutableMapOf<String, RemotePublicProfile>()
-        val loadedPhotos = mutableMapOf<String, android.graphics.Bitmap>()
-        withContext(Dispatchers.IO) {
-            pendingActorIds.forEach { actorId ->
-                runCatching { account.getPublicProfile(actorId) }.onSuccess { profile ->
-                    loadedProfiles[actorId] = profile
-                    profile.photoPath?.takeIf { it.isNotBlank() }?.let { photoPath ->
-                        runCatching {
-                            val bytes = account.downloadProfilePhoto(photoPath)
-                            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        }.getOrNull()?.let { loadedPhotos[actorId] = it }
-                    }
-                }
-            }
-        }
-        if (loadedProfiles.isNotEmpty()) notificationActors = notificationActors + loadedProfiles
-        if (loadedPhotos.isNotEmpty()) notificationActorPhotos = notificationActorPhotos + loadedPhotos
     }
 
     val pageBackground = androidx.compose.ui.graphics.Color(0xFFE7F0FF)
