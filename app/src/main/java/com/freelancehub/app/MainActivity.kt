@@ -4641,7 +4641,6 @@ fun RemoteCommunicationScreen(
                     scrollToLatestRequested = false
                 }
             }
-            val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
             LazyColumn(
                 state = messageListState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -4754,7 +4753,7 @@ fun RemoteCommunicationScreen(
                         }
                         if (mine) Spacer(Modifier.width(2.dp))
                     }
-                    if (mine && message.id == latestOutgoingMessageId && !message.deleted) {
+                    if (mine && !message.deleted) {
                         Text(
                             if (message.read) "Seen" else "Not seen",
                             modifier = Modifier.fillMaxWidth().padding(top = 2.dp, end = 6.dp),
