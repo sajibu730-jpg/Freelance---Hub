@@ -113,6 +113,27 @@ class RemoteCommunicationRepository(
         return (0 until rows.length()).map { parseMessage(rows.getJSONObject(it)) }.asReversed()
     }
 
+    fun listConversationAttachments(conversationId: String): List<RemoteMessageAttachment> {
+        requireUuid(conversationId)
+        val token = requireAccessToken()
+        val path = "/rest/v1/message_attachments?select=id,file_name,mime_type,size_bytes,storage_path,created_at&conversation_id=eq.$conversationId&order=created_at.desc,id.desc&limit=1000"
+        val rows = JSONArray(String(
+            client.readJsonResponse(client.openGet(path, token)),
+            StandardCharsets.UTF_8
+        ))
+        return (0 until rows.length()).map { index ->
+            val item = rows.getJSONObject(index)
+            RemoteMessageAttachment(
+                id = item.optString("id", ""),
+                fileName = item.optString("file_name", "Attachment"),
+                mimeType = item.optString("mime_type", "application/octet-stream"),
+                sizeBytes = item.optLong("size_bytes"),
+                storagePath = item.optString("storage_path", ""),
+                createdAt = item.optString("created_at", "")
+            )
+        }
+    }
+
     fun sendMessage(conversationId: String, body: String, replyToMessageId: String? = null): RemoteMessage {
         requireUuid(conversationId)
         val token = requireAccessToken()
