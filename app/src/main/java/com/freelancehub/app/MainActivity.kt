@@ -4316,6 +4316,9 @@ fun RemoteCommunicationScreen(
     var editTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var editBody by remember { mutableStateOf("") }
     var pendingAttachmentBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var showFilesLinks by remember { mutableStateOf(false) }
+    var filesLinksQuery by remember { mutableStateOf("") }
+    var filesLinksType by remember { mutableStateOf("All") }
     var attachmentConversationId by remember { mutableStateOf<String?>(null) }
     var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var messageActionBusy by remember { mutableStateOf(false) }
@@ -4603,6 +4606,9 @@ fun RemoteCommunicationScreen(
                         else androidx.compose.ui.graphics.Color(0xFF718096),
                         style = MaterialTheme.typography.labelSmall
                     )
+                }
+                IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
+                    Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
                 }
             }
         }
@@ -4976,6 +4982,45 @@ fun RemoteCommunicationScreen(
         }
     }
 
+    if (showFilesLinks) {
+        val sharedFiles = messages.flatMap { message -> message.attachments.map { attachment -> Triple(message, attachment, message.createdAt) } }
+            .filter { (_, attachment, _) ->
+                val matchesQuery = filesLinksQuery.isBlank() || attachment.fileName.contains(filesLinksQuery, ignoreCase = true)
+                val category = when { attachment.mimeType.startsWith("image/") -> "Images"; attachment.mimeType == "application/pdf" -> "PDF"; else -> "Documents" }
+                matchesQuery && (filesLinksType == "All" || filesLinksType == category)
+            }.sortedByDescending { it.third }
+        AlertDialog(onDismissRequest = { if (!messageActionBusy) showFilesLinks = false }, title = { Text("Files & Links") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = filesLinksQuery, onValueChange = { filesLinksQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search files") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("All", "Images", "PDF", "Documents").forEach { type -> FilterChip(selected = filesLinksType == type, onClick = { filesLinksType = type }, label = { Text(type) }) }
+                    }
+                    Text("${sharedFiles.size} file(s) in loaded messages", style = MaterialTheme.typography.labelSmall)
+                    if (sharedFiles.isEmpty()) Text(if (messages.any { it.attachments.isNotEmpty() }) "No files match this filter." else "No shared files in this conversation yet.")
+                    else LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(sharedFiles, key = { it.second.id }) { (message, attachment, _) ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(attachment.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                                    Text("${attachment.mimeType} • ${"%.1f".format(attachment.sizeBytes / 1024.0)} KB", style = MaterialTheme.typography.labelSmall, color = androidx.compose.ui.graphics.Color(0xFF718096))
+                                }
+                                TextButton(enabled = !messageActionBusy, onClick = {
+                                    messageActionBusy = true
+                                    scope.launch {
+                                        runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).downloadMessageAttachment(attachment.storagePath) } }
+                                            .onSuccess { bytes -> pendingAttachmentBytes = bytes; saveAttachmentLauncher.launch(attachment.fileName) }
+                                            .onFailure { error = it.message ?: "Unable to download attachment." }
+                                        messageActionBusy = false
+                                    }
+                                }) { Text("Download") }
+                            }
+                            Text("Shared ${formatMessageTimeLabel(message.createdAt)}", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }, confirmButton = { TextButton(onClick = { showFilesLinks = false }) { Text("Close") } })
+    }
     messageActionTarget?.let { target ->
         val activeConversation = selected
         AlertDialog(
