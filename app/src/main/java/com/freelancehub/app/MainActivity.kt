@@ -4288,6 +4288,7 @@ fun RemoteCommunicationScreen(
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
+    var inboxSearchQuery by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     val messageLanguagePreferences = remember {
@@ -4609,8 +4610,23 @@ fun RemoteCommunicationScreen(
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (selected == null) {
             Text("Conversations", style = MaterialTheme.typography.titleLarge)
+            androidx.compose.material3.OutlinedTextField(
+                value = inboxSearchQuery,
+                onValueChange = { inboxSearchQuery = it },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+                singleLine = true,
+                label = { Text("Search conversations") },
+                placeholder = { Text("Name or latest message") }
+            )
+            val normalizedSearch = inboxSearchQuery.trim()
+            val visibleConversations = if (normalizedSearch.isBlank()) conversations else
+                conversations.filter { conversation ->
+                    conversation.participantName.contains(normalizedSearch, ignoreCase = true) ||
+                        conversation.lastMessage.contains(normalizedSearch, ignoreCase = true)
+                }
             if (conversations.isEmpty() && !loading) Text("No server conversations yet.")
-            conversations.forEach { conversation ->
+            else if (visibleConversations.isEmpty()) Text("No conversations match your search.")
+            visibleConversations.forEach { conversation ->
                 ElevatedCard(
                     onClick = { selected = conversation; error = "" },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
