@@ -115,14 +115,14 @@ class MainActivity:ComponentActivity(){
     }
 }
 
-private fun formatPresenceStatus(presence: RemoteUserPresence?): String {
+private fun formatPresenceStatus(presence: RemoteUserPresence?, nowMillis: Long): String {
     if (presence == null) return "Checking status…"
     if (presence.isOnline) return "Online"
     val lastSeen = presence.lastSeenAt ?: return "Offline"
     val elapsed = runCatching {
         java.time.Duration.between(
             java.time.Instant.parse(lastSeen),
-            java.time.Instant.now()
+            java.time.Instant.ofEpochMilli(nowMillis)
         ).seconds.coerceAtLeast(0)
     }.getOrDefault(0L)
     val minutes = (elapsed / 60L).coerceAtLeast(1L)
@@ -4249,6 +4249,13 @@ fun RemoteCommunicationScreen(
         } else null
     }
     var participantPresence by remember { mutableStateOf<RemoteUserPresence?>(null) }
+    var presenceClock by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            presenceClock = System.currentTimeMillis()
+        }
+    }
     var myUserId by remember { mutableStateOf("") }
     var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -4557,7 +4564,7 @@ fun RemoteCommunicationScreen(
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                     )
                     Text(
-                        formatPresenceStatus(participantPresence),
+                        formatPresenceStatus(participantPresence, presenceClock),
                         color = if (participantPresence?.isOnline == true)
                             androidx.compose.ui.graphics.Color(0xFF16834A)
                         else androidx.compose.ui.graphics.Color(0xFF718096),
