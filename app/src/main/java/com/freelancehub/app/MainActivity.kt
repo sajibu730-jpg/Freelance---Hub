@@ -4289,6 +4289,8 @@ fun RemoteCommunicationScreen(
     var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var inboxSearchQuery by remember { mutableStateOf("") }
+    var inboxPreferences by remember { mutableStateOf<Map<String, Pair<Boolean, Boolean>>>(emptyMap()) }
+    var inboxPreferenceBusy by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     val messageLanguagePreferences = remember {
@@ -4420,6 +4422,8 @@ fun RemoteCommunicationScreen(
         runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
             .onSuccess { loadedConversations ->
                 conversations = loadedConversations
+                runCatching { withContext(Dispatchers.IO) { repo.listConversationPreferences() } }
+                    .onSuccess { inboxPreferences = it }
                 if (!initialConversationId.isNullOrBlank()) {
                     selected = loadedConversations.firstOrNull { it.id == initialConversationId }
                     if (selected == null) error = "That conversation is not available for this account."
@@ -4665,6 +4669,13 @@ fun RemoteCommunicationScreen(
                                 color = androidx.compose.ui.graphics.Color(0xFF718096),
                                 maxLines = 1
                             )
+                            val inboxPreference = inboxPreferences[conversation.id]
+                            val isFavorite = inboxPreference?.first == true
+                            val isManuallyUnread = inboxPreference?.second == true
+                            if (isManuallyUnread) {
+                                Text("Unread", color = androidx.compose.ui.graphics.Color(0xFF246BFD),
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
                             if (conversation.unreadCount > 0) {
                                 Surface(
                                     shape = androidx.compose.foundation.shape.CircleShape,
@@ -4680,8 +4691,40 @@ fun RemoteCommunicationScreen(
                                 }
                             }
                         }
-                        Text("›", color = androidx.compose.ui.graphics.Color(0xFF718096),
-                            style = MaterialTheme.typography.headlineSmall)
+                        Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                            TextButton(
+                                enabled = conversation.id !in inboxPreferenceBusy,
+                                onClick = {
+                                    inboxPreferenceBusy = inboxPreferenceBusy + conversation.id
+                                    scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                repo.setConversationPreference(conversation.id, isFavorite = !isFavorite)
+                                                repo.listConversationPreferences()
+                                            }
+                                        }.onSuccess { inboxPreferences = it }
+                                            .onFailure { error = it.message ?: "Unable to update favorite." }
+                                        inboxPreferenceBusy = inboxPreferenceBusy - conversation.id
+                                    }
+                                }
+                            ) { Text(if (isFavorite) "★ Favorite" else "☆ Favorite") }
+                            TextButton(
+                                enabled = conversation.id !in inboxPreferenceBusy,
+                                onClick = {
+                                    inboxPreferenceBusy = inboxPreferenceBusy + conversation.id
+                                    scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                repo.setConversationPreference(conversation.id, manuallyUnread = !isManuallyUnread)
+                                                repo.listConversationPreferences()
+                                            }
+                                        }.onSuccess { inboxPreferences = it }
+                                            .onFailure { error = it.message ?: "Unable to mark conversation unread." }
+                                        inboxPreferenceBusy = inboxPreferenceBusy - conversation.id
+                                    }
+                                }
+                            ) { Text(if (isManuallyUnread) "Mark read" else "Mark unread") }
+                        }
                     }
                 }
             }
