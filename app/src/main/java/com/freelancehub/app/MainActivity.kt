@@ -58,6 +58,7 @@ class MainActivity:ComponentActivity(){
     private lateinit var playUpdateManager: PlayUpdateManager
     private lateinit var activityAuthService: com.freelancehub.app.auth.AuthService
     private val presenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val presenceOfflineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var presenceHeartbeatJob: CoroutineJob? = null
     @Volatile private var startupReady = false
 
@@ -69,8 +70,13 @@ class MainActivity:ComponentActivity(){
         presenceHeartbeatJob?.cancel()
         presenceHeartbeatJob = presenceScope.launch {
             while (true) {
-                runCatching { presence.heartbeat() }
-                delay(30_000L)
+                val heartbeatSucceeded = runCatching { presence.heartbeat() }
+                    .onFailure {
+                        android.util.Log.w("FreelanceHubPresence", "Presence heartbeat failed", it)
+                    }
+                    .getOrDefault(false)
+                // Retry quickly while the session/token is still becoming ready.
+                delay(if (heartbeatSucceeded) 30_000L else 5_000L)
             }
         }
     }
@@ -81,7 +87,10 @@ class MainActivity:ComponentActivity(){
         if (!config.isConfigured()) return
         val store = TokenStore(applicationContext)
         val presence = RemotePresenceRepository(SecureApiClient(config)) { store.readAccessToken() }
-        presenceScope.launch { runCatching { presence.markOffline() } }
+        presenceOfflineScope.launch {
+            runCatching { presence.markOffline() }
+                .onFailure { android.util.Log.w("FreelanceHubPresence", "Mark-offline request failed", it) }
+        }
     }
 
     override fun onCreate(b:Bundle?){
@@ -105,7 +114,7 @@ class MainActivity:ComponentActivity(){
     }
     override fun onDestroy() {
         presenceHeartbeatJob?.cancel()
-        presenceScope.cancel()
+        // Keep the independent one-shot offline request alive if Android destroys the Activity immediately.
         super.onDestroy()
     }
     override fun onStart(){
