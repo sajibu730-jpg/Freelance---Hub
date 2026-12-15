@@ -4252,7 +4252,7 @@ fun RemoteCommunicationScreen(
     var presenceClock by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(30_000L)
+            delay(5_000L)
             presenceClock = System.currentTimeMillis()
         }
     }
@@ -4462,7 +4462,7 @@ fun RemoteCommunicationScreen(
             }.onFailure {
                 participantPresence = RemoteUserPresence(isOnline = false, lastSeenAt = null)
             }
-            delay(30_000L)
+            delay(5_000L)
         }
     }
 
