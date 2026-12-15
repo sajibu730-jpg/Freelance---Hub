@@ -4288,6 +4288,9 @@ fun RemoteCommunicationScreen(
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
+    var inboxSearchQuery by remember { mutableStateOf("") }
+    var inboxPreferences by remember { mutableStateOf<Map<String, Pair<Boolean, Boolean>>>(emptyMap()) }
+    var inboxPreferenceBusy by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     val messageLanguagePreferences = remember {
@@ -4313,6 +4316,11 @@ fun RemoteCommunicationScreen(
     var editTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var editBody by remember { mutableStateOf("") }
     var pendingAttachmentBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var showFilesLinks by remember { mutableStateOf(false) }
+    var conversationFiles by remember { mutableStateOf<List<RemoteMessageAttachment>>(emptyList()) }
+    var filesLinksLoading by remember { mutableStateOf(false) }
+    var filesLinksQuery by remember { mutableStateOf("") }
+    var filesLinksType by remember { mutableStateOf("All") }
     var attachmentConversationId by remember { mutableStateOf<String?>(null) }
     var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var messageActionBusy by remember { mutableStateOf(false) }
@@ -4419,6 +4427,8 @@ fun RemoteCommunicationScreen(
         runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
             .onSuccess { loadedConversations ->
                 conversations = loadedConversations
+                runCatching { withContext(Dispatchers.IO) { repo.listConversationPreferences() } }
+                    .onSuccess { inboxPreferences = it }
                 if (!initialConversationId.isNullOrBlank()) {
                     selected = loadedConversations.firstOrNull { it.id == initialConversationId }
                     if (selected == null) error = "That conversation is not available for this account."
@@ -4599,6 +4609,9 @@ fun RemoteCommunicationScreen(
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
+                IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
+                    Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -4609,8 +4622,23 @@ fun RemoteCommunicationScreen(
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (selected == null) {
             Text("Conversations", style = MaterialTheme.typography.titleLarge)
+            androidx.compose.material3.OutlinedTextField(
+                value = inboxSearchQuery,
+                onValueChange = { inboxSearchQuery = it },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+                singleLine = true,
+                label = { Text("Search conversations") },
+                placeholder = { Text("Name or latest message") }
+            )
+            val normalizedSearch = inboxSearchQuery.trim()
+            val visibleConversations = if (normalizedSearch.isBlank()) conversations else
+                conversations.filter { conversation ->
+                    conversation.participantName.contains(normalizedSearch, ignoreCase = true) ||
+                        conversation.lastMessage.contains(normalizedSearch, ignoreCase = true)
+                }
             if (conversations.isEmpty() && !loading) Text("No server conversations yet.")
-            conversations.forEach { conversation ->
+            else if (visibleConversations.isEmpty()) Text("No conversations match your search.")
+            visibleConversations.forEach { conversation ->
                 ElevatedCard(
                     onClick = { selected = conversation; error = "" },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
@@ -4639,6 +4667,9 @@ fun RemoteCommunicationScreen(
                             }
                         }
                         Spacer(Modifier.width(12.dp))
+                        val inboxPreference = inboxPreferences[conversation.id]
+                        val isFavorite = inboxPreference?.first == true
+                        val isManuallyUnread = inboxPreference?.second == true
                         Column(Modifier.weight(1f)) {
                             Text(conversation.participantName.ifBlank { "Freelance Hub member" },
                                 style = MaterialTheme.typography.titleMedium,
@@ -4649,6 +4680,10 @@ fun RemoteCommunicationScreen(
                                 color = androidx.compose.ui.graphics.Color(0xFF718096),
                                 maxLines = 1
                             )
+                            if (isManuallyUnread) {
+                                Text("Unread", color = androidx.compose.ui.graphics.Color(0xFF246BFD),
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
                             if (conversation.unreadCount > 0) {
                                 Surface(
                                     shape = androidx.compose.foundation.shape.CircleShape,
@@ -4664,8 +4699,40 @@ fun RemoteCommunicationScreen(
                                 }
                             }
                         }
-                        Text("›", color = androidx.compose.ui.graphics.Color(0xFF718096),
-                            style = MaterialTheme.typography.headlineSmall)
+                        Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                            TextButton(
+                                enabled = conversation.id !in inboxPreferenceBusy,
+                                onClick = {
+                                    inboxPreferenceBusy = inboxPreferenceBusy + conversation.id
+                                    scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                repo.setConversationPreference(conversation.id, isFavorite = !isFavorite)
+                                                repo.listConversationPreferences()
+                                            }
+                                        }.onSuccess { inboxPreferences = it }
+                                            .onFailure { error = it.message ?: "Unable to update favorite." }
+                                        inboxPreferenceBusy = inboxPreferenceBusy - conversation.id
+                                    }
+                                }
+                            ) { Text(if (isFavorite) "★ Favorite" else "☆ Favorite") }
+                            TextButton(
+                                enabled = conversation.id !in inboxPreferenceBusy,
+                                onClick = {
+                                    inboxPreferenceBusy = inboxPreferenceBusy + conversation.id
+                                    scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                repo.setConversationPreference(conversation.id, manuallyUnread = !isManuallyUnread)
+                                                repo.listConversationPreferences()
+                                            }
+                                        }.onSuccess { inboxPreferences = it }
+                                            .onFailure { error = it.message ?: "Unable to mark conversation unread." }
+                                        inboxPreferenceBusy = inboxPreferenceBusy - conversation.id
+                                    }
+                                }
+                            ) { Text(if (isManuallyUnread) "Mark read" else "Mark unread") }
+                        }
                     }
                 }
             }
@@ -4917,6 +4984,56 @@ fun RemoteCommunicationScreen(
         }
     }
 
+    LaunchedEffect(showFilesLinks, selected?.id, repo) {
+        if (showFilesLinks) {
+            val conversationId = selected?.id ?: return@LaunchedEffect
+            filesLinksLoading = true
+            runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).listConversationAttachments(conversationId) } }
+                .onSuccess { conversationFiles = it }
+                .onFailure { error = it.message ?: "Unable to load shared files." }
+            filesLinksLoading = false
+        }
+    }
+
+    if (showFilesLinks) {
+        val sharedFiles = conversationFiles.filter { attachment ->
+                val matchesQuery = filesLinksQuery.isBlank() || attachment.fileName.contains(filesLinksQuery, ignoreCase = true)
+                val category = when { attachment.mimeType.startsWith("image/") -> "Images"; attachment.mimeType == "application/pdf" -> "PDF"; else -> "Documents" }
+                matchesQuery && (filesLinksType == "All" || filesLinksType == category)
+            }.sortedByDescending { it.createdAt }
+        AlertDialog(onDismissRequest = { if (!messageActionBusy) showFilesLinks = false }, title = { Text("Files & Links") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = filesLinksQuery, onValueChange = { filesLinksQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search files") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("All", "Images", "PDF", "Documents").forEach { type -> FilterChip(selected = filesLinksType == type, onClick = { filesLinksType = type }, label = { Text(type) }) }
+                    }
+                    Text("${sharedFiles.size} file(s) shared in this conversation", style = MaterialTheme.typography.labelSmall)
+                    if (filesLinksLoading) { CircularProgressIndicator() }
+                    else if (sharedFiles.isEmpty()) Text(if (conversationFiles.isNotEmpty()) "No files match this filter." else "No shared files in this conversation yet.")
+                    else LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(sharedFiles, key = { it.id }) { attachment ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(attachment.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                                    Text("${attachment.mimeType} • ${"%.1f".format(attachment.sizeBytes / 1024.0)} KB", style = MaterialTheme.typography.labelSmall, color = androidx.compose.ui.graphics.Color(0xFF718096))
+                                }
+                                TextButton(enabled = !messageActionBusy, onClick = {
+                                    messageActionBusy = true
+                                    scope.launch {
+                                        runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).downloadMessageAttachment(attachment.storagePath) } }
+                                            .onSuccess { bytes -> pendingAttachmentBytes = bytes; saveAttachmentLauncher.launch(attachment.fileName) }
+                                            .onFailure { error = it.message ?: "Unable to download attachment." }
+                                        messageActionBusy = false
+                                    }
+                                }) { Text("Download") }
+                            }
+                            Text("Shared ${formatMessageTimeLabel(attachment.createdAt)}", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }, confirmButton = { TextButton(onClick = { showFilesLinks = false }) { Text("Close") } })
+    }
     messageActionTarget?.let { target ->
         val activeConversation = selected
         AlertDialog(

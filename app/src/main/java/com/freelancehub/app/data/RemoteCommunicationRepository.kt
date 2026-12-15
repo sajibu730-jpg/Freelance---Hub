@@ -48,6 +48,37 @@ class RemoteCommunicationRepository(
         }
     }
 
+    fun listConversationPreferences(): Map<String, Pair<Boolean, Boolean>> {
+        val token = requireAccessToken()
+        val rows = JSONArray(String(
+            client.readJsonResponse(client.openGet("/rest/v1/rpc/list_my_conversation_preferences", token)),
+            StandardCharsets.UTF_8
+        ))
+        return (0 until rows.length()).associate { index ->
+            val row = rows.getJSONObject(index)
+            row.getString("conversation_id") to
+                (row.optBoolean("is_favorite") to row.optBoolean("manually_unread"))
+        }
+    }
+
+    fun setConversationPreference(
+        conversationId: String,
+        isFavorite: Boolean? = null,
+        manuallyUnread: Boolean? = null
+    ) {
+        requireUuid(conversationId)
+        require(isFavorite != null || manuallyUnread != null)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("p_conversation_id", conversationId)
+            .put("p_is_favorite", isFavorite?.let { org.json.JSONObject.wrap(it) } ?: JSONObject.NULL)
+            .put("p_manually_unread", manuallyUnread?.let { org.json.JSONObject.wrap(it) } ?: JSONObject.NULL)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        client.readJsonResponse(client.openJsonPost(
+            "/rest/v1/rpc/set_my_conversation_preference", payload, token,
+            SecureApiClient.newIdempotencyKey()
+        ))
+    }
+
     fun startClientConversation(jobId: String): String {
         requireUuid(jobId)
         val token = requireAccessToken()
@@ -80,6 +111,27 @@ class RemoteCommunicationRepository(
             StandardCharsets.UTF_8
         ))
         return (0 until rows.length()).map { parseMessage(rows.getJSONObject(it)) }.asReversed()
+    }
+
+    fun listConversationAttachments(conversationId: String): List<RemoteMessageAttachment> {
+        requireUuid(conversationId)
+        val token = requireAccessToken()
+        val path = "/rest/v1/message_attachments?select=id,file_name,mime_type,size_bytes,storage_path,created_at&conversation_id=eq.$conversationId&order=created_at.desc,id.desc&limit=1000"
+        val rows = JSONArray(String(
+            client.readJsonResponse(client.openGet(path, token)),
+            StandardCharsets.UTF_8
+        ))
+        return (0 until rows.length()).map { index ->
+            val item = rows.getJSONObject(index)
+            RemoteMessageAttachment(
+                id = item.optString("id", ""),
+                fileName = item.optString("file_name", "Attachment"),
+                mimeType = item.optString("mime_type", "application/octet-stream"),
+                sizeBytes = item.optLong("size_bytes"),
+                storagePath = item.optString("storage_path", ""),
+                createdAt = item.optString("created_at", "")
+            )
+        }
     }
 
     fun sendMessage(conversationId: String, body: String, replyToMessageId: String? = null): RemoteMessage {
