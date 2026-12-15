@@ -4659,6 +4659,9 @@ fun RemoteCommunicationScreen(
                             }
                         }
                         Spacer(Modifier.width(12.dp))
+                        val inboxPreference = inboxPreferences[conversation.id]
+                        val isFavorite = inboxPreference?.first == true
+                        val isManuallyUnread = inboxPreference?.second == true
                         Column(Modifier.weight(1f)) {
                             Text(conversation.participantName.ifBlank { "Freelance Hub member" },
                                 style = MaterialTheme.typography.titleMedium,
@@ -4669,9 +4672,6 @@ fun RemoteCommunicationScreen(
                                 color = androidx.compose.ui.graphics.Color(0xFF718096),
                                 maxLines = 1
                             )
-                            val inboxPreference = inboxPreferences[conversation.id]
-                            val isFavorite = inboxPreference?.first == true
-                            val isManuallyUnread = inboxPreference?.second == true
                             if (isManuallyUnread) {
                                 Text("Unread", color = androidx.compose.ui.graphics.Color(0xFF246BFD),
                                     style = MaterialTheme.typography.labelSmall)
