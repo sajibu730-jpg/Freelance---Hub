@@ -79,6 +79,27 @@ class RemoteCommunicationRepository(
         ))
     }
 
+    fun listArchivedConversationIds(): Set<String> {
+        val token = requireAccessToken()
+        val rows = JSONArray(String(
+            client.readJsonResponse(client.openGet("/rest/v1/rpc/list_my_archived_conversations", token)),
+            StandardCharsets.UTF_8
+        ))
+        return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("conversation_id") }
+            .filter { it.isNotBlank() }.toSet()
+    }
+
+    fun setConversationArchived(conversationId: String, archived: Boolean) {
+        requireUuid(conversationId)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("p_conversation_id", conversationId)
+            .put("p_is_archived", archived).toString().toByteArray(StandardCharsets.UTF_8)
+        client.readJsonResponse(client.openJsonPost(
+            "/rest/v1/rpc/set_my_conversation_archived", payload, token,
+            SecureApiClient.newIdempotencyKey()
+        ))
+    }
+
     fun startClientConversation(jobId: String): String {
         requireUuid(jobId)
         val token = requireAccessToken()
