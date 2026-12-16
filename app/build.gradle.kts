@@ -93,4 +93,6 @@ dependencies {
     implementation("com.google.android.play:app-update:2.1.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling:1.7.6")
+
+    testImplementation("junit:junit:4.13.2")
 }
