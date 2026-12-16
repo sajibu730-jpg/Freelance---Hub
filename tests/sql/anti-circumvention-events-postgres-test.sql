@@ -13,6 +13,9 @@ create or replace function auth.uid() returns uuid language sql stable
 as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
 create table public.app_admins(user_id uuid not null, role text not null, is_active boolean not null default true);
 create table public.jobs(id uuid primary key, owner_id uuid not null);
+create table public.contracts(id uuid primary key, client_id uuid not null references auth.users(id));
+create table public.work_submissions(id uuid primary key default gen_random_uuid(), contract_id uuid not null references public.contracts(id), freelancer_id uuid not null references auth.users(id));
+create table public.notifications(id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id), notification_type text not null, title text not null, body text not null, target_type text, target_id uuid);
 create table public.conversations(id uuid primary key, job_id uuid, client_id uuid not null, freelancer_id uuid not null);
 create table public.messages(
  id uuid primary key, conversation_id uuid not null references public.conversations(id),
