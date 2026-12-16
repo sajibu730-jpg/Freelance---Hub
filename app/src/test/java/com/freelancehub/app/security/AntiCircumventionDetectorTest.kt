@@ -13,6 +13,8 @@ class AntiCircumventionDetectorTest {
             "Let's discuss tomorrow.",
             "WhatsApp support is not available in my country.",
             "I need help with the platform payment page.",
+            "The deadline is 2026-12-16.",
+            "Our meeting date is 2026/12/16.",
             "Please email me the project brief through the app."
         ).forEach { message ->
             assertEquals(message, AntiCircumventionDetector.Level.NONE, AntiCircumventionDetector.analyze(message).level)
@@ -57,6 +59,19 @@ class AntiCircumventionDetectorTest {
     @Test
     fun fullWidthDigitsAreNormalizedForPhoneDetection() {
         val result = AntiCircumventionDetector.analyze("Call me at ＋１ ２０２ ５５５ ０１４７")
+        assertTrue(result.signals.contains(AntiCircumventionDetector.Signal.PHONE_NUMBER))
+    }
+
+    @Test
+    fun dateDoesNotTriggerPhoneNumberReminder() {
+        val result = AntiCircumventionDetector.analyze("The deadline is 2026-12-16.")
+        assertFalse(result.signals.contains(AntiCircumventionDetector.Signal.PHONE_NUMBER))
+        assertEquals(AntiCircumventionDetector.Level.NONE, result.level)
+    }
+
+    @Test
+    fun arabicIndicDigitsAreNormalizedForPhoneDetection() {
+        val result = AntiCircumventionDetector.analyze("Call me at +٩٧١ ٥٠ ١٢٣ ٤٥٦٧")
         assertTrue(result.signals.contains(AntiCircumventionDetector.Signal.PHONE_NUMBER))
     }
 
