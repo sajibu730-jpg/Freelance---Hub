@@ -4636,7 +4636,10 @@ fun RemoteCommunicationScreen(
             }
             androidx.compose.material3.OutlinedTextField(
                 value = inboxSearchQuery,
-                onValueChange = { inboxSearchQuery = it },
+                onValueChange = {
+                    inboxSearchQuery = it
+                    inboxMessageSearchResults = emptyList()
+                },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
                 singleLine = true,
                 label = { Text("Search conversations") },
@@ -4659,12 +4662,14 @@ fun RemoteCommunicationScreen(
                 Text("Message matches (" + inboxMessageSearchResults.size + ")", style = MaterialTheme.typography.titleSmall)
                 inboxMessageSearchResults.forEach { result ->
                     val matchedConversation = conversations.firstOrNull { it.id == result.conversationId }
-                    if (matchedConversation != null) {
-                        TextButton(onClick = { selected = matchedConversation; error = "" }) {
-                            Column {
-                                Text(matchedConversation.participantName, color = androidx.compose.ui.graphics.Color(0xFF102A56))
-                                Text(result.body, maxLines = 2, color = androidx.compose.ui.graphics.Color(0xFF718096))
-                            }
+                        ?: result.conversation
+                    TextButton(onClick = { selected = matchedConversation; error = "" }) {
+                        Column {
+                            Text(
+                                matchedConversation.participantName.ifBlank { "Open conversation" },
+                                color = androidx.compose.ui.graphics.Color(0xFF102A56)
+                            )
+                            Text(result.body, maxLines = 2, color = androidx.compose.ui.graphics.Color(0xFF718096))
                         }
                     }
                 }
