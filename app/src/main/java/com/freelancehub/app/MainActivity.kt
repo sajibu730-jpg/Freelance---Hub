@@ -4394,6 +4394,24 @@ fun RemoteCommunicationScreen(
             }
     }
 
+    // Refresh inbox metadata while the conversation list is visible. Without this,
+    // unread badges stay stale until the user leaves and reopens Messages.
+    LaunchedEffect(selected?.id, repo) {
+        if (selected != null) return@LaunchedEffect
+        val remote = repo ?: return@LaunchedEffect
+        while (true) {
+            delay(2_500L)
+            runCatching {
+                withContext(Dispatchers.IO) { remote.listConversations() }
+            }.onSuccess { conversations = it }
+                .onFailure {
+                    if (conversations.isEmpty()) {
+                        error = it.message ?: "Unable to refresh conversations."
+                    }
+                }
+        }
+    }
+
     // Fetch inbox photos separately after the conversation rows are already visible.
     LaunchedEffect(conversations, accountRepo) {
         val account = accountRepo ?: return@LaunchedEffect
