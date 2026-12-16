@@ -4290,6 +4290,8 @@ fun RemoteCommunicationScreen(
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var inboxSearchQuery by remember { mutableStateOf("") }
     var inboxPreferences by remember { mutableStateOf<Map<String, Pair<Boolean, Boolean>>>(emptyMap()) }
+    var archivedConversationIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showArchivedConversations by remember { mutableStateOf(false) }
     var inboxPreferenceBusy by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
@@ -4429,6 +4431,8 @@ fun RemoteCommunicationScreen(
                 conversations = loadedConversations
                 runCatching { withContext(Dispatchers.IO) { repo.listConversationPreferences() } }
                     .onSuccess { inboxPreferences = it }
+                runCatching { withContext(Dispatchers.IO) { repo.listArchivedConversationIds() } }
+                    .onSuccess { archivedConversationIds = it }
                 if (!initialConversationId.isNullOrBlank()) {
                     selected = loadedConversations.firstOrNull { it.id == initialConversationId }
                     if (selected == null) error = "That conversation is not available for this account."
@@ -4621,7 +4625,13 @@ fun RemoteCommunicationScreen(
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (selected == null) {
-            Text("Conversations", style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(if (showArchivedConversations) "Archived conversations" else "Conversations",
+                    style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                TextButton(onClick = { showArchivedConversations = !showArchivedConversations }) {
+                    Text(if (showArchivedConversations) "Inbox" else "Archive")
+                }
+            }
             androidx.compose.material3.OutlinedTextField(
                 value = inboxSearchQuery,
                 onValueChange = { inboxSearchQuery = it },
@@ -4631,13 +4641,14 @@ fun RemoteCommunicationScreen(
                 placeholder = { Text("Name or latest message") }
             )
             val normalizedSearch = inboxSearchQuery.trim()
-            val visibleConversations = if (normalizedSearch.isBlank()) conversations else
-                conversations.filter { conversation ->
+            val inboxOrArchived = conversations.filter { (it.id in archivedConversationIds) == showArchivedConversations }
+            val visibleConversations = if (normalizedSearch.isBlank()) inboxOrArchived else
+                inboxOrArchived.filter { conversation ->
                     conversation.participantName.contains(normalizedSearch, ignoreCase = true) ||
                         conversation.lastMessage.contains(normalizedSearch, ignoreCase = true)
                 }
             if (conversations.isEmpty() && !loading) Text("No server conversations yet.")
-            else if (visibleConversations.isEmpty()) Text("No conversations match your search.")
+            else if (visibleConversations.isEmpty()) Text(if (showArchivedConversations) "No archived conversations." else "No conversations match your search.")
             visibleConversations.forEach { conversation ->
                 ElevatedCard(
                     onClick = { selected = conversation; error = "" },
@@ -4732,6 +4743,22 @@ fun RemoteCommunicationScreen(
                                     }
                                 }
                             ) { Text(if (isManuallyUnread) "Mark read" else "Mark unread") }
+                            TextButton(
+                                enabled = conversation.id !in inboxPreferenceBusy,
+                                onClick = {
+                                    inboxPreferenceBusy = inboxPreferenceBusy + conversation.id
+                                    scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                repo.setConversationArchived(conversation.id, !showArchivedConversations)
+                                                repo.listArchivedConversationIds()
+                                            }
+                                        }.onSuccess { archivedConversationIds = it }
+                                            .onFailure { error = it.message ?: "Unable to update archive." }
+                                        inboxPreferenceBusy = inboxPreferenceBusy - conversation.id
+                                    }
+                                }
+                            ) { Text(if (showArchivedConversations) "Unarchive" else "Archive") }
                         }
                     }
                 }
