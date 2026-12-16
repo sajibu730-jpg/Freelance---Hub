@@ -4562,8 +4562,7 @@ fun RemoteCommunicationScreen(
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (selected == null) {
-            Text("Messages", style = MaterialTheme.typography.headlineSmall,
-                color = androidx.compose.ui.graphics.Color(0xFF102A56))
+            Spacer(Modifier.height(4.dp))
         } else {
             val conversationHeader = selected!!
             Row(
