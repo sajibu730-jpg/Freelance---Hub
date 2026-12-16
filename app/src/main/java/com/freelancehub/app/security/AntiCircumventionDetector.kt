@@ -33,6 +33,9 @@ object AntiCircumventionDetector {
     private val phonePattern = Regex(
         "(?<![A-Z0-9])(?:\\+?\\d[\\d().\\s-]{6,}\\d)(?![A-Z0-9])"
     )
+    private val dateOnlyPattern = Regex(
+        "(?i)\\s*(?:19|20)\\d{2}[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\\d|3[01])\\s*"
+    )
     private val handlePattern = Regex(
         "(?i)(?:telegram|tg|whatsapp|wa\\.me|wechat|signal)\\s*[:：@/]\\s*[a-z0-9_.+/-]{3,}"
     )
@@ -51,7 +54,11 @@ object AntiCircumventionDetector {
 
         val signals = linkedSetOf<Signal>()
         if (emailPattern.containsMatchIn(normalized)) signals += Signal.EMAIL_ADDRESS
-        if (phonePattern.containsMatchIn(normalized)) signals += Signal.PHONE_NUMBER
+        val containsPhoneNumber = phonePattern.findAll(normalized).any { match ->
+            val candidate = match.value.trim()
+            !dateOnlyPattern.matches(candidate) && candidate.count { it.isDigit() } >= 7
+        }
+        if (containsPhoneNumber) signals += Signal.PHONE_NUMBER
         if (handlePattern.containsMatchIn(normalized)) signals += Signal.EXTERNAL_CONTACT_HANDLE
         if (paymentPattern.containsMatchIn(normalized)) signals += Signal.EXTERNAL_PAYMENT_REQUEST
         if (offPlatformPattern.containsMatchIn(normalized)) signals += Signal.OFF_PLATFORM_WORK_REQUEST
