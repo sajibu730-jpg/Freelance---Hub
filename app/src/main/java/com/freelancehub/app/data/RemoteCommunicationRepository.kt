@@ -120,11 +120,13 @@ class RemoteCommunicationRepository(
                     id = conversationId,
                     jobId = row.optString("job_id").takeUnless { it == "null" }.orEmpty(),
                     participantId = participantId,
-                    participantName = "",
+                    participantName = row.optString("participant_name").takeUnless { it == "null" }.orEmpty(),
                     lastMessage = body,
                     lastMessageAt = row.optString("created_at"),
                     unreadCount = 0,
-                    messageCount = 0
+                    messageCount = 0,
+                    participantPhotoPath = row.optString("participant_photo_path")
+                        .takeUnless { it.isBlank() || it == "null" }
                 )
             )
         }
