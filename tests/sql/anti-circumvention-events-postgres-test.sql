@@ -112,6 +112,12 @@ select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001'
 set role authenticated;
 do $$
 begin
+ if auth.uid() <> '10000000-0000-0000-0000-000000000001'::uuid then
+   raise exception 'Owner test identity mismatch: auth.uid() did not resolve to the seeded Owner';
+ end if;
+ if not public.can_moderate_protection_reports() then
+   raise exception 'Owner capability check returned false before RLS metadata read';
+ end if;
  if (select count(*) from public.anti_circumvention_events) <> 1 then
    raise exception 'Owner cannot read moderation signal metadata';
  end if;
