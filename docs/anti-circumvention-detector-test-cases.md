@@ -13,9 +13,13 @@ The detector is a conservative signal generator. It must never block a message o
 | "Let's move this job outside the platform" | OFF_PLATFORM_WORK_REQUEST | REVIEW_SUGGESTED |
 | "WhatsApp support is not available in my country" | None | NONE |
 | "I need help with the platform payment page" | None | NONE |
+| "The deadline is 2026-12-16" | None | NONE |
+| "Call me at +٩٧١ ٥٠ ١٢٣ ٤٥٦٧" | PHONE_NUMBER | REMINDER |
 
 ## Required regression checks
-- Unicode decimal digits are normalized before phone matching.
+- Unicode decimal digits (including Arabic-Indic digits) are normalized before phone matching.
+- ISO-style dates such as `2026-12-16` do not trigger a phone-number reminder.
+- Both sending a new message and saving an edited message run the advisory check.
 - Empty text returns NONE.
 - A normal mention of WhatsApp, Telegram, payment, email, or a platform support issue does not alone trigger a signal.
 - A signal only produces a reminder/review suggestion; it does not prevent sending.
