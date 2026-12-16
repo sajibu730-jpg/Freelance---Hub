@@ -7,6 +7,7 @@ on:
     branches:
       - '**'
   pull_request:
+    types: [opened, reopened]
   workflow_dispatch:
 
 permissions:
@@ -56,7 +57,7 @@ jobs:
           FREELANCE_HUB_API_URL: https://imffbmwdlenhmhxopwoq.supabase.co
           FREELANCE_HUB_PROJECT_ID: imffbmwdlenhmhxopwoq
           FREELANCE_HUB_SUPABASE_ANON_KEY: ${{ secrets.FREELANCE_HUB_SUPABASE_ANON_KEY }}
-        run: gradle assembleDebug :owner-console:assembleDebug --stacktrace
+        run: gradle testDebugUnitTest assembleDebug :owner-console:assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -124,3 +125,5 @@ jobs:
           PGDATABASE=freelance_hub_message_presence_test psql -v ON_ERROR_STOP=1 -f tests/sql/message-online-presence-test.sql
           createdb freelance_hub_inbox_search_archive_test
           PGDATABASE=freelance_hub_inbox_search_archive_test psql -v ON_ERROR_STOP=1 -f tests/sql/inbox-search-archive-postgres-test.sql
+          createdb freelance_hub_anti_circumvention_test
+          PGDATABASE=freelance_hub_anti_circumvention_test psql -v ON_ERROR_STOP=1 -f tests/sql/anti-circumvention-events-postgres-test.sql
