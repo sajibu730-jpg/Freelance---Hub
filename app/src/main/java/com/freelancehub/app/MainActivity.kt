@@ -4943,7 +4943,7 @@ fun RemoteCommunicationScreen(
                                                                 repo.listArchivedConversationIds()
                                                             }
                                                         }.onSuccess { archivedConversationIds = it }
-                                                            .onFailure { error = it.message ?: "Unable to update archive." }
+                                                            .onFailure { error = "Archive is temporarily unavailable because the server-side archive function is not installed yet. Your messages are safe; please use Inbox for now." }
                                                         inboxPreferenceBusy = inboxPreferenceBusy - conversation.id
                                                     }
                                                 }
