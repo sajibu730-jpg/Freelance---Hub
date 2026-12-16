@@ -4318,6 +4318,9 @@ fun RemoteCommunicationScreen(
     var pendingRiskMessage by remember { mutableStateOf<String?>(null) }
     var pendingRiskReplyId by remember { mutableStateOf<String?>(null) }
     var pendingRiskLevel by remember { mutableStateOf(com.freelancehub.app.security.AntiCircumventionDetector.Level.NONE) }
+    var pendingRiskEditTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var pendingRiskEditText by remember { mutableStateOf<String?>(null) }
+    var pendingRiskEditLevel by remember { mutableStateOf(com.freelancehub.app.security.AntiCircumventionDetector.Level.NONE) }
     var showComposerEmojiPicker by remember { mutableStateOf(false) }
     var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var showMessageLanguageDialog by remember { mutableStateOf(false) }
@@ -5470,7 +5473,7 @@ fun RemoteCommunicationScreen(
         }
     }
 
-    editTarget?.let { target ->
+    editTarget?.takeIf { pendingRiskEditText == null }?.let { target ->
         AlertDialog(
             onDismissRequest = { if (!messageActionBusy) editTarget = null },
             title = { Text("Edit message") },
@@ -5487,32 +5490,39 @@ fun RemoteCommunicationScreen(
                 TextButton(
                     enabled = !messageActionBusy && editBody.trim().isNotBlank() && editBody != target.body,
                     onClick = {
-                        messageActionBusy = true
-                        scope.launch {
-                            runCatching {
-                                val revisedText = editBody.trim()
-                                val englishText = withContext(Dispatchers.Default) {
-                                    if (revisedText.none { it.isLetter() }) revisedText
-                                    else MessageTranslator.translateToEnglish(revisedText)
-                                }
-                                withContext(Dispatchers.IO) {
-                                    requireNotNull(repo).editMessage(target.id, englishText)
-                                }
-                            }.onSuccess { updated ->
-                                if (updated) {
-                                    selected?.let { conversation ->
-                                        runCatching {
-                                            withContext(Dispatchers.IO) {
-                                                requireNotNull(repo).listMessages(conversation.id)
-                                            }
-                                        }.onSuccess { messages = it }
+                        val revisedText = editBody.trim()
+                        val assessment = com.freelancehub.app.security.AntiCircumventionDetector.analyze(revisedText)
+                        if (assessment.shouldShowReminder) {
+                            pendingRiskEditTarget = target
+                            pendingRiskEditText = revisedText
+                            pendingRiskEditLevel = assessment.level
+                        } else {
+                            messageActionBusy = true
+                            scope.launch {
+                                runCatching {
+                                    val englishText = withContext(Dispatchers.Default) {
+                                        if (revisedText.none { it.isLetter() }) revisedText
+                                        else MessageTranslator.translateToEnglish(revisedText)
                                     }
-                                    editTarget = null
-                                } else {
-                                    error = "The message could not be updated. Please refresh and try again."
-                                }
-                            }.onFailure { error = it.message ?: "Unable to edit message." }
-                            messageActionBusy = false
+                                    withContext(Dispatchers.IO) {
+                                        requireNotNull(repo).editMessage(target.id, englishText)
+                                    }
+                                }.onSuccess { updated ->
+                                    if (updated) {
+                                        selected?.let { conversation ->
+                                            runCatching {
+                                                withContext(Dispatchers.IO) {
+                                                    requireNotNull(repo).listMessages(conversation.id)
+                                                }
+                                            }.onSuccess { messages = it }
+                                        }
+                                        editTarget = null
+                                    } else {
+                                        error = "The message could not be updated. Please refresh and try again."
+                                    }
+                                }.onFailure { error = it.message ?: "Unable to edit message." }
+                                messageActionBusy = false
+                            }
                         }
                     }
                 ) { Text("Save") }
@@ -5522,6 +5532,68 @@ fun RemoteCommunicationScreen(
                     enabled = !messageActionBusy,
                     onClick = { editTarget = null }
                 ) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (pendingRiskEditText != null && pendingRiskEditTarget != null) {
+        val flaggedEdit = pendingRiskEditText!!
+        val flaggedTarget = pendingRiskEditTarget!!
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {
+                pendingRiskEditTarget = null
+                pendingRiskEditText = null
+                pendingRiskEditLevel = com.freelancehub.app.security.AntiCircumventionDetector.Level.NONE
+            },
+            title = { Text("Keep your work protected") },
+            text = {
+                Text(
+                    if (pendingRiskEditLevel == com.freelancehub.app.security.AntiCircumventionDetector.Level.REVIEW_SUGGESTED) {
+                        "This edited message may suggest moving work or payment outside Freelance Hub. Keep work and payment on-platform. You can return to edit or save it anyway."
+                    } else {
+                        "This edited message may contain contact details. Keep communication and work on Freelance Hub. You can return to edit or save it anyway."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRiskEditTarget = null
+                    pendingRiskEditText = null
+                    pendingRiskEditLevel = com.freelancehub.app.security.AntiCircumventionDetector.Level.NONE
+                    messageActionBusy = true
+                    scope.launch {
+                        runCatching {
+                            val englishText = withContext(Dispatchers.Default) {
+                                if (flaggedEdit.none { it.isLetter() }) flaggedEdit
+                                else MessageTranslator.translateToEnglish(flaggedEdit)
+                            }
+                            withContext(Dispatchers.IO) {
+                                requireNotNull(repo).editMessage(flaggedTarget.id, englishText)
+                            }
+                        }.onSuccess { updated ->
+                            if (updated) {
+                                selected?.let { conversation ->
+                                    runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            requireNotNull(repo).listMessages(conversation.id)
+                                        }
+                                    }.onSuccess { messages = it }
+                                }
+                                editTarget = null
+                            } else {
+                                error = "The message could not be updated. Please refresh and try again."
+                            }
+                        }.onFailure { error = it.message ?: "Unable to edit message." }
+                        messageActionBusy = false
+                    }
+                }) { Text("Save anyway") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingRiskEditTarget = null
+                    pendingRiskEditText = null
+                    pendingRiskEditLevel = com.freelancehub.app.security.AntiCircumventionDetector.Level.NONE
+                }) { Text("Edit message") }
             }
         )
     }
