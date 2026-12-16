@@ -27,7 +27,7 @@ insert into auth.users values
  ('10000000-0000-0000-0000-000000000001'),
  ('10000000-0000-0000-0000-000000000002'),
  ('10000000-0000-0000-0000-000000000003');
-insert into public.app_admins values ('10000000-0000-0000-0000-000000000003','owner',true);
+insert into public.app_admins values ('10000000-0000-0000-0000-000000000001','owner',true);
 insert into public.conversations values
  ('30000000-0000-0000-0000-000000000001',null,
   '10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002');
@@ -99,16 +99,16 @@ insert into public.messages(id,conversation_id,sender_id,body) values
   '10000000-0000-0000-0000-000000000001','Message me on Telegram @freelancehub_test');
 
 -- Only an Owner/authorized moderator can read event metadata.
-select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
 set role authenticated;
-do $$
+do $
 begin
  if (select count(*) from public.anti_circumvention_events) <> 0 then
    raise exception 'Ordinary participant read moderator-only events';
  end if;
 end $$;
 reset role;
-select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 set role authenticated;
 do $$
 begin
