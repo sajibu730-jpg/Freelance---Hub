@@ -48,6 +48,111 @@ class RemoteCommunicationRepository(
         }
     }
 
+    fun listConversationPreferences(): Map<String, Pair<Boolean, Boolean>> {
+        val token = requireAccessToken()
+        val rows = JSONArray(String(
+            client.readJsonResponse(client.openGet("/rest/v1/rpc/list_my_conversation_preferences", token)),
+            StandardCharsets.UTF_8
+        ))
+        return (0 until rows.length()).associate { index ->
+            val row = rows.getJSONObject(index)
+            row.getString("conversation_id") to
+                (row.optBoolean("is_favorite") to row.optBoolean("manually_unread"))
+        }
+    }
+
+    fun setConversationPreference(
+        conversationId: String,
+        isFavorite: Boolean? = null,
+        manuallyUnread: Boolean? = null
+    ) {
+        requireUuid(conversationId)
+        require(isFavorite != null || manuallyUnread != null)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("p_conversation_id", conversationId)
+            .put("p_is_favorite", isFavorite?.let { org.json.JSONObject.wrap(it) } ?: JSONObject.NULL)
+            .put("p_manually_unread", manuallyUnread?.let { org.json.JSONObject.wrap(it) } ?: JSONObject.NULL)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        client.readJsonResponse(client.openJsonPost(
+            "/rest/v1/rpc/set_my_conversation_preference", payload, token,
+            SecureApiClient.newIdempotencyKey()
+        ))
+    }
+
+    data class InboxMessageSearchResult(
+        val messageId: String,
+        val conversationId: String,
+        val senderId: String,
+        val body: String,
+        val createdAt: String,
+        val conversation: RemoteConversation
+    )
+
+    fun searchInboxMessages(query: String, limit: Int = 100): List<InboxMessageSearchResult> {
+        val normalized = query.trim()
+        require(normalized.length in 2..100) { "Enter at least 2 characters to search messages." }
+        require(limit in 1..100)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("p_query", normalized).put("p_limit", limit)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        val rows = JSONArray(String(
+            client.readJsonResponse(client.openJsonPost(
+                "/rest/v1/rpc/search_my_inbox_messages", payload, token,
+                SecureApiClient.newIdempotencyKey()
+            )),
+            StandardCharsets.UTF_8
+        ))
+        val currentUser = currentUserId(token)
+        return (0 until rows.length()).map { index ->
+            val row = rows.getJSONObject(index)
+            val clientId = row.getString("client_id")
+            val freelancerId = row.getString("freelancer_id")
+            val participantId = if (clientId == currentUser) freelancerId else clientId
+            val conversationId = row.getString("conversation_id")
+            val body = row.optString("body")
+            InboxMessageSearchResult(
+                messageId = row.getString("message_id"),
+                conversationId = conversationId,
+                senderId = row.getString("sender_id"),
+                body = body,
+                createdAt = row.optString("created_at"),
+                conversation = RemoteConversation(
+                    id = conversationId,
+                    jobId = row.optString("job_id").takeUnless { it == "null" }.orEmpty(),
+                    participantId = participantId,
+                    participantName = row.optString("participant_name").takeUnless { it == "null" }.orEmpty(),
+                    lastMessage = body,
+                    lastMessageAt = row.optString("created_at"),
+                    unreadCount = 0,
+                    messageCount = 0,
+                    participantPhotoPath = row.optString("participant_photo_path")
+                        .takeUnless { it.isBlank() || it == "null" }
+                )
+            )
+        }
+    }
+
+    fun listArchivedConversationIds(): Set<String> {
+        val token = requireAccessToken()
+        val rows = JSONArray(String(
+            client.readJsonResponse(client.openGet("/rest/v1/rpc/list_my_archived_conversations", token)),
+            StandardCharsets.UTF_8
+        ))
+        return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("conversation_id") }
+            .filter { it.isNotBlank() }.toSet()
+    }
+
+    fun setConversationArchived(conversationId: String, archived: Boolean) {
+        requireUuid(conversationId)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("p_conversation_id", conversationId)
+            .put("p_is_archived", archived).toString().toByteArray(StandardCharsets.UTF_8)
+        client.readJsonResponse(client.openJsonPost(
+            "/rest/v1/rpc/set_my_conversation_archived", payload, token,
+            SecureApiClient.newIdempotencyKey()
+        ))
+    }
+
     fun startClientConversation(jobId: String): String {
         requireUuid(jobId)
         val token = requireAccessToken()
@@ -80,6 +185,27 @@ class RemoteCommunicationRepository(
             StandardCharsets.UTF_8
         ))
         return (0 until rows.length()).map { parseMessage(rows.getJSONObject(it)) }.asReversed()
+    }
+
+    fun listConversationAttachments(conversationId: String): List<RemoteMessageAttachment> {
+        requireUuid(conversationId)
+        val token = requireAccessToken()
+        val path = "/rest/v1/message_attachments?select=id,file_name,mime_type,size_bytes,storage_path,created_at&conversation_id=eq.$conversationId&order=created_at.desc,id.desc&limit=1000"
+        val rows = JSONArray(String(
+            client.readJsonResponse(client.openGet(path, token)),
+            StandardCharsets.UTF_8
+        ))
+        return (0 until rows.length()).map { index ->
+            val item = rows.getJSONObject(index)
+            RemoteMessageAttachment(
+                id = item.optString("id", ""),
+                fileName = item.optString("file_name", "Attachment"),
+                mimeType = item.optString("mime_type", "application/octet-stream"),
+                sizeBytes = item.optLong("size_bytes"),
+                storagePath = item.optString("storage_path", ""),
+                createdAt = item.optString("created_at", "")
+            )
+        }
     }
 
     fun sendMessage(conversationId: String, body: String, replyToMessageId: String? = null): RemoteMessage {

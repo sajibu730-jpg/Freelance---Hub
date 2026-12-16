@@ -122,3 +122,5 @@ jobs:
           PGDATABASE=freelance_hub_user_blocking_test psql -v ON_ERROR_STOP=1 -f tests/sql/user-blocking-test.sql
           createdb freelance_hub_message_presence_test
           PGDATABASE=freelance_hub_message_presence_test psql -v ON_ERROR_STOP=1 -f tests/sql/message-online-presence-test.sql
+          createdb freelance_hub_inbox_search_archive_test
+          PGDATABASE=freelance_hub_inbox_search_archive_test psql -v ON_ERROR_STOP=1 -f tests/sql/inbox-search-archive-postgres-test.sql

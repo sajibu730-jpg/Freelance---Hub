@@ -4288,6 +4288,13 @@ fun RemoteCommunicationScreen(
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
+    var inboxSearchQuery by remember { mutableStateOf("") }
+    var inboxMessageSearchResults by remember { mutableStateOf<List<RemoteCommunicationRepository.InboxMessageSearchResult>>(emptyList()) }
+    var inboxMessageSearchBusy by remember { mutableStateOf(false) }
+    var inboxPreferences by remember { mutableStateOf<Map<String, Pair<Boolean, Boolean>>>(emptyMap()) }
+    var archivedConversationIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showArchivedConversations by remember { mutableStateOf(false) }
+    var inboxPreferenceBusy by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     val messageLanguagePreferences = remember {
@@ -4313,6 +4320,11 @@ fun RemoteCommunicationScreen(
     var editTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var editBody by remember { mutableStateOf("") }
     var pendingAttachmentBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var showFilesLinks by remember { mutableStateOf(false) }
+    var conversationFiles by remember { mutableStateOf<List<RemoteMessageAttachment>>(emptyList()) }
+    var filesLinksLoading by remember { mutableStateOf(false) }
+    var filesLinksQuery by remember { mutableStateOf("") }
+    var filesLinksType by remember { mutableStateOf("All") }
     var attachmentConversationId by remember { mutableStateOf<String?>(null) }
     var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var messageActionBusy by remember { mutableStateOf(false) }
@@ -4419,6 +4431,10 @@ fun RemoteCommunicationScreen(
         runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
             .onSuccess { loadedConversations ->
                 conversations = loadedConversations
+                runCatching { withContext(Dispatchers.IO) { repo.listConversationPreferences() } }
+                    .onSuccess { inboxPreferences = it }
+                runCatching { withContext(Dispatchers.IO) { repo.listArchivedConversationIds() } }
+                    .onSuccess { archivedConversationIds = it }
                 if (!initialConversationId.isNullOrBlank()) {
                     selected = loadedConversations.firstOrNull { it.id == initialConversationId }
                     if (selected == null) error = "That conversation is not available for this account."
@@ -4546,8 +4562,7 @@ fun RemoteCommunicationScreen(
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (selected == null) {
-            Text("Messages", style = MaterialTheme.typography.headlineSmall,
-                color = androidx.compose.ui.graphics.Color(0xFF102A56))
+            Spacer(Modifier.height(4.dp))
         } else {
             val conversationHeader = selected!!
             Row(
@@ -4599,6 +4614,9 @@ fun RemoteCommunicationScreen(
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
+                IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
+                    Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -4606,66 +4624,336 @@ fun RemoteCommunicationScreen(
             Text("Production backend is not configured. Remote communication is disabled.", color = MaterialTheme.colorScheme.error)
             return@Column
         }
-        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        if (error.isNotBlank()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = androidx.compose.ui.graphics.Color(0xFFFFF1F0),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+            ) {
+                Text(error, modifier = Modifier.padding(12.dp), color = androidx.compose.ui.graphics.Color(0xFFB42318),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
         if (selected == null) {
-            Text("Conversations", style = MaterialTheme.typography.titleLarge)
-            if (conversations.isEmpty() && !loading) Text("No server conversations yet.")
-            conversations.forEach { conversation ->
-                ElevatedCard(
-                    onClick = { selected = conversation; error = "" },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
+            val navy = androidx.compose.ui.graphics.Color(0xFF102A56)
+            val blue = androidx.compose.ui.graphics.Color(0xFF246BFD)
+            val muted = androidx.compose.ui.graphics.Color(0xFF718096)
+            val pageTint = androidx.compose.ui.graphics.Color(0xFFF5F8FE)
+            Column(
+                modifier = Modifier.fillMaxSize()
+                    .background(pageTint, androidx.compose.foundation.shape.RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .padding(horizontal = 2.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    Column(Modifier.weight(1f)) {
+                        Text("INBOX", color = blue, style = MaterialTheme.typography.labelSmall,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = 1.8.sp)
+                        Text("Messages", color = navy, style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Text("Your conversations, all in one place", color = muted,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Surface(shape = androidx.compose.foundation.shape.CircleShape, color = androidx.compose.ui.graphics.Color(0xFFE8F0FF)) {
+                        Icon(Icons.Filled.Forum, contentDescription = "Inbox", tint = blue,
+                            modifier = Modifier.padding(13.dp).size(26.dp))
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        color = androidx.compose.ui.graphics.Color.White,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                        shadowElevation = 1.dp
                     ) {
-                        val inboxPhoto = conversationPhotos[conversation.id]
-                        if (inboxPhoto != null) {
-                            androidx.compose.foundation.Image(
-                                bitmap = inboxPhoto.asImageBitmap(),
-                                contentDescription = "Profile photo",
-                                modifier = Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                            )
-                        } else {
-                            Surface(
-                                shape = androidx.compose.foundation.shape.CircleShape,
-                                color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                    Text(conversation.participantName.firstOrNull()?.uppercase() ?: "M",
-                                        style = MaterialTheme.typography.titleMedium)
-                                }
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                            Text("CONVERSATIONS", color = muted, style = MaterialTheme.typography.labelSmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            Text("${conversations.count { it.id !in archivedConversationIds }}",
+                                color = navy, style = MaterialTheme.typography.titleLarge,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        color = androidx.compose.ui.graphics.Color.White,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                        shadowElevation = 1.dp
+                    ) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                            Text("UNREAD", color = muted, style = MaterialTheme.typography.labelSmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            Text("${conversations.filter { it.id !in archivedConversationIds }.sumOf { it.unreadCount }}",
+                                color = blue, style = MaterialTheme.typography.titleLarge,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        }
+                    }
+                }
+                androidx.compose.material3.OutlinedTextField(
+                    value = inboxSearchQuery,
+                    onValueChange = {
+                        inboxSearchQuery = it
+                        inboxMessageSearchResults = emptyList()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = muted) },
+                    label = { Text("Search messages") },
+                    placeholder = { Text("Find a person or a message") },
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = blue, unfocusedBorderColor = androidx.compose.ui.graphics.Color(0xFFD9E2F0),
+                        focusedContainerColor = androidx.compose.ui.graphics.Color.White,
+                        unfocusedContainerColor = androidx.compose.ui.graphics.Color.White
+                    )
+                )
+                val normalizedSearch = inboxSearchQuery.trim()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = !showArchivedConversations,
+                        onClick = { showArchivedConversations = false },
+                        label = { Text("Inbox") },
+                        leadingIcon = if (!showArchivedConversations) ({ Icon(Icons.Filled.Inbox, null, modifier = Modifier.size(16.dp)) }) else null
+                    )
+                    FilterChip(
+                        selected = showArchivedConversations,
+                        onClick = { showArchivedConversations = true },
+                        label = { Text("Archived") },
+                        leadingIcon = if (showArchivedConversations) ({ Icon(Icons.Filled.Archive, null, modifier = Modifier.size(16.dp)) }) else null
+                    )
+                    Spacer(Modifier.weight(1f))
+                    TextButton(
+                        enabled = normalizedSearch.length >= 2 && !inboxMessageSearchBusy,
+                        onClick = {
+                            inboxMessageSearchBusy = true
+                            scope.launch {
+                                runCatching { withContext(Dispatchers.IO) { repo.searchInboxMessages(normalizedSearch) } }
+                                    .onSuccess { inboxMessageSearchResults = it }
+                                    .onFailure { error = it.message ?: "Unable to search message history." }
+                                inboxMessageSearchBusy = false
                             }
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(conversation.participantName.ifBlank { "Freelance Hub member" },
-                                style = MaterialTheme.typography.titleMedium,
-                                color = androidx.compose.ui.graphics.Color(0xFF102A56))
-                            Text(
-                                conversation.lastMessage.ifBlank { "No messages yet" },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = androidx.compose.ui.graphics.Color(0xFF718096),
-                                maxLines = 1
-                            )
-                            if (conversation.unreadCount > 0) {
-                                Surface(
-                                    shape = androidx.compose.foundation.shape.CircleShape,
-                                    color = androidx.compose.ui.graphics.Color(0xFF246BFD),
-                                    modifier = Modifier.padding(top = 4.dp)
+                    ) {
+                        if (inboxMessageSearchBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Filled.ManageSearch, contentDescription = "Search all messages", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("All messages")
+                    }
+                }
+                if (inboxMessageSearchResults.isNotEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                        color = androidx.compose.ui.graphics.Color(0xFFEAF1FF),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text("SEARCH RESULTS", color = blue, style = MaterialTheme.typography.labelSmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            inboxMessageSearchResults.forEach { result ->
+                                val matchConversation = conversations.firstOrNull { it.id == result.conversationId } ?: result.conversation
+                                TextButton(
+                                    onClick = { selected = matchConversation; error = "" },
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(
-                                        "${conversation.unreadCount}",
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-                                        color = androidx.compose.ui.graphics.Color.White
-                                    )
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(matchConversation.participantName.ifBlank { "Open conversation" }, color = navy,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                                        Text(result.body, color = muted, maxLines = 2)
+                                    }
                                 }
                             }
                         }
-                        Text("›", color = androidx.compose.ui.graphics.Color(0xFF718096),
-                            style = MaterialTheme.typography.headlineSmall)
+                    }
+                }
+                val inboxOrArchived = conversations.filter { (it.id in archivedConversationIds) == showArchivedConversations }
+                val visibleConversations = (if (normalizedSearch.isBlank()) inboxOrArchived else
+                    inboxOrArchived.filter { conversation ->
+                        conversation.participantName.contains(normalizedSearch, ignoreCase = true) ||
+                            conversation.lastMessage.contains(normalizedSearch, ignoreCase = true)
+                    }).sortedWith(compareByDescending<RemoteConversation> { inboxPreferences[it.id]?.first == true }
+                        .thenByDescending { it.unreadCount })
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(if (showArchivedConversations) "ARCHIVED CHATS" else "RECENT CHATS",
+                        color = muted, style = MaterialTheme.typography.labelSmall,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = 1.2.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text("${visibleConversations.size} shown", color = muted, style = MaterialTheme.typography.labelSmall)
+                }
+                if (loading) {
+                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                        CircularProgressIndicator(color = blue)
+                    }
+                } else if (visibleConversations.isEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                        color = androidx.compose.ui.graphics.Color.White,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                            Icon(Icons.Filled.MarkChatUnread, contentDescription = null, tint = blue, modifier = Modifier.size(38.dp))
+                            Spacer(Modifier.height(10.dp))
+                            Text(if (showArchivedConversations) "No archived conversations" else if (conversations.isEmpty()) "Your inbox is ready" else "No matching conversations",
+                                color = navy, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                            Text(if (conversations.isEmpty()) "When someone messages you, the conversation will appear here." else "Try another search or switch inbox filters.",
+                                color = muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                        contentPadding = PaddingValues(bottom = 14.dp)
+                    ) {
+                        items(visibleConversations, key = { it.id }) { conversation ->
+                            val inboxPhoto = conversationPhotos[conversation.id]
+                            val inboxPreference = inboxPreferences[conversation.id]
+                            val isFavorite = inboxPreference?.first == true
+                            val isManuallyUnread = inboxPreference?.second == true
+                            var actionsExpanded by remember(conversation.id) { mutableStateOf(false) }
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clickable { selected = conversation; error = "" },
+                                color = if (conversation.unreadCount > 0 || isManuallyUnread) androidx.compose.ui.graphics.Color(0xFFF0F5FF)
+                                    else androidx.compose.ui.graphics.Color.White,
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (conversation.unreadCount > 0 || isManuallyUnread) androidx.compose.ui.graphics.Color(0xFFD5E3FF)
+                                    else androidx.compose.ui.graphics.Color(0xFFE8EDF5)
+                                ),
+                                shadowElevation = 1.dp
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                ) {
+                                    Box {
+                                        if (inboxPhoto != null) {
+                                            androidx.compose.foundation.Image(
+                                                bitmap = inboxPhoto.asImageBitmap(), contentDescription = "Profile photo",
+                                                modifier = Modifier.size(54.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                            )
+                                        } else {
+                                            Surface(shape = androidx.compose.foundation.shape.CircleShape,
+                                                color = androidx.compose.ui.graphics.Color(0xFFE7EEFA), modifier = Modifier.size(54.dp)) {
+                                                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                                    Text(conversation.participantName.firstOrNull()?.uppercase() ?: "M",
+                                                        color = navy, style = MaterialTheme.typography.titleLarge,
+                                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                                }
+                                            }
+                                        }
+                                        if (conversation.unreadCount > 0 || isManuallyUnread) {
+                                            Surface(shape = androidx.compose.foundation.shape.CircleShape, color = blue,
+                                                modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd).size(12.dp),
+                                                border = androidx.compose.foundation.BorderStroke(2.dp, androidx.compose.ui.graphics.Color.White)) {}
+                                        }
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            Text(conversation.participantName.ifBlank { "Freelance Hub member" },
+                                                modifier = Modifier.weight(1f), maxLines = 1,
+                                                color = navy, style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = if (conversation.unreadCount > 0 || isManuallyUnread)
+                                                    androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.SemiBold)
+                                            if (isFavorite) Icon(Icons.Filled.Star, contentDescription = "Favorite",
+                                                tint = androidx.compose.ui.graphics.Color(0xFFF2B544), modifier = Modifier.size(17.dp))
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(conversation.lastMessage.ifBlank { "Start a conversation" },
+                                            color = muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                        Row(Modifier.padding(top = 7.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            if (conversation.unreadCount > 0) {
+                                                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = blue) {
+                                                    Text("${conversation.unreadCount} new",
+                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                        color = androidx.compose.ui.graphics.Color.White,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                                }
+                                            } else if (isManuallyUnread) {
+                                                Text("Unread", color = blue, style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                            } else {
+                                                Text("Tap to open", color = muted, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+                                    Box {
+                                        IconButton(onClick = { actionsExpanded = true }) {
+                                            Icon(Icons.Filled.MoreVert, contentDescription = "Conversation actions", tint = muted)
+                                        }
+                                        DropdownMenu(expanded = actionsExpanded, onDismissRequest = { actionsExpanded = false }) {
+                                            DropdownMenuItem(
+                                                text = { Text(if (isFavorite) "Remove favorite" else "Add to favorites") },
+                                                leadingIcon = { Icon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, null) },
+                                                onClick = {
+                                                    actionsExpanded = false
+                                                    error = ""
+                                                    inboxPreferenceBusy = inboxPreferenceBusy + conversation.id
+                                                    scope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                repo.setConversationPreference(conversation.id, isFavorite = !isFavorite)
+                                                                repo.listConversationPreferences()
+                                                            }
+                                                        }.onSuccess { inboxPreferences = it }
+                                                            .onFailure { error = it.message ?: "Unable to update favorite." }
+                                                        inboxPreferenceBusy = inboxPreferenceBusy - conversation.id
+                                                    }
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(if (isManuallyUnread) "Mark as read" else "Mark as unread") },
+                                                leadingIcon = { Icon(Icons.Filled.MarkChatUnread, null) },
+                                                onClick = {
+                                                    actionsExpanded = false
+                                                    inboxPreferenceBusy = inboxPreferenceBusy + conversation.id
+                                                    scope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                repo.setConversationPreference(conversation.id, manuallyUnread = !isManuallyUnread)
+                                                                repo.listConversationPreferences()
+                                                            }
+                                                        }.onSuccess { inboxPreferences = it }
+                                                            .onFailure { error = it.message ?: "Unable to update unread status." }
+                                                        inboxPreferenceBusy = inboxPreferenceBusy - conversation.id
+                                                    }
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(if (showArchivedConversations) "Move to inbox" else "Archive conversation") },
+                                                leadingIcon = { Icon(Icons.Filled.Archive, null) },
+                                                onClick = {
+                                                    actionsExpanded = false
+                                                    inboxPreferenceBusy = inboxPreferenceBusy + conversation.id
+                                                    scope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                repo.setConversationArchived(conversation.id, !showArchivedConversations)
+                                                                repo.listArchivedConversationIds()
+                                                            }
+                                                        }.onSuccess { archivedConversationIds = it }
+                                                            .onFailure { error = "Archive is temporarily unavailable because the server-side archive function is not installed yet. Your messages are safe; please use Inbox for now." }
+                                                        inboxPreferenceBusy = inboxPreferenceBusy - conversation.id
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -4917,6 +5205,56 @@ fun RemoteCommunicationScreen(
         }
     }
 
+    LaunchedEffect(showFilesLinks, selected?.id, repo) {
+        if (showFilesLinks) {
+            val conversationId = selected?.id ?: return@LaunchedEffect
+            filesLinksLoading = true
+            runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).listConversationAttachments(conversationId) } }
+                .onSuccess { conversationFiles = it }
+                .onFailure { error = it.message ?: "Unable to load shared files." }
+            filesLinksLoading = false
+        }
+    }
+
+    if (showFilesLinks) {
+        val sharedFiles = conversationFiles.filter { attachment ->
+                val matchesQuery = filesLinksQuery.isBlank() || attachment.fileName.contains(filesLinksQuery, ignoreCase = true)
+                val category = when { attachment.mimeType.startsWith("image/") -> "Images"; attachment.mimeType == "application/pdf" -> "PDF"; else -> "Documents" }
+                matchesQuery && (filesLinksType == "All" || filesLinksType == category)
+            }.sortedByDescending { it.createdAt }
+        AlertDialog(onDismissRequest = { if (!messageActionBusy) showFilesLinks = false }, title = { Text("Files & Links") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = filesLinksQuery, onValueChange = { filesLinksQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search files") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("All", "Images", "PDF", "Documents").forEach { type -> FilterChip(selected = filesLinksType == type, onClick = { filesLinksType = type }, label = { Text(type) }) }
+                    }
+                    Text("${sharedFiles.size} file(s) shared in this conversation", style = MaterialTheme.typography.labelSmall)
+                    if (filesLinksLoading) { CircularProgressIndicator() }
+                    else if (sharedFiles.isEmpty()) Text(if (conversationFiles.isNotEmpty()) "No files match this filter." else "No shared files in this conversation yet.")
+                    else LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(sharedFiles, key = { it.id }) { attachment ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(attachment.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                                    Text("${attachment.mimeType} • ${"%.1f".format(attachment.sizeBytes / 1024.0)} KB", style = MaterialTheme.typography.labelSmall, color = androidx.compose.ui.graphics.Color(0xFF718096))
+                                }
+                                TextButton(enabled = !messageActionBusy, onClick = {
+                                    messageActionBusy = true
+                                    scope.launch {
+                                        runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).downloadMessageAttachment(attachment.storagePath) } }
+                                            .onSuccess { bytes -> pendingAttachmentBytes = bytes; saveAttachmentLauncher.launch(attachment.fileName) }
+                                            .onFailure { error = it.message ?: "Unable to download attachment." }
+                                        messageActionBusy = false
+                                    }
+                                }) { Text("Download") }
+                            }
+                            Text("Shared ${formatMessageTimeLabel(attachment.createdAt)}", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }, confirmButton = { TextButton(onClick = { showFilesLinks = false }) { Text("Close") } })
+    }
     messageActionTarget?.let { target ->
         val activeConversation = selected
         AlertDialog(
