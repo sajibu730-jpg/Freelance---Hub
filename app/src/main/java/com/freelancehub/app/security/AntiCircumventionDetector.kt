@@ -37,7 +37,7 @@ object AntiCircumventionDetector {
         "(?i)\\s*(?:19|20)\\d{2}[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\\d|3[01])\\s*"
     )
     private val handlePattern = Regex(
-        "(?i)(?:telegram|tg|whatsapp|wa\\.me|wechat|signal)\\s*[:：@/]\\s*[a-z0-9_.+/-]{3,}"
+        "(?i)(?:telegram|tg|whatsapp|wa\\.me|wechat|signal)\\s*[:：@/]\\s*@?[a-z0-9_.+/-]{3,}"
     )
     private val paymentPattern = Regex(
         "(?i)\\b(?:pay|payment|send|transfer)\\b.{0,45}\\b(?:outside|off[- ]platform|direct|paypal|wise|western union|bank transfer|crypto|usdt|bitcoin)\\b|" +
