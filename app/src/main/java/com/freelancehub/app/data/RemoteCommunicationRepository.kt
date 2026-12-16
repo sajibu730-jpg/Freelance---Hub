@@ -84,7 +84,8 @@ class RemoteCommunicationRepository(
         val conversationId: String,
         val senderId: String,
         val body: String,
-        val createdAt: String
+        val createdAt: String,
+        val conversation: RemoteConversation
     )
 
     fun searchInboxMessages(query: String, limit: Int = 100): List<InboxMessageSearchResult> {
@@ -101,14 +102,30 @@ class RemoteCommunicationRepository(
             )),
             StandardCharsets.UTF_8
         ))
+        val currentUser = currentUserId(token)
         return (0 until rows.length()).map { index ->
             val row = rows.getJSONObject(index)
+            val clientId = row.getString("client_id")
+            val freelancerId = row.getString("freelancer_id")
+            val participantId = if (clientId == currentUser) freelancerId else clientId
+            val conversationId = row.getString("conversation_id")
+            val body = row.optString("body")
             InboxMessageSearchResult(
                 messageId = row.getString("message_id"),
-                conversationId = row.getString("conversation_id"),
+                conversationId = conversationId,
                 senderId = row.getString("sender_id"),
-                body = row.optString("body"),
-                createdAt = row.optString("created_at")
+                body = body,
+                createdAt = row.optString("created_at"),
+                conversation = RemoteConversation(
+                    id = conversationId,
+                    jobId = row.optString("job_id").takeUnless { it == "null" }.orEmpty(),
+                    participantId = participantId,
+                    participantName = "",
+                    lastMessage = body,
+                    lastMessageAt = row.optString("created_at"),
+                    unreadCount = 0,
+                    messageCount = 0
+                )
             )
         }
     }
