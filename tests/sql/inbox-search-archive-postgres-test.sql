@@ -13,7 +13,8 @@ create table auth.users (id uuid primary key);
 create table public.conversations (
   id uuid primary key,
   client_id uuid not null references auth.users(id),
-  freelancer_id uuid not null references auth.users(id)
+  freelancer_id uuid not null references auth.users(id),
+  job_id uuid
 );
 create table public.messages (
   id uuid primary key,
@@ -41,15 +42,20 @@ where id = '20000000-0000-0000-0000-000000000003';
 \i supabase/migrations/20261215110000_inbox_user_preferences.sql
 \i supabase/migrations/20261216100000_add_inbox_archive.sql
 \i supabase/migrations/20261216110000_add_secure_inbox_message_search.sql
+\i supabase/migrations/20261216120000_expand_inbox_search_conversation_context.sql
 
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
 
 do $$
-declare n integer;
+declare n integer; participant uuid;
 begin
   select count(*) into n from public.search_my_inbox_messages('invoice',100);
   if n <> 1 then raise exception 'Expected one historical non-deleted message, got %', n; end if;
+  select client_id into participant from public.search_my_inbox_messages('invoice',100);
+  if participant <> '00000000-0000-0000-0000-000000000001' then
+    raise exception 'Search result did not include the authorized conversation context';
+  end if;
 
   select count(*) into n from public.search_my_inbox_messages('private phrase',100);
   if n <> 0 then raise exception 'Search leaked a message from another conversation'; end if;
