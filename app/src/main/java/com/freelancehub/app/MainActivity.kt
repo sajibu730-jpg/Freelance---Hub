@@ -4899,6 +4899,7 @@ fun RemoteCommunicationScreen(
                                                 leadingIcon = { Icon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, null) },
                                                 onClick = {
                                                     actionsExpanded = false
+                                                    error = ""
                                                     inboxPreferenceBusy = inboxPreferenceBusy + conversation.id
                                                     scope.launch {
                                                         runCatching {
