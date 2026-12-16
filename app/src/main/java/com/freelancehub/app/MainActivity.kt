@@ -347,6 +347,35 @@ fun LoginScreen(
     var confirmPass by remember { mutableStateOf("") }
     var role by remember { mutableStateOf(UserRole.FREELANCER) }
     var error by remember { mutableStateOf("") }
+    fun sendInboxMessage(text: String, replyId: String?) {
+        if (text.isBlank() || sending) return
+        sending = true
+        error = ""
+        body = ""
+        replyTarget = null
+        showComposerEmojiPicker = false
+        scope.launch {
+            runCatching {
+                val englishText = withContext(Dispatchers.Default) {
+                    if (text.none { it.isLetter() }) text else MessageTranslator.translateToEnglish(text)
+                }
+                withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, englishText, replyId) }
+            }.onSuccess { sent ->
+                messages = messages + sent
+                conversations = conversations.map { item ->
+                    if (item.id == conversation.id) item.copy(
+                        lastMessage = sent.body,
+                        lastMessageAt = sent.createdAt
+                    ) else item
+                }
+                scrollToLatestRequested = true
+            }.onFailure {
+                error = it.message ?: "Unable to send message."
+            }
+            sending = false
+        }
+    }
+
     var busy by remember { mutableStateOf(false) }
 var openingSignup by remember { mutableStateOf(false) }
 var passwordVisible by remember { mutableStateOf(false) }
@@ -4314,6 +4343,9 @@ fun RemoteCommunicationScreen(
     var clientFirstMessageSent by remember { mutableStateOf(false) }
     var scrollToLatestRequested by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf("") }
+    var pendingRiskMessage by remember { mutableStateOf<String?>(null) }
+    var pendingRiskReplyId by remember { mutableStateOf<String?>(null) }
+    var pendingRiskLevel by remember { mutableStateOf(com.freelancehub.app.security.AntiCircumventionDetector.Level.NONE) }
     var showComposerEmojiPicker by remember { mutableStateOf(false) }
     var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var showMessageLanguageDialog by remember { mutableStateOf(false) }
@@ -5167,33 +5199,13 @@ fun RemoteCommunicationScreen(
                         TextButton(onClick = {
                             val text = body.trim()
                             if (text.isNotBlank() && !sending) {
-                                sending = true
-                                error = ""
-                                val replyId = replyTarget?.id
-                                body = ""
-                                replyTarget = null
-                                showComposerEmojiPicker = false
-                                scope.launch {
-                                    runCatching {
-                                        val englishText = withContext(Dispatchers.Default) {
-                                            if (text.none { it.isLetter() }) text else MessageTranslator.translateToEnglish(text)
-                                        }
-                                        withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, englishText, replyId) }
-                                    }.onSuccess { sent ->
-                                        // The POST response already contains the persisted server row.
-                                        // Update the UI immediately; history is reloaded when the chat is reopened.
-                                        messages = messages + sent
-                                        conversations = conversations.map { item ->
-                                            if (item.id == conversation.id) item.copy(
-                                                lastMessage = sent.body,
-                                                lastMessageAt = sent.createdAt
-                                            ) else item
-                                        }
-                                        scrollToLatestRequested = true
-                                    }.onFailure {
-                                        error = it.message ?: "Unable to send message."
-                                    }
-                                    sending = false
+                                val assessment = com.freelancehub.app.security.AntiCircumventionDetector.analyze(text)
+                                if (assessment.shouldShowReminder) {
+                                    pendingRiskMessage = text
+                                    pendingRiskReplyId = replyTarget?.id
+                                    pendingRiskLevel = assessment.level
+                                } else {
+                                    sendInboxMessage(text, replyTarget?.id)
                                 }
                             }
                         }, enabled = body.trim().isNotBlank() && !sending) {
@@ -5203,6 +5215,43 @@ fun RemoteCommunicationScreen(
                 }
             }
         }
+    }
+
+    pendingRiskMessage?.let { flaggedText ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {
+                pendingRiskMessage = null
+                pendingRiskReplyId = null
+                pendingRiskLevel = com.freelancehub.app.security.AntiCircumventionDetector.Level.NONE
+            },
+            title = { Text("Keep your work protected") },
+            text = {
+                Text(
+                    if (pendingRiskLevel == com.freelancehub.app.security.AntiCircumventionDetector.Level.REVIEW_SUGGESTED)
+                        "This message may suggest moving work or payment outside Freelance Hub. Keeping agreements and payments in the app helps protect both parties. You can edit the message or choose to send it."
+                    else
+                        "This message may contain contact details. For your safety, keep project communication and agreements in Freelance Hub. You can edit the message or choose to send it."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRiskMessage = null
+                    val replyId = pendingRiskReplyId
+                    pendingRiskReplyId = null
+                    pendingRiskLevel = com.freelancehub.app.security.AntiCircumventionDetector.Level.NONE
+                    sendInboxMessage(flaggedText, replyId)
+                }) { Text("Send anyway") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    body = flaggedText
+                    replyTarget = messages.firstOrNull { it.id == pendingRiskReplyId }
+                    pendingRiskMessage = null
+                    pendingRiskReplyId = null
+                    pendingRiskLevel = com.freelancehub.app.security.AntiCircumventionDetector.Level.NONE
+                }) { Text("Edit message") }
+            }
+        )
     }
 
     LaunchedEffect(showFilesLinks, selected?.id, repo) {
