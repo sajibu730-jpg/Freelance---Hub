@@ -10,6 +10,7 @@ do $$ begin
 end $$;
 
 create table auth.users (id uuid primary key);
+create table public.profiles (id uuid primary key references auth.users(id), display_name text, photo_url text);
 create table public.conversations (
   id uuid primary key,
   client_id uuid not null references auth.users(id),
@@ -29,6 +30,10 @@ insert into auth.users(id) values
  ('00000000-0000-0000-0000-000000000001'),
  ('00000000-0000-0000-0000-000000000002'),
  ('00000000-0000-0000-0000-000000000003');
+insert into public.profiles(id, display_name, photo_url) values
+ ('00000000-0000-0000-0000-000000000001','Client One',null),
+ ('00000000-0000-0000-0000-000000000002','Freelancer Two','profiles/two.jpg'),
+ ('00000000-0000-0000-0000-000000000003','Freelancer Three',null);
 insert into public.conversations(id, client_id, freelancer_id) values
  ('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002'),
  ('10000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000003');
@@ -48,13 +53,18 @@ set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
 
 do $$
-declare n integer; participant uuid;
+declare n integer; participant uuid; participant_name text; photo_path text;
 begin
   select count(*) into n from public.search_my_inbox_messages('invoice',100);
   if n <> 1 then raise exception 'Expected one historical non-deleted message, got %', n; end if;
-  select client_id into participant from public.search_my_inbox_messages('invoice',100);
+  select client_id, search_my_inbox_messages.participant_name, participant_photo_path
+    into participant, participant_name, photo_path
+    from public.search_my_inbox_messages('invoice',100);
   if participant <> '00000000-0000-0000-0000-000000000001' then
     raise exception 'Search result did not include the authorized conversation context';
+  end if;
+  if participant_name <> 'Freelancer Two' or photo_path <> 'profiles/two.jpg' then
+    raise exception 'Search result did not include participant profile details';
   end if;
 
   select count(*) into n from public.search_my_inbox_messages('private phrase',100);
