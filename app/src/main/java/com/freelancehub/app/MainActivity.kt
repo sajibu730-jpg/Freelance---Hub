@@ -347,34 +347,6 @@ fun LoginScreen(
     var confirmPass by remember { mutableStateOf("") }
     var role by remember { mutableStateOf(UserRole.FREELANCER) }
     var error by remember { mutableStateOf("") }
-    fun sendInboxMessage(text: String, replyId: String?) {
-        if (text.isBlank() || sending) return
-        sending = true
-        error = ""
-        body = ""
-        replyTarget = null
-        showComposerEmojiPicker = false
-        scope.launch {
-            runCatching {
-                val englishText = withContext(Dispatchers.Default) {
-                    if (text.none { it.isLetter() }) text else MessageTranslator.translateToEnglish(text)
-                }
-                withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, englishText, replyId) }
-            }.onSuccess { sent ->
-                messages = messages + sent
-                conversations = conversations.map { item ->
-                    if (item.id == conversation.id) item.copy(
-                        lastMessage = sent.body,
-                        lastMessageAt = sent.createdAt
-                    ) else item
-                }
-                scrollToLatestRequested = true
-            }.onFailure {
-                error = it.message ?: "Unable to send message."
-            }
-            sending = false
-        }
-    }
 
     var busy by remember { mutableStateOf(false) }
 var openingSignup by remember { mutableStateOf(false) }
@@ -4374,6 +4346,36 @@ fun RemoteCommunicationScreen(
         } else null
     }
     val scope = rememberCoroutineScope()
+
+    fun sendInboxMessage(text: String, replyId: String?) {
+        if (text.isBlank() || sending) return
+        sending = true
+        error = ""
+        body = ""
+        replyTarget = null
+        showComposerEmojiPicker = false
+        scope.launch {
+            runCatching {
+                val englishText = withContext(Dispatchers.Default) {
+                    if (text.none { it.isLetter() }) text else MessageTranslator.translateToEnglish(text)
+                }
+                withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, englishText, replyId) }
+            }.onSuccess { sent ->
+                messages = messages + sent
+                conversations = conversations.map { item ->
+                    if (item.id == conversation.id) item.copy(
+                        lastMessage = sent.body,
+                        lastMessageAt = sent.createdAt
+                    ) else item
+                }
+                scrollToLatestRequested = true
+            }.onFailure {
+                error = it.message ?: "Unable to send message."
+            }
+            sending = false
+        }
+    }
+
     val saveAttachmentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
