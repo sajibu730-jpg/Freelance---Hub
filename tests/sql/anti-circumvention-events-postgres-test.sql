@@ -101,7 +101,7 @@ insert into public.messages(id,conversation_id,sender_id,body) values
 -- Only an Owner/authorized moderator can read event metadata.
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
 set role authenticated;
-do $
+do $$
 begin
  if (select count(*) from public.anti_circumvention_events) <> 0 then
    raise exception 'Ordinary participant read moderator-only events';
