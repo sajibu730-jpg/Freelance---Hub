@@ -4252,6 +4252,7 @@ fun RemoteCommunicationScreen(
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
+    var inboxSearchQuery by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     val messageLanguagePreferences = remember {
@@ -4590,8 +4591,31 @@ fun RemoteCommunicationScreen(
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (selected == null) {
             Text("Conversations", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(
+                value = inboxSearchQuery,
+                onValueChange = { inboxSearchQuery = it },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+                singleLine = true,
+                placeholder = { Text("Search people or messages") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search") },
+                trailingIcon = {
+                    if (inboxSearchQuery.isNotBlank()) {
+                        IconButton(onClick = { inboxSearchQuery = "" }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                        }
+                    }
+                }
+            )
+            val filteredConversations = remember(conversations, inboxSearchQuery) {
+                val query = inboxSearchQuery.trim()
+                if (query.isBlank()) conversations else conversations.filter { conversation ->
+                    conversation.participantName.contains(query, ignoreCase = true) ||
+                        conversation.lastMessage.contains(query, ignoreCase = true)
+                }
+            }
             if (conversations.isEmpty() && !loading) Text("No server conversations yet.")
-            conversations.forEach { conversation ->
+            else if (filteredConversations.isEmpty()) Text("No matching conversations.")
+            filteredConversations.forEach { conversation ->
                 ElevatedCard(
                     onClick = { selected = conversation; error = "" },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
