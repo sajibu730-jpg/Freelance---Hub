@@ -12,7 +12,6 @@ create table auth.users(id uuid primary key);
 create or replace function auth.uid() returns uuid language sql stable
 as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
 create table public.app_admins(user_id uuid not null, role text not null, is_active boolean not null default true);
-create table public.app_admin_permissions(admin_user_id uuid not null, permission text not null, is_active boolean not null default true);
 create table public.jobs(id uuid primary key, owner_id uuid not null);
 create table public.conversations(id uuid primary key, job_id uuid, client_id uuid not null, freelancer_id uuid not null);
 create table public.messages(
