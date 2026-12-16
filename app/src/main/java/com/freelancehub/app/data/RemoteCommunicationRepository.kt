@@ -79,6 +79,40 @@ class RemoteCommunicationRepository(
         ))
     }
 
+    data class InboxMessageSearchResult(
+        val messageId: String,
+        val conversationId: String,
+        val senderId: String,
+        val body: String,
+        val createdAt: String
+    )
+
+    fun searchInboxMessages(query: String, limit: Int = 100): List<InboxMessageSearchResult> {
+        val normalized = query.trim()
+        require(normalized.length in 2..100) { "Enter at least 2 characters to search messages." }
+        require(limit in 1..100)
+        val token = requireAccessToken()
+        val payload = JSONObject().put("p_query", normalized).put("p_limit", limit)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        val rows = JSONArray(String(
+            client.readJsonResponse(client.openJsonPost(
+                "/rest/v1/rpc/search_my_inbox_messages", payload, token,
+                SecureApiClient.newIdempotencyKey()
+            )),
+            StandardCharsets.UTF_8
+        ))
+        return (0 until rows.length()).map { index ->
+            val row = rows.getJSONObject(index)
+            InboxMessageSearchResult(
+                messageId = row.getString("message_id"),
+                conversationId = row.getString("conversation_id"),
+                senderId = row.getString("sender_id"),
+                body = row.optString("body"),
+                createdAt = row.optString("created_at")
+            )
+        }
+    }
+
     fun listArchivedConversationIds(): Set<String> {
         val token = requireAccessToken()
         val rows = JSONArray(String(
