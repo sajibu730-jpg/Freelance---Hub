@@ -14,7 +14,9 @@ returns table (
   created_at timestamptz,
   job_id uuid,
   client_id uuid,
-  freelancer_id uuid
+  freelancer_id uuid,
+  participant_name text,
+  participant_photo_path text
 )
 language sql
 stable
@@ -29,9 +31,13 @@ as $function$
     m.created_at,
     c.job_id,
     c.client_id,
-    c.freelancer_id
+    c.freelancer_id,
+    coalesce(p.display_name, ''),
+    p.photo_url
   from public.messages m
   join public.conversations c on c.id = m.conversation_id
+  left join public.profiles p
+    on p.id = case when c.client_id = (select auth.uid()) then c.freelancer_id else c.client_id end
   where (select auth.uid()) is not null
     and (select auth.uid()) in (c.client_id, c.freelancer_id)
     and m.deleted_at is null
