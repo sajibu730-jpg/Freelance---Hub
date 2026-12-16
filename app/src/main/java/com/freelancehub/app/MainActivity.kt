@@ -4289,6 +4289,8 @@ fun RemoteCommunicationScreen(
     var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var inboxSearchQuery by remember { mutableStateOf("") }
+    var inboxMessageSearchResults by remember { mutableStateOf<List<RemoteCommunicationRepository.InboxMessageSearchResult>>(emptyList()) }
+    var inboxMessageSearchBusy by remember { mutableStateOf(false) }
     var inboxPreferences by remember { mutableStateOf<Map<String, Pair<Boolean, Boolean>>>(emptyMap()) }
     var archivedConversationIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showArchivedConversations by remember { mutableStateOf(false) }
@@ -4641,6 +4643,32 @@ fun RemoteCommunicationScreen(
                 placeholder = { Text("Name or latest message") }
             )
             val normalizedSearch = inboxSearchQuery.trim()
+            TextButton(
+                enabled = normalizedSearch.length >= 2 && !inboxMessageSearchBusy,
+                onClick = {
+                    inboxMessageSearchBusy = true
+                    scope.launch {
+                        runCatching { withContext(Dispatchers.IO) { repo.searchInboxMessages(normalizedSearch) } }
+                            .onSuccess { inboxMessageSearchResults = it }
+                            .onFailure { error = it.message ?: "Unable to search message history." }
+                        inboxMessageSearchBusy = false
+                    }
+                }
+            ) { Text(if (inboxMessageSearchBusy) "Searching…" else "Search all messages") }
+            if (inboxMessageSearchResults.isNotEmpty()) {
+                Text("Message matches (" + inboxMessageSearchResults.size + ")", style = MaterialTheme.typography.titleSmall)
+                inboxMessageSearchResults.forEach { result ->
+                    val matchedConversation = conversations.firstOrNull { it.id == result.conversationId }
+                    if (matchedConversation != null) {
+                        TextButton(onClick = { selected = matchedConversation; error = "" }) {
+                            Column {
+                                Text(matchedConversation.participantName, color = androidx.compose.ui.graphics.Color(0xFF102A56))
+                                Text(result.body, maxLines = 2, color = androidx.compose.ui.graphics.Color(0xFF718096))
+                            }
+                        }
+                    }
+                }
+            }
             val inboxOrArchived = conversations.filter { (it.id in archivedConversationIds) == showArchivedConversations }
             val visibleConversations = if (normalizedSearch.isBlank()) inboxOrArchived else
                 inboxOrArchived.filter { conversation ->
