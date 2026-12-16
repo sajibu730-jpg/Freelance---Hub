@@ -98,7 +98,7 @@ end $$;
 -- Create a fresh signal after deletion cleanup for the access-control assertions.
 insert into public.messages(id,conversation_id,sender_id,body) values
  ('40000000-0000-0000-0000-000000000004','30000000-0000-0000-0000-000000000001',
-  '10000000-0000-0000-0000-000000000001','Message me on Telegram @freelancehub_test');
+  '10000000-0000-0000-0000-000000000001','telegram: @freelancehub_test');
 
 -- Only an Owner/authorized moderator can read event metadata.
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
