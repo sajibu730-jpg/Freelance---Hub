@@ -4359,11 +4359,17 @@ fun RemoteCommunicationScreen(
                 val englishText = withContext(Dispatchers.Default) {
                     if (text.none { it.isLetter() }) text else MessageTranslator.translateToEnglish(text)
                 }
-                withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, englishText, replyId) }
+                val activeConversationId = selected?.id
+                    ?: throw IllegalStateException("No conversation is selected.")
+                val activeRepository = repo
+                    ?: throw IllegalStateException("Messaging is unavailable.")
+                withContext(Dispatchers.IO) {
+                    activeRepository.sendMessage(activeConversationId, englishText, replyId)
+                }
             }.onSuccess { sent ->
                 messages = messages + sent
                 conversations = conversations.map { item ->
-                    if (item.id == conversation.id) item.copy(
+                    if (item.id == sent.conversationId) item.copy(
                         lastMessage = sent.body,
                         lastMessageAt = sent.createdAt
                     ) else item
