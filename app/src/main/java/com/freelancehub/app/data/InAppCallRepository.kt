@@ -21,6 +21,7 @@ class InAppCallRepository(
         val recipientId: String,
         val mediaType: String,
         val status: String,
+        val expiresAt: String,
         val createdAt: String,
         val acceptedAt: String?,
         val endedAt: String?
@@ -39,7 +40,7 @@ class InAppCallRepository(
     fun listIncomingCalls(userId: String): List<CallSession> {
         requireUuid(userId)
         val token = accessToken()
-        val path = "/rest/v1/call_sessions?select=$SESSION_COLUMNS&recipient_id=eq.$userId&status=eq.ringing&order=created_at.desc&limit=10"
+        val path = "/rest/v1/call_sessions?select=$SESSION_COLUMNS&recipient_id=eq.$userId&status=eq.ringing&expires_at=gt.${java.time.Instant.now()}&order=created_at.desc&limit=10"
         val rows = JSONArray(String(
             client.readJsonResponse(client.openGet(path, token)),
             StandardCharsets.UTF_8
@@ -163,6 +164,7 @@ class InAppCallRepository(
         recipientId = row.getString("recipient_id"),
         mediaType = row.getString("media_type"),
         status = row.getString("status"),
+        expiresAt = row.optString("expires_at"),
         createdAt = row.optString("created_at"),
         acceptedAt = row.optString("accepted_at").takeUnless { it.isBlank() || it == "null" },
         endedAt = row.optString("ended_at").takeUnless { it.isBlank() || it == "null" }
@@ -173,7 +175,7 @@ class InAppCallRepository(
     }
 
     companion object {
-        private const val SESSION_COLUMNS = "id,contract_id,caller_id,recipient_id,media_type,status,created_at,accepted_at,ended_at"
+        private const val SESSION_COLUMNS = "id,contract_id,caller_id,recipient_id,media_type,status,expires_at,created_at,accepted_at,ended_at"
         private const val MAX_SIGNAL_BYTES = 16 * 1024
         private val UUID_PATTERN = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
     }
