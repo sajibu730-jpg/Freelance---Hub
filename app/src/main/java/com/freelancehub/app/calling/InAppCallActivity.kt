@@ -56,6 +56,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
 import com.freelancehub.app.data.InAppCallRepository
+import com.freelancehub.app.data.RemoteCommunicationRepository
 import com.freelancehub.app.data.RuntimeBackendConfig
 import com.freelancehub.app.network.SecureApiClient
 import com.freelancehub.app.security.TokenStore
@@ -98,6 +99,7 @@ class InAppCallActivity : ComponentActivity() {
                     participantName = intent.getStringExtra(EXTRA_PARTICIPANT_NAME).orEmpty(),
                     mediaType = intent.getStringExtra(EXTRA_MEDIA_TYPE) ?: "audio",
                     incoming = intent.getBooleanExtra(EXTRA_INCOMING, false),
+                    notificationId = intent.getStringExtra(EXTRA_NOTIFICATION_ID),
                     onClose = { finish() }
                 )
             }
@@ -110,6 +112,7 @@ class InAppCallActivity : ComponentActivity() {
         const val EXTRA_PARTICIPANT_NAME = "call_participant_name"
         const val EXTRA_MEDIA_TYPE = "call_media_type"
         const val EXTRA_INCOMING = "call_incoming"
+        const val EXTRA_NOTIFICATION_ID = "call_notification_id"
 
         fun outgoingIntent(
             context: Context,
@@ -127,9 +130,11 @@ class InAppCallActivity : ComponentActivity() {
             context: Context,
             callId: String,
             participantName: String,
-            mediaType: String
+            mediaType: String,
+            notificationId: String? = null
         ) = Intent(context, InAppCallActivity::class.java).apply {
             putExtra(EXTRA_CALL_ID, callId)
+            notificationId?.let { putExtra(EXTRA_NOTIFICATION_ID, it) }
             putExtra(EXTRA_PARTICIPANT_NAME, participantName)
             putExtra(EXTRA_MEDIA_TYPE, mediaType)
             putExtra(EXTRA_INCOMING, true)
@@ -144,6 +149,7 @@ private fun InAppCallScreen(
     participantName: String,
     mediaType: String,
     incoming: Boolean,
+    notificationId: String?,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -151,6 +157,11 @@ private fun InAppCallScreen(
     val tokenStore = remember { TokenStore(context.applicationContext) }
     val repository = remember(config) {
         if (config.isConfigured()) InAppCallRepository(
+            SecureApiClient(config)
+        ) { tokenStore.readAccessToken() } else null
+    }
+    val notificationRepository = remember(config) {
+        if (config.isConfigured()) RemoteCommunicationRepository(
             SecureApiClient(config)
         ) { tokenStore.readAccessToken() } else null
     }
@@ -263,6 +274,14 @@ private fun InAppCallScreen(
             webView?.evaluateJavascript("window.endCall()", null)
             webViewReady = false
             webView = null
+        }
+    }
+
+    LaunchedEffect(notificationId, notificationRepository) {
+        val id = notificationId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        val notifications = notificationRepository ?: return@LaunchedEffect
+        runCatching {
+            withContext(Dispatchers.IO) { notifications.markNotificationRead(id) }
         }
     }
 
