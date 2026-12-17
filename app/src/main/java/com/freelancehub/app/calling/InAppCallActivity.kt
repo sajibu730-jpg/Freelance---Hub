@@ -189,6 +189,8 @@ private fun InAppCallScreen(
     var cameraEnabled by remember { mutableStateOf(true) }
     var speakerEnabled by remember { mutableStateOf(mediaType == "video") }
     var pendingPermissionAction by remember { mutableStateOf("") }
+    var iceServersJson by remember { mutableStateOf("") }
+    var iceCredentialsLoading by remember { mutableStateOf(false) }
 
     val bridge = remember(session?.id, repository) {
         val activeId = session?.id
@@ -385,6 +387,25 @@ private fun InAppCallScreen(
         }
     }
 
+    LaunchedEffect(session?.id, session?.status, repository) {
+        val accepted = session?.takeIf { it.status == "accepted" } ?: run {
+            iceServersJson = ""
+            return@LaunchedEffect
+        }
+        val activeRepository = repository ?: return@LaunchedEffect
+        iceCredentialsLoading = true
+        error = ""
+        runCatching {
+            withContext(Dispatchers.IO) { activeRepository.getIceServers(accepted.id) }
+        }.onSuccess { servers ->
+            iceServersJson = servers.toString()
+        }.onFailure { failure ->
+            iceServersJson = ""
+            error = failure.message ?: "Unable to obtain secure relay credentials."
+            message = "Call network setup failed."
+        }
+        iceCredentialsLoading = false
+    }
     LaunchedEffect(session?.id, session?.status, webViewReady, webView, repository) {
         val accepted = session?.takeIf { it.status == "accepted" } ?: return@LaunchedEffect
         val activeRepository = repository ?: return@LaunchedEffect
@@ -467,7 +488,7 @@ private fun InAppCallScreen(
         Text(if (mediaType == "video") "Video call" else "Audio call", color = Color(0xFFB9C9E4))
         Spacer(Modifier.height(14.dp))
 
-        if (session?.status == "accepted" && bridge != null) {
+        if (session?.status == "accepted" && bridge != null && iceServersJson.isNotBlank()) {
             AndroidView(
                 modifier = Modifier.fillMaxWidth().height(if (mediaType == "video") 360.dp else 170.dp),
                 factory = { viewContext ->
@@ -498,8 +519,9 @@ private fun InAppCallScreen(
                             override fun onPageFinished(view: WebView, url: String) {
                                 if (url == CALL_ASSET_URL) {
                                     val mediaJson = JSONObject.quote(mediaType)
+                                    val iceJson = JSONObject.quote(iceServersJson)
                                     view.evaluateJavascript(
-                                        "window.startCall($mediaJson, ${!incoming})",
+                                        "window.startCall($mediaJson, ${!incoming}, JSON.parse($iceJson))",
                                         null
                                     )
                                     webView = view
@@ -543,6 +565,8 @@ private fun InAppCallScreen(
                 },
                 update = {}
             )
+        } else if (session?.status == "accepted" && iceCredentialsLoading) {
+            Text("Preparing secure network connection…", color = Color(0xFFB9C9E4))
         } else {
             Surface(shape = CircleShape, color = Color(0xFF183A70), modifier = Modifier.size(100.dp)) {
                 Box(contentAlignment = Alignment.Center) {
