@@ -111,14 +111,6 @@ class InAppCallActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        intent.getStringExtra(EXTRA_CALL_ID)?.let {
-            FreelanceHubMessagingService.dismissIncomingCallNotification(this, it)
-        }
-    }
-
     companion object {
         const val EXTRA_CONTRACT_ID = "call_contract_id"
         const val EXTRA_CALL_ID = "call_id"
@@ -133,7 +125,6 @@ class InAppCallActivity : ComponentActivity() {
             participantName: String,
             mediaType: String
         ) = Intent(context, InAppCallActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(EXTRA_CONTRACT_ID, contractId)
             putExtra(EXTRA_PARTICIPANT_NAME, participantName)
             putExtra(EXTRA_MEDIA_TYPE, mediaType)
