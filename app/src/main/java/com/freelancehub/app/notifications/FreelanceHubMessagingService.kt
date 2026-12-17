@@ -12,6 +12,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.freelancehub.app.MainActivity
+import com.freelancehub.app.calling.InAppCallActivity
 import com.freelancehub.app.R
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -63,10 +64,23 @@ class FreelanceHubMessagingService : FirebaseMessagingService() {
                     }
                 )
             }
-            val intent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                data["screen"]?.let { putExtra("notification_screen", it) }
-                data["resource_id"]?.let { putExtra("notification_resource_id", it) }
+            val callId = data["resource_id"]?.takeIf { it.isNotBlank() }
+            val isIncomingCall = data["screen"] == "call" && callId != null
+            val mediaType = data["media_type"]
+                ?: if (title.contains("video", ignoreCase = true)) "video" else "audio"
+            val intent = if (isIncomingCall) {
+                InAppCallActivity.incomingIntent(
+                    context,
+                    requireNotNull(callId),
+                    "Freelance Hub member",
+                    mediaType
+                )
+            } else {
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    data["screen"]?.let { putExtra("notification_screen", it) }
+                    data["resource_id"]?.let { putExtra("notification_resource_id", it) }
+                }
             }
             val pendingIntent = PendingIntent.getActivity(
                 context,
@@ -95,12 +109,19 @@ class FreelanceHubMessagingService : FirebaseMessagingService() {
                 .setContentTitle(title.take(120))
                 .setContentText(body.take(300))
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(1000)))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(if (isIncomingCall) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
+                .setPriority(if (isIncomingCall) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setTimeoutAfter(if (isIncomingCall) 45_000L else 0L)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
                 .build()
-            manager.notify((System.currentTimeMillis() and 0x7fffffff).toInt(), notification)
+            val notificationId = if (isIncomingCall) {
+                callId.hashCode() and 0x7fffffff
+            } else {
+                (System.currentTimeMillis() and 0x7fffffff).toInt()
+            }
+            manager.notify(notificationId, notification)
         }
     }
 }
