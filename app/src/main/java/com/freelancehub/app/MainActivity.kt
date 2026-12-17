@@ -47,6 +47,7 @@ import com.freelancehub.app.auth.AuthService
 import com.freelancehub.app.update.PlayUpdateManager
 import com.freelancehub.app.network.SecureApiClient
 import com.freelancehub.app.calling.InAppCallActivity
+import com.freelancehub.app.notifications.FreelanceHubMessagingService
 import com.freelancehub.app.security.TokenStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -4510,6 +4511,10 @@ fun RemoteCommunicationScreen(
                 val currentPromptId = incomingCallPrompt?.id
                 if (currentPromptId != null && invitations.none { it.id == currentPromptId }) {
                     incomingCallPrompt = null
+                    FreelanceHubMessagingService.dismissIncomingCallNotification(context, currentPromptId)
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { calls.markCallNotificationRead(currentPromptId) }
+                    }
                 } else if (incomingCallPrompt == null) {
                     incomingCallPrompt = invitations.firstOrNull {
                         it.id !in handledIncomingCallIds
@@ -5711,7 +5716,9 @@ fun RemoteCommunicationScreen(
                         runCatching {
                             withContext(Dispatchers.IO) {
                                 callRepo?.respondToCall(invitation.id, "reject")
+                                callRepo?.markCallNotificationRead(invitation.id)
                             }
+                            FreelanceHubMessagingService.dismissIncomingCallNotification(context, invitation.id)
                         }.onFailure {
                             error = it.message ?: "Unable to decline the call."
                         }
