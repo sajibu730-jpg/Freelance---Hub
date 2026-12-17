@@ -9,6 +9,7 @@ Status: draft implementation in PR #65. No production database migration has bee
 - No phone-number exposure.
 - Call history stores metadata only: contract, participants, media type, outcome, and timestamps.
 - Incoming call invitations expire after 45 seconds using database time.
+- Call notification rows are marked read and the matching Android notification is dismissed when the call is opened, declined, accepted, or expires.
 - No hidden recording. The initial call feature does not record audio or video.
 - Calls are not transcribed or monitored. Spoken sharing of off-platform contact/payment details cannot be detected automatically; anti-circumvention checks remain limited to supported in-app text, reports, and human review.
 - The call screen explicitly tells users calls are not recorded and reminds them to keep work and payments on Freelance Hub.
@@ -33,7 +34,7 @@ Status: draft implementation in PR #65. No production database migration has bee
 - The WebView loads only the bundled call page through AndroidX WebViewAssetLoader; external navigation is blocked.
 - JavaScript bridge access is limited to the local call page. Native code validates signaling before sending it to Supabase.
 - Camera/microphone runtime permissions are requested only after the user starts or accepts a call.
-- Current ICE configuration is STUN-only. Some mobile carrier NATs require TURN; do not claim broad reliability until a TURN relay is available and tested.
+- Current ICE configuration uses two free STUN endpoints only. Some mobile carrier NATs require TURN; STUN-only peer connections can also expose network addresses to the other participant. Do not claim broad reliability or privacy until a TURN relay is available and tested.
 - No service-role key is included in the Android app.
 
 ## Notifications
