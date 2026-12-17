@@ -40,7 +40,8 @@ insert into public.profiles values
  ('10000000-0000-0000-0000-000000000003','Outsider Three');
 insert into public.contracts values
  ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002','active'),
- ('20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002','closed');
+ ('20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002','closed'),
+ ('20000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000003','active');
 
 \i supabase/migrations/20261217120000_in_app_call_session_authorization.sql
 \i supabase/migrations/20261217130000_in_app_call_private_rpc_helpers.sql
@@ -49,6 +50,7 @@ insert into public.contracts values
 \i supabase/migrations/20261217160000_in_app_call_incoming_list.sql
 \i supabase/migrations/20261217170000_in_app_call_heartbeat.sql
 \i supabase/migrations/20261217180000_in_app_call_notification_read.sql
+\i supabase/migrations/20261217190000_one_active_call_per_user.sql
 
 -- Exposed public RPCs must be invoker wrappers; definer implementations stay private.
 do $call_security$ declare v_name text; begin
@@ -341,4 +343,27 @@ do $stale_call_cleanup$ begin
  end if;
 end $stale_call_cleanup$;
 
-select 'PASS: private RPC security, authenticated access, RLS, contract authorization, duplicate prevention, signaling, notifications, expiry and heartbeat cleanup' as result;
+do $global_call_lock$ begin
+ begin
+  perform public.start_in_app_call('20000000-0000-0000-0000-000000000003','audio');
+  raise exception 'TEST_SECOND_CALL_ALLOWED';
+ exception when others then
+  if sqlerrm='TEST_SECOND_CALL_ALLOWED' then raise; end if;
+ end;
+end $global_call_lock$;
+
+select public.end_in_app_call(
+ (select id from public.call_sessions
+  where contract_id='20000000-0000-0000-0000-000000000001'
+    and status='ringing' order by created_at desc limit 1)
+);
+select public.start_in_app_call('20000000-0000-0000-0000-000000000003','audio');
+do $global_call_lock_release$ begin
+ if (select count(*) from public.call_sessions
+     where contract_id='20000000-0000-0000-0000-000000000003'
+       and status='ringing') <> 1 then
+   raise exception 'A new call could not start after the previous call ended';
+ end if;
+end $global_call_lock_release$;
+
+select 'PASS: private RPC security, authenticated access, RLS, contract authorization, one-call-per-user, signaling, notifications, expiry and heartbeat cleanup' as result;
