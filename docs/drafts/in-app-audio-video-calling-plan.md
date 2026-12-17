@@ -10,6 +10,7 @@ Status: draft implementation in PR #65. No production database migration has bee
 - Call history stores metadata only: contract, participants, media type, outcome, and timestamps.
 - Incoming call invitations expire after 45 seconds using database time.
 - No hidden recording. The initial call feature does not record audio or video.
+- Calls are not transcribed or monitored. Spoken sharing of off-platform contact/payment details cannot be detected automatically; anti-circumvention checks remain limited to supported in-app text, reports, and human review.
 - The call screen explicitly tells users calls are not recorded and reminds them to keep work and payments on Freelance Hub.
 - The AI detector may create a review suggestion; it must never automatically suspend an account or decide a violation.
 
