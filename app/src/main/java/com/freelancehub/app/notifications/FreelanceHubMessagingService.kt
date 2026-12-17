@@ -76,7 +76,8 @@ class FreelanceHubMessagingService : FirebaseMessagingService() {
                     context,
                     requireNotNull(callId),
                     callerName,
-                    mediaType
+                    mediaType,
+                    data["notification_id"]
                 )
             } else {
                 Intent(context, MainActivity::class.java).apply {
