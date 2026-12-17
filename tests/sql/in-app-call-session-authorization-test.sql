@@ -13,6 +13,16 @@ as $body$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid 
 grant usage on schema auth to authenticated;
 grant execute on function auth.uid() to authenticated;
 
+create table public.notifications(
+ id uuid primary key default gen_random_uuid(),
+ user_id uuid not null,
+ notification_type text not null,
+ title text not null,
+ body text not null,
+ target_type text,
+ target_id uuid,
+ created_at timestamptz not null default now()
+);
 create table public.contracts(
  id uuid primary key, client_id uuid not null references auth.users(id),
  freelancer_id uuid not null references auth.users(id), status text not null
@@ -28,6 +38,7 @@ insert into public.contracts values
 \i supabase/migrations/20261217120000_in_app_call_session_authorization.sql
 \i supabase/migrations/20261217130000_in_app_call_private_rpc_helpers.sql
 \i supabase/migrations/20261217140000_in_app_call_invitation_timeout.sql
+\i supabase/migrations/20261217150000_in_app_call_notifications.sql
 
 -- Exposed public RPCs must be invoker wrappers; definer implementations stay private.
 do $call_security$ declare v_name text; begin
@@ -55,6 +66,22 @@ end $call_security$;
 set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 select public.start_in_app_call('20000000-0000-0000-0000-000000000001','video');
+
+reset role;
+do $call_notification$ begin
+ if not exists(
+   select 1 from public.notifications n
+   where n.user_id='10000000-0000-0000-0000-000000000002'
+     and n.notification_type='incoming_call'
+     and n.target_type='call'
+     and n.target_id=(select id from public.call_sessions
+       where contract_id='20000000-0000-0000-0000-000000000001'
+       order by created_at desc limit 1)
+ ) then
+   raise exception 'Incoming call notification was not created for the invitee';
+ end if;
+end $call_notification$;
+set role authenticated;
 
 do $caller_checks$ declare v_id uuid; begin
  select id into v_id from public.call_sessions
