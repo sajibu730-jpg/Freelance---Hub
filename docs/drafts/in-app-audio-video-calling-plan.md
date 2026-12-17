@@ -1,17 +1,19 @@
 # In-app Audio/Video Calling — implementation plan
 
-Status: design draft only. No Production database changes and no user-facing calling controls are enabled by this document.
+Status: draft implementation in PR #65. No production database migration has been applied and the feature is not release-verified.
 
 ## Scope
 
-- One-to-one audio and video calls between the two participants of an existing active contract.
+- One-to-one audio and video calls only between the two participants of an existing active contract.
 - No call initiation from a public profile, job listing, or pre-contract conversation.
 - No phone-number exposure.
-- Call history stores only call metadata: contract, participants, type, outcome, and timestamps.
-- No hidden recording. Recording is a separate feature and remains disabled until the applicable legal, privacy, notice, retention, and access requirements are reviewed and implemented.
+- Call history stores metadata only: contract, participants, media type, outcome, and timestamps.
+- Incoming call invitations expire after 45 seconds using database time.
+- No hidden recording. The initial call feature does not record audio or video.
+- The call screen explicitly tells users calls are not recorded and reminds them to keep work and payments on Freelance Hub.
 - The AI detector may create a review suggestion; it must never automatically suspend an account or decide a violation.
 
-## Authorization invariants
+## Authorization and signaling
 
 1. The authenticated user must be either `contracts.client_id` or `contracts.freelancer_id`.
 2. A new call can be created only while `contracts.status = 'active'`.
@@ -19,48 +21,48 @@ Status: design draft only. No Production database changes and no user-facing cal
 4. Only the invited participant can accept or reject a ringing call.
 5. Either participant can end an accepted call.
 6. Only the two contract participants can read call metadata or exchange signaling messages.
-7. A contract may have at most one ringing/accepted call at a time.
-8. All RPCs must reject missing authentication and validate UUIDs, call type, state transitions, and payload size.
-9. Signaling payloads (SDP/ICE) are transient operational data, not a message archive; define short retention and cleanup before enabling persistence.
-10. Calls must fail closed if the server cannot confirm active-contract authorization.
+7. A contract can have at most one ringing/accepted call at a time.
+8. Public RPCs are SECURITY INVOKER wrappers; privileged handlers are in the non-exposed `private` schema.
+9. SDP/ICE signaling is limited to 16 KB per payload, addressed server-side to the other participant, and expires after five minutes.
+10. Incoming invitation expiry is enforced using database time, not a device clock.
 
-## Proposed call lifecycle
+## Media transport
 
-`ringing -> accepted -> ended`
-`ringing -> rejected | missed | cancelled`
+- The Android app uses the system WebView's WebRTC implementation to avoid bundling a large native codec library and to keep the APK smaller.
+- The WebView loads only the bundled call page through AndroidX WebViewAssetLoader; external navigation is blocked.
+- JavaScript bridge access is limited to the local call page. Native code validates signaling before sending it to Supabase.
+- Camera/microphone runtime permissions are requested only after the user starts or accepts a call.
+- Current ICE configuration is STUN-only. Some mobile carrier NATs require TURN; do not claim broad reliability until a TURN relay is available and tested.
+- No service-role key is included in the Android app.
 
-A caller creates a ringing call. The other participant receives an incoming-call notification and can accept or reject. If there is no answer before a server-controlled timeout, the call becomes missed. Either participant can end an accepted call.
+## Notifications
 
-## Transport
-
-- Use WebRTC for encrypted peer-to-peer media.
-- Use authenticated server-side signaling to exchange offer, answer, and ICE candidate data.
-- STUN-only connectivity is not reliable on every mobile carrier or NAT. Do not advertise production-grade reliability until TURN relay availability, operating cost, and failure behavior are settled.
-- Never expose a service-role key in the Android app.
-- Do not add CAMERA or RECORD_AUDIO permissions until the calling UI and runtime permission flow are implemented together.
+- A call-session insert creates an `incoming_call` notification row for the invited participant.
+- The Android push handler routes `target_type = call` notifications to the incoming call screen.
+- SQL tests verify the notification row. Actual FCM delivery and notification tap behavior still require physical-device testing.
 
 ## Recording and privacy
 
 - Recording is not part of the initial calling release.
 - Do not record microphone/camera streams silently or in the background.
-- Any future recording must be explicitly disclosed before it starts, show a persistent in-call recording indicator, support stopping, restrict access to the authorized contract participants, and define encryption, retention, deletion, and complaint/evidence export rules.
-- Obtain a jurisdiction-specific legal review before enabling recording, including for users in the UAE.
+- Any future recording must be separately reviewed, explicitly disclosed before it starts, show a persistent in-call indicator, support stopping, and define access, encryption, retention, deletion, and complaint/evidence export rules.
+- Obtain jurisdiction-specific legal review before enabling recording, including for users in the UAE.
 
-## Release gates
+## Current verification
 
-- [ ] SQL authorization tests: non-participant, wrong contract, inactive contract, caller/recipient spoofing, duplicate active call, invalid state transition, oversized signaling payload.
-- [ ] Android unit tests for state machine, permission denial, call timeout, disconnect/reconnect, and cleanup.
-- [ ] CI debug APK build and static checks pass.
-- [ ] Two physical Android devices: audio, video, mute, camera toggle, speaker, accept, decline, end, missed call, app background/foreground, network switch, and blocked permissions.
-- [ ] Test Wi-Fi and mobile data, including restrictive NAT; verify TURN fallback before claiming broad reliability.
+- [x] PostgreSQL CI tests for contract authorization, participant RLS, private RPC boundaries, duplicate-call prevention, signaling delivery/limits, invitation expiry, and notification-row creation.
+- [x] Android unit tests for call lifecycle rules and microphone/camera permission policy.
+- [x] CI debug APK build and static checks pass on the WebView-based implementation.
+- [x] APK size measured: ARMv7 33.3 MB; ARM64 38.5 MB.
+- [ ] Two physical Android devices: audio, video, mute, camera toggle, speaker, accept, decline, end, missed call, app background/foreground, network switch, and denied permissions.
+- [ ] Verify incoming FCM delivery and notification tap on real devices.
+- [ ] Test Wi-Fi and mobile data, including restrictive NAT; TURN fallback remains unresolved.
 - [ ] Full app regression test; verify existing inbox and messaging behavior remains unchanged.
 - [ ] No release PASS until the APK is installed and exercised on physical devices.
 
-## Current repository findings
+## Repository and production state
 
-- Inbox is implemented in `RemoteCommunicationScreen`.
-- `RemoteCommunicationRepository` currently handles messaging; it has no call lifecycle or signaling API.
-- The Android manifest currently declares INTERNET and POST_NOTIFICATIONS only; camera and microphone permissions are absent.
-- The app module has no WebRTC dependency.
-- Accepted proposals create an active row in `public.contracts`; the job moves to `in_progress`.
-- Therefore this is a new feature, not a repair to an existing call implementation.
+- Call UI controls are in `RemoteCommunicationScreen` and appear only for an active contract participant.
+- Call lifecycle and signaling APIs are in `InAppCallRepository`.
+- Draft SQL migrations add call sessions, private RPC handlers, signaling, 45-second invitation expiry, incoming-call listing, and notification creation.
+- PR #65 remains Draft and open. No production Supabase migration has been applied.
