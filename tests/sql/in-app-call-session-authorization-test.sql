@@ -13,6 +13,7 @@ as $body$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid 
 grant usage on schema auth to authenticated;
 grant execute on function auth.uid() to authenticated;
 
+create table public.profiles(id uuid primary key, display_name text not null);
 create table public.notifications(
  id uuid primary key default gen_random_uuid(),
  user_id uuid not null,
@@ -21,6 +22,7 @@ create table public.notifications(
  body text not null,
  target_type text,
  target_id uuid,
+ actor_id uuid,
  created_at timestamptz not null default now()
 );
 create table public.contracts(
@@ -31,6 +33,10 @@ insert into auth.users values
  ('10000000-0000-0000-0000-000000000001'),
  ('10000000-0000-0000-0000-000000000002'),
  ('10000000-0000-0000-0000-000000000003');
+insert into public.profiles values
+ ('10000000-0000-0000-0000-000000000001','Client One'),
+ ('10000000-0000-0000-0000-000000000002','Freelancer Two'),
+ ('10000000-0000-0000-0000-000000000003','Outsider Three');
 insert into public.contracts values
  ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002','active'),
  ('20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002','closed');
@@ -81,6 +87,8 @@ do $call_notification$ begin
    where n.user_id='10000000-0000-0000-0000-000000000002'
      and n.notification_type='incoming_call'
      and n.target_type='call'
+     and n.actor_id='10000000-0000-0000-0000-000000000001'
+     and n.body='Client One is calling you.'
      and n.target_id=(select id from public.call_sessions
        where contract_id='20000000-0000-0000-0000-000000000001'
        order by created_at desc limit 1)
