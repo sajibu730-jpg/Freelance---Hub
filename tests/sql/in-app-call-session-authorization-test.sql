@@ -1,9 +1,9 @@
 -- Disposable PostgreSQL tests for server-authoritative call session authorization.
 \set ON_ERROR_STOP on
-do $$ begin
+do $body$ begin
  if not exists(select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if;
  if not exists(select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
-end $$;
+end $body$;
 create schema auth;
 create table auth.users(id uuid primary key);
 create or replace function auth.uid() returns uuid language sql stable
@@ -50,7 +50,7 @@ end $call_security$;
 set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 select public.start_in_app_call('20000000-0000-0000-0000-000000000001','video');
-do $$ declare v_id uuid; begin
+do $body$ declare v_id uuid; begin
  select id into v_id from public.call_sessions where contract_id='20000000-0000-0000-0000-000000000001';
  if not exists(select 1 from public.call_sessions where id=v_id
    and caller_id='10000000-0000-0000-0000-000000000001'
@@ -63,7 +63,7 @@ do $$ declare v_id uuid; begin
  exception when others then
   if sqlerrm='Closed contract unexpectedly allowed a call' then raise; end if;
  end;
-end $$;
+end $body$;
 
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
 do $visibility_check$ begin
@@ -78,11 +78,11 @@ do $ begin
  exception when others then
   if sqlerrm='Non-participant unexpectedly started a call' then raise; end if;
  end;
-end $$;
+end $body$;
 
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
 select public.respond_to_in_app_call((select id from public.call_sessions where contract_id='20000000-0000-0000-0000-000000000001'),'accept');
-do $$ declare v_id uuid; begin
+do $body$ declare v_id uuid; begin
  select id into v_id from public.call_sessions where contract_id='20000000-0000-0000-0000-000000000001';
  if (select status from public.call_sessions where id=v_id) <> 'accepted' then raise exception 'Invitee acceptance failed'; end if;
  -- Recipient-only signal delivery: invitee sends, caller consumes the queued offer.
@@ -101,6 +101,6 @@ do $$ declare v_id uuid; begin
  exception when others then
   if sqlerrm='Terminal call unexpectedly accepted' then raise; end if;
  end;
-end $$;
+end $body$;
 
 select 'PASS: active contract, participant-only start, derived recipient, invitee-only accept, terminal state and end authorization' as result;
