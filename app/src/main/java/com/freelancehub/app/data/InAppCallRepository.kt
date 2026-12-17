@@ -83,6 +83,12 @@ class InAppCallRepository(
         rpcRaw("touch_in_app_call", JSONObject().put("p_call_id", callId))
     }
 
+    /** Marks the matching incoming-call notification read for the authenticated recipient. */
+    fun markCallNotificationRead(callId: String) {
+        requireUuid(callId)
+        rpcRaw("mark_call_notification_read", JSONObject().put("p_call_id", callId))
+    }
+
     /** Sends only SDP/ICE signaling JSON, never audio or video bytes. */
     fun sendSignal(callId: String, kind: String, payload: JSONObject): String {
         requireUuid(callId)
