@@ -1,15 +1,18 @@
 -- Disposable PostgreSQL tests for server-authoritative call session authorization.
 \set ON_ERROR_STOP on
+
 do $body$ begin
  if not exists(select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if;
  if not exists(select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
 end $body$;
+
 create schema auth;
 create table auth.users(id uuid primary key);
 create or replace function auth.uid() returns uuid language sql stable
-as $ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $;
+as $body$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $body$;
 grant usage on schema auth to authenticated;
 grant execute on function auth.uid() to authenticated;
+
 create table public.contracts(
  id uuid primary key, client_id uuid not null references auth.users(id),
  freelancer_id uuid not null references auth.users(id), status text not null
@@ -21,10 +24,11 @@ insert into auth.users values
 insert into public.contracts values
  ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002','active'),
  ('20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002','closed');
+
 \i supabase/migrations/20261217120000_in_app_call_session_authorization.sql
 \i supabase/migrations/20261217130000_in_app_call_private_rpc_helpers.sql
 
--- Public RPCs must be invoker wrappers; privileged implementations stay private.
+-- Exposed public RPCs must be invoker wrappers; definer implementations stay private.
 do $call_security$ declare v_name text; begin
  foreach v_name in array array[
    'start_in_app_call','respond_to_in_app_call','end_in_app_call',
@@ -50,12 +54,14 @@ end $call_security$;
 set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 select public.start_in_app_call('20000000-0000-0000-0000-000000000001','video');
-do $body$ declare v_id uuid; begin
- select id into v_id from public.call_sessions where contract_id='20000000-0000-0000-0000-000000000001';
+
+do $caller_checks$ declare v_id uuid; begin
+ select id into v_id from public.call_sessions
+  where contract_id='20000000-0000-0000-0000-000000000001';
  if not exists(select 1 from public.call_sessions where id=v_id
    and caller_id='10000000-0000-0000-0000-000000000001'
    and recipient_id='10000000-0000-0000-0000-000000000002' and status='ringing') then
-   raise exception 'Call recipient was not derived from active contract';
+   raise exception 'Recipient was not derived from the active contract';
  end if;
  begin
   perform public.start_in_app_call('20000000-0000-0000-0000-000000000002','audio');
@@ -63,44 +69,87 @@ do $body$ declare v_id uuid; begin
  exception when others then
   if sqlerrm='Closed contract unexpectedly allowed a call' then raise; end if;
  end;
-end $body$;
+ begin
+  perform public.start_in_app_call('20000000-0000-0000-0000-000000000001','audio');
+  raise exception 'Duplicate active call unexpectedly allowed';
+ exception when others then
+  if sqlerrm='Duplicate active call unexpectedly allowed' then raise; end if;
+ end;
+ begin
+  perform public.respond_to_in_app_call(v_id,'accept');
+  raise exception 'Caller unexpectedly accepted own outgoing call';
+ exception when others then
+  if sqlerrm='Caller unexpectedly accepted own outgoing call' then raise; end if;
+ end;
+ begin
+  insert into public.call_sessions(contract_id,caller_id,recipient_id,media_type)
+  values('20000000-0000-0000-0000-000000000001',
+         '10000000-0000-0000-0000-000000000001',
+         '10000000-0000-0000-0000-000000000002','audio');
+  raise exception 'Direct call session write unexpectedly allowed';
+ exception when insufficient_privilege then
+  null;
+ end;
+end $caller_checks$;
 
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
-do $visibility_check$ begin
+do $nonparticipant_checks$ begin
  if exists(select 1 from public.call_sessions) then
    raise exception 'Non-participant can read another users call session';
  end if;
-end $visibility_check$;
-do $ begin
  begin
   perform public.start_in_app_call('20000000-0000-0000-0000-000000000001','audio');
   raise exception 'Non-participant unexpectedly started a call';
  exception when others then
   if sqlerrm='Non-participant unexpectedly started a call' then raise; end if;
  end;
-end $body$;
+end $nonparticipant_checks$;
 
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
-select public.respond_to_in_app_call((select id from public.call_sessions where contract_id='20000000-0000-0000-0000-000000000001'),'accept');
-do $body$ declare v_id uuid; begin
- select id into v_id from public.call_sessions where contract_id='20000000-0000-0000-0000-000000000001';
- if (select status from public.call_sessions where id=v_id) <> 'accepted' then raise exception 'Invitee acceptance failed'; end if;
- -- Recipient-only signal delivery: invitee sends, caller consumes the queued offer.
+select public.respond_to_in_app_call(
+ (select id from public.call_sessions where contract_id='20000000-0000-0000-0000-000000000001'),
+ 'accept'
+);
+
+do $signaling_checks$ declare v_id uuid; begin
+ select id into v_id from public.call_sessions
+  where contract_id='20000000-0000-0000-0000-000000000001';
+ if (select status from public.call_sessions where id=v_id) <> 'accepted' then
+   raise exception 'Invitee acceptance failed';
+ end if;
+
+ -- Oversized payloads and non-participant signaling must be rejected.
+ begin
+  perform public.send_in_app_call_signal(v_id,'offer',jsonb_build_object('sdp',repeat('x',17000)));
+  raise exception 'Oversized signaling payload unexpectedly accepted';
+ exception when others then
+  if sqlerrm='Oversized signaling payload unexpectedly accepted' then raise; end if;
+ end;
+
  perform public.send_in_app_call_signal(v_id,'offer','{"sdp":"test-offer"}'::jsonb);
  perform set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
  if not exists(select 1 from public.receive_in_app_call_signals(v_id)
    where signal_kind='offer' and sender_id='10000000-0000-0000-0000-000000000002') then
    raise exception 'Signal was not delivered to the intended participant';
  end if;
+ perform set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
+ begin
+  perform public.receive_in_app_call_signals(v_id);
+  raise exception 'Non-participant unexpectedly received call signaling';
+ exception when others then
+  if sqlerrm='Non-participant unexpectedly received call signaling' then raise; end if;
+ end;
  perform set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
  perform public.end_in_app_call(v_id);
- if (select status from public.call_sessions where id=v_id) <> 'ended' then raise exception 'Participant could not end accepted call'; end if;
+ if (select status from public.call_sessions where id=v_id) <> 'ended' then
+   raise exception 'Participant could not end accepted call';
+ end if;
  begin
   perform public.respond_to_in_app_call(v_id,'accept');
   raise exception 'Terminal call unexpectedly accepted';
  exception when others then
   if sqlerrm='Terminal call unexpectedly accepted' then raise; end if;
  end;
-end $body$;
+end $signaling_checks$;
 
-select 'PASS: active contract, participant-only start, derived recipient, invitee-only accept, terminal state and end authorization' as result;
+select 'PASS: private RPC security, authenticated access, RLS, contract authorization, duplicate prevention, signal limits and lifecycle' as result;
