@@ -68,11 +68,14 @@ class FreelanceHubMessagingService : FirebaseMessagingService() {
             val isIncomingCall = data["screen"] == "call" && callId != null
             val mediaType = data["media_type"]
                 ?: if (title.contains("video", ignoreCase = true)) "video" else "audio"
+            val callerName = body.substringBefore(" is calling you.")
+                .takeIf { it.isNotBlank() && it != body }
+                ?.take(80) ?: "Freelance Hub member"
             val intent = if (isIncomingCall) {
                 InAppCallActivity.incomingIntent(
                     context,
                     requireNotNull(callId),
-                    "Freelance Hub member",
+                    callerName,
                     mediaType
                 )
             } else {
