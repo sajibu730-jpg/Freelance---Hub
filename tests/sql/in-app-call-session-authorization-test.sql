@@ -23,6 +23,7 @@ create table public.notifications(
  target_type text,
  target_id uuid,
  actor_id uuid,
+ is_read boolean not null default false,
  created_at timestamptz not null default now()
 );
 create table public.contracts(
@@ -47,12 +48,13 @@ insert into public.contracts values
 \i supabase/migrations/20261217150000_in_app_call_notifications.sql
 \i supabase/migrations/20261217160000_in_app_call_incoming_list.sql
 \i supabase/migrations/20261217170000_in_app_call_heartbeat.sql
+\i supabase/migrations/20261217180000_in_app_call_notification_read.sql
 
 -- Exposed public RPCs must be invoker wrappers; definer implementations stay private.
 do $call_security$ declare v_name text; begin
  foreach v_name in array array[
    'start_in_app_call','respond_to_in_app_call','end_in_app_call',
-   'send_in_app_call_signal','receive_in_app_call_signals','list_my_incoming_calls','touch_in_app_call'
+   'send_in_app_call_signal','receive_in_app_call_signals','list_my_incoming_calls','touch_in_app_call','mark_call_notification_read'
  ] loop
    if (select prosecdef from pg_proc p join pg_namespace n on n.oid=p.pronamespace
        where n.nspname='public' and p.proname=v_name) then
@@ -81,6 +83,12 @@ do $call_security$ declare v_name text; begin
  if not has_function_privilege('authenticated','public.touch_in_app_call(uuid)','EXECUTE') then
    raise exception 'Authenticated role must touch own call sessions';
  end if;
+ if has_function_privilege('anon','public.mark_call_notification_read(uuid)','EXECUTE') then
+   raise exception 'Anonymous role must not mark call notifications read';
+ end if;
+ if not has_function_privilege('authenticated','public.mark_call_notification_read(uuid)','EXECUTE') then
+   raise exception 'Authenticated role must mark own call notification read';
+ end if;
 end $call_security$;
 
 set role authenticated;
@@ -96,6 +104,7 @@ do $call_notification$ begin
      and n.target_type='call'
      and n.actor_id='10000000-0000-0000-0000-000000000001'
      and n.body='Client One is calling you.'
+     and n.is_read=false
      and n.target_id=(select id from public.call_sessions
        where contract_id='20000000-0000-0000-0000-000000000001'
        order by created_at desc limit 1)
@@ -112,6 +121,22 @@ do $incoming_list$ begin
    raise exception 'Invitee did not receive its active incoming call list';
  end if;
 end $incoming_list$;
+select public.mark_call_notification_read(
+ (select id from public.call_sessions
+  where contract_id='20000000-0000-0000-0000-000000000001'
+  order by created_at desc limit 1)
+);
+do $call_notification_read$ begin
+ if not exists(select 1 from public.notifications
+   where target_type='call'
+     and target_id=(select id from public.call_sessions
+       where contract_id='20000000-0000-0000-0000-000000000001'
+       order by created_at desc limit 1)
+     and user_id='10000000-0000-0000-0000-000000000002'
+     and is_read=true) then
+   raise exception 'Incoming call notification was not marked read';
+ end if;
+end $call_notification_read$;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 
 do $caller_checks$ declare v_id uuid; begin
