@@ -59,6 +59,9 @@ jobs:
           FREELANCE_HUB_SUPABASE_ANON_KEY: ${{ secrets.FREELANCE_HUB_SUPABASE_ANON_KEY }}
         run: gradle testDebugUnitTest assembleDebug :owner-console:assembleDebug --stacktrace
 
+      - name: Report APK split sizes
+        run: |
+          find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' -printf '%f %s bytes\\n' | sort
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
