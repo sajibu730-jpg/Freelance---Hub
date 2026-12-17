@@ -5984,7 +5984,9 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                                         InAppCallActivity.incomingIntent(
                                             context,
                                             selectedNotification!!.targetId!!,
-                                            "Freelance Hub member",
+                                            selectedNotification!!.actorId
+                                                ?.let { notificationActors[it]?.displayName }
+                                                ?.takeIf { it.isNotBlank() } ?: "Freelance Hub member",
                                             callMediaType
                                         )
                                     )
