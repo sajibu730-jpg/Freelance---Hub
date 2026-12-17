@@ -35,7 +35,7 @@ html,body{margin:0;width:100%;height:100%;background:#0d1b35}
   const audioOnly=document.getElementById("audioOnly");
   let peer=null, localStream=null, remoteStream=null, videoMode=false;
   let microphoneEnabled=true, cameraEnabled=true, frontCamera=true;
-  let remoteDescriptionReady=false, pendingCandidates=[];
+  let peerReady=false, pendingSignals=[], remoteDescriptionReady=false, pendingCandidates=[];
 
   function status(value){
     document.getElementById("status").textContent=String(value||"");
@@ -93,7 +93,13 @@ html,body{margin:0;width:100%;height:100%;background:#0d1b35}
         if(peer&&peer.connectionState==="failed") status("Connection failed. Check the network.");
       };
       localStream.getTracks().forEach(track=>peer.addTrack(track,localStream));
+      peerReady=true;
       status("Media ready. Establishing secure connection…");
+      // The other participant may send an offer while this device is still
+      // requesting camera/microphone permission. Drain queued signals only
+      // after the peer connection and local tracks are ready.
+      const queuedSignals=pendingSignals.splice(0,pendingSignals.length);
+      for(const signal of queuedSignals){await processSignal(signal.kind,signal.payload);}
       if(isCaller){
         const offer=await peer.createOffer();
         await peer.setLocalDescription(offer);
@@ -107,8 +113,12 @@ html,body{margin:0;width:100%;height:100%;background:#0d1b35}
     }
   }
   async function receiveSignal(kind,payloadText){
-    if(!peer) return;
     const payload=typeof payloadText==="string"?JSON.parse(payloadText):payloadText;
+    if(!peer||!peerReady){pendingSignals.push({kind,payload});return;}
+    await processSignal(kind,payload);
+  }
+  async function processSignal(kind,payload){
+    if(!peer||!peerReady) return;
     try{
       if(kind==="offer"){
         await peer.setRemoteDescription(new RTCSessionDescription(payload));
@@ -161,7 +171,7 @@ html,body{margin:0;width:100%;height:100%;background:#0d1b35}
     if(localStream) localStream.getTracks().forEach(t=>t.stop());
     if(remoteStream) remoteStream.getTracks().forEach(t=>t.stop());
     if(peer){peer.ontrack=null;peer.onicecandidate=null;peer.close();}
-    peer=null;localStream=null;remoteStream=null;pendingCandidates=[];
+    peer=null;peerReady=false;localStream=null;remoteStream=null;pendingSignals=[];pendingCandidates=[];
     status("Call ended");
   }
   window.startCall=startCall;
