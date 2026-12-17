@@ -30,7 +30,7 @@ select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001'
 select public.start_in_app_call('20000000-0000-0000-0000-000000000001','video') as call_id \gset
 do $$ begin
  if not exists(select 1 from public.call_sessions
-   where id=:'call_id' and caller_id='10000000-0000-0000-0000-000000000001'
+   where id=(select id from created_call) and caller_id='10000000-0000-0000-0000-000000000001'
    and recipient_id='10000000-0000-0000-0000-000000000002' and status='ringing') then
    raise exception 'Call recipient was not derived from the active contract';
  end if;
@@ -57,13 +57,13 @@ end $$;
 
 -- Only the invitee can accept. Once accepted, either participant can end.
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
-select public.respond_to_in_app_call(:'call_id','accept');
+select public.respond_to_in_app_call((select id from created_call),'accept');
 do $$ begin
  if (select status from public.call_sessions where id=:'call_id') <> 'accepted' then
   raise exception 'Invitee acceptance did not transition call';
  end if;
 end $$;
-select public.end_in_app_call(:'call_id');
+select public.end_in_app_call((select id from created_call));
 do $$ begin
  if (select status from public.call_sessions where id=:'call_id') <> 'ended' then
   raise exception 'Participant could not end accepted call';
@@ -73,7 +73,7 @@ end $$;
 -- The other party cannot respond to a terminal call.
 do $$ begin
  begin
-  perform public.respond_to_in_app_call(:'call_id','accept');
+  perform public.respond_to_in_app_call((select id from created_call),'accept');
   raise exception 'Terminal call unexpectedly accepted';
  exception when others then
   if sqlerrm='Terminal call unexpectedly accepted' then raise; end if;
