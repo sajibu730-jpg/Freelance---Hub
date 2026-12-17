@@ -90,11 +90,30 @@ Deno.serve(async (req: Request) => {
   if (!iceServers || iceServers.length === 0 || iceServers.length > 20) {
     return json(502, { error: "invalid_turn_provider_response" });
   }
-  const valid = iceServers.every((server) =>
-    server && typeof server === "object" &&
-    typeof (server as Record<string, unknown>).urls !== "undefined"
-  );
-  if (!valid) return json(502, { error: "invalid_turn_provider_response" });
+  const valid = iceServers.every((server) => {
+    if (!server || typeof server !== "object") return false;
+    const item = server as Record<string, unknown>;
+    const urls = typeof item.urls === "string"
+      ? [item.urls]
+      : Array.isArray(item.urls) && item.urls.every((url) => typeof url === "string")
+        ? item.urls as string[]
+        : [];
+    if (urls.length === 0 || urls.some((url) => url.length > 512 || !/^(stun|stuns|turn|turns):/i.test(url))) {
+      return false;
+    }
+    const includesTurn = urls.some((url) => /^(turn|turns):/i.test(url));
+    if (includesTurn && (
+      typeof item.username !== "string" || item.username.length === 0 ||
+      typeof item.credential !== "string" || item.credential.length === 0
+    )) return false;
+    return true;
+  });
+  const includesTurn = iceServers.some((server) => {
+    const item = server as Record<string, unknown>;
+    const urls = typeof item.urls === "string" ? [item.urls] : item.urls as string[];
+    return urls.some((url) => /^(turn|turns):/i.test(url));
+  });
+  if (!valid || !includesTurn) return json(502, { error: "invalid_turn_provider_response" });
 
   return json(200, { iceServers });
 });
