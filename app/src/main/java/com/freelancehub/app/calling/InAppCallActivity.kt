@@ -490,6 +490,12 @@ private fun InAppCallScreen(
 
         Spacer(Modifier.height(20.dp))
         Text(message, color = Color.White, fontSize = 17.sp)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Calls are not recorded. Keep work and payments on Freelance Hub.",
+            color = Color(0xFFB9C9E4),
+            fontSize = 12.sp
+        )
         if (error.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
             Text(error, color = Color(0xFFFFB4AB), fontSize = 13.sp)
