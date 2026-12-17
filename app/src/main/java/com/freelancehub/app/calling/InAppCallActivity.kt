@@ -16,6 +16,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.annotation.Keep
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -285,6 +286,23 @@ private fun InAppCallScreen(
         }
     }
 
+    BackHandler(
+        enabled = session?.status == "ringing" || session?.status == "accepted"
+    ) {
+        if (incoming && session?.status == "ringing") {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        repository?.respondToCall(requireNotNull(callId), "reject")
+                    }
+                }
+                onClose()
+            }
+        } else {
+            endCurrentCall()
+        }
+    }
+
     LaunchedEffect(repository, incoming, callId) {
         if (repository == null) {
             error = "Calling is unavailable because the backend is not configured."
@@ -343,7 +361,17 @@ private fun InAppCallScreen(
         val accepted = session?.takeIf { it.status == "accepted" } ?: return@LaunchedEffect
         val activeRepository = repository ?: return@LaunchedEffect
         val activeWebView = webView?.takeIf { webViewReady } ?: return@LaunchedEffect
+        var lastHeartbeatAt = android.os.SystemClock.elapsedRealtime()
         while (isActive) {
+            val elapsed = android.os.SystemClock.elapsedRealtime()
+            if (elapsed - lastHeartbeatAt >= 30_000L) {
+                runCatching {
+                    withContext(Dispatchers.IO) { activeRepository.touchCall(accepted.id) }
+                }.onFailure {
+                    error = it.message ?: "Call connection heartbeat failed."
+                }
+                lastHeartbeatAt = elapsed
+            }
             val latest = runCatching {
                 withContext(Dispatchers.IO) { activeRepository.getCall(accepted.id) }
             }.getOrNull()
