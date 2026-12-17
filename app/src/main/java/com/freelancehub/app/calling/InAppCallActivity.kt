@@ -400,9 +400,11 @@ private fun InAppCallScreen(
         }.onSuccess { servers ->
             iceServersJson = servers.toString()
         }.onFailure { failure ->
-            iceServersJson = ""
-            error = failure.message ?: "Unable to obtain secure relay credentials."
-            message = "Call network setup failed."
+            // TURN is an enhancement, not a prerequisite: keep trying direct P2P
+            // through the STUN fallback when the relay provider is unavailable.
+            iceServersJson = "[]"
+            error = failure.message ?: "TURN relay is unavailable; trying a direct connection."
+            message = "TURN unavailable. Trying direct connection…"
         }
         iceCredentialsLoading = false
     }
