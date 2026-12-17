@@ -27,6 +27,7 @@ insert into public.contracts values
 
 \i supabase/migrations/20261217120000_in_app_call_session_authorization.sql
 \i supabase/migrations/20261217130000_in_app_call_private_rpc_helpers.sql
+\i supabase/migrations/20261217140000_in_app_call_invitation_timeout.sql
 
 -- Exposed public RPCs must be invoker wrappers; definer implementations stay private.
 do $call_security$ declare v_name text; begin
@@ -152,4 +153,50 @@ do $signaling_checks$ declare v_id uuid; begin
  end;
 end $signaling_checks$;
 
-select 'PASS: private RPC security, authenticated access, RLS, contract authorization, duplicate prevention, signal limits and lifecycle' as result;
+-- A late answer becomes missed, and a later call cleans expired ringing rows.
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select public.start_in_app_call('20000000-0000-0000-0000-000000000001','audio');
+reset role;
+update public.call_sessions
+   set expires_at=now()-interval '1 second'
+ where id=(select id from public.call_sessions
+           where contract_id='20000000-0000-0000-0000-000000000001'
+             and status='ringing' order by created_at desc limit 1);
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+select public.respond_to_in_app_call(
+ (select id from public.call_sessions
+  where contract_id='20000000-0000-0000-0000-000000000001'
+    and status='ringing' order by created_at desc limit 1),
+ 'accept'
+);
+do $expired_answer$ begin
+ if (select status from public.call_sessions
+     where contract_id='20000000-0000-0000-0000-000000000001'
+     order by created_at desc limit 1) <> 'missed' then
+   raise exception 'Late call answer was not marked missed';
+ end if;
+end $expired_answer$;
+
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select public.start_in_app_call('20000000-0000-0000-0000-000000000001','video');
+reset role;
+update public.call_sessions
+   set expires_at=now()-interval '1 second'
+ where id=(select id from public.call_sessions
+           where contract_id='20000000-0000-0000-0000-000000000001'
+             and status='ringing' order by created_at desc limit 1);
+set role authenticated;
+select public.start_in_app_call('20000000-0000-0000-0000-000000000001','audio');
+do $expired_cleanup$ begin
+ if (select count(*) from public.call_sessions
+     where contract_id='20000000-0000-0000-0000-000000000001' and status='missed') < 2 then
+   raise exception 'New call did not clean up expired ringing invitations';
+ end if;
+ if (select count(*) from public.call_sessions
+     where contract_id='20000000-0000-0000-0000-000000000001' and status='ringing') <> 1 then
+   raise exception 'Expected exactly one fresh ringing call after expiry cleanup';
+ end if;
+end $expired_cleanup$;
+
+select 'PASS: private RPC security, authenticated access, RLS, contract authorization, duplicate prevention, signaling, lifecycle and timeout cleanup' as result;
