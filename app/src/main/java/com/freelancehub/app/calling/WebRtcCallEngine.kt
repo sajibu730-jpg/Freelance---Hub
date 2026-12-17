@@ -1,24 +1,24 @@
 package com.freelancehub.app.calling
 
 import android.content.Context
-import org.webrtc.AudioSource
-import org.webrtc.AudioTrack
-import org.webrtc.Camera2Enumerator
-import org.webrtc.CameraVideoCapturer
-import org.webrtc.DefaultVideoDecoderFactory
-import org.webrtc.DefaultVideoEncoderFactory
-import org.webrtc.EglBase
-import org.webrtc.IceCandidate
-import org.webrtc.MediaConstraints
-import org.webrtc.PeerConnection
-import org.webrtc.PeerConnectionFactory
-import org.webrtc.RtpReceiver
-import org.webrtc.SdpObserver
-import org.webrtc.SessionDescription
-import org.webrtc.SurfaceTextureHelper
-import org.webrtc.VideoCapturer
-import org.webrtc.VideoSource
-import org.webrtc.VideoTrack
+import livekit.org.webrtc.AudioSource
+import livekit.org.webrtc.AudioTrack
+import livekit.org.webrtc.Camera2Enumerator
+import livekit.org.webrtc.CameraVideoCapturer
+import livekit.org.webrtc.DefaultVideoDecoderFactory
+import livekit.org.webrtc.DefaultVideoEncoderFactory
+import livekit.org.webrtc.EglBase
+import livekit.org.webrtc.IceCandidate
+import livekit.org.webrtc.MediaConstraints
+import livekit.org.webrtc.PeerConnection
+import livekit.org.webrtc.PeerConnectionFactory
+import livekit.org.webrtc.RtpReceiver
+import livekit.org.webrtc.SdpObserver
+import livekit.org.webrtc.SessionDescription
+import livekit.org.webrtc.SurfaceTextureHelper
+import livekit.org.webrtc.VideoCapturer
+import livekit.org.webrtc.VideoSource
+import livekit.org.webrtc.VideoTrack
 
 /**
  * WebRTC media engine for an already-authorized in-app call.
@@ -76,16 +76,16 @@ class WebRtcCallEngine(
                 onLocalIceCandidate(candidate)
             }
             override fun onIceCandidatesRemoved(candidates: Array<IceCandidate>) = Unit
-            override fun onAddStream(stream: org.webrtc.MediaStream) {
+            override fun onAddStream(stream: livekit.org.webrtc.MediaStream) {
                 stream.videoTracks.firstOrNull()?.let(onRemoteVideoTrack)
             }
-            override fun onRemoveStream(stream: org.webrtc.MediaStream) = Unit
-            override fun onDataChannel(channel: org.webrtc.DataChannel) = Unit
+            override fun onRemoveStream(stream: livekit.org.webrtc.MediaStream) = Unit
+            override fun onDataChannel(channel: livekit.org.webrtc.DataChannel) = Unit
             override fun onRenegotiationNeeded() = Unit
-            override fun onAddTrack(receiver: RtpReceiver, mediaStreams: Array<org.webrtc.MediaStream>) {
+            override fun onAddTrack(receiver: RtpReceiver, mediaStreams: Array<livekit.org.webrtc.MediaStream>) {
                 (receiver.track() as? VideoTrack)?.let(onRemoteVideoTrack)
             }
-            override fun onTrack(transceiver: org.webrtc.RtpTransceiver) {
+            override fun onTrack(transceiver: livekit.org.webrtc.RtpTransceiver) {
                 (transceiver.receiver.track() as? VideoTrack)?.let(onRemoteVideoTrack)
             }
         })
