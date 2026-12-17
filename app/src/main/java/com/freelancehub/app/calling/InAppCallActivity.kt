@@ -406,12 +406,14 @@ private fun InAppCallScreen(
                             override fun shouldInterceptRequest(
                                 view: WebView,
                                 request: WebResourceRequest
-                            ) = assetLoader.shouldInterceptRequest(request.url)
+                            ) = if (request.url.toString() == CALL_ASSET_URL) {
+                                assetLoader.shouldInterceptRequest(request.url)
+                            } else null
 
                             override fun shouldOverrideUrlLoading(
                                 view: WebView,
                                 request: WebResourceRequest
-                            ): Boolean = request.url.host != "appassets.androidplatform.net"
+                            ): Boolean = request.url.toString() != CALL_ASSET_URL
 
                             override fun onPageFinished(view: WebView, url: String) {
                                 if (url == CALL_ASSET_URL) {
