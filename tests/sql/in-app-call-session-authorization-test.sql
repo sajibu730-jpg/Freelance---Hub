@@ -23,7 +23,7 @@ insert into public.contracts values
 \i supabase/migrations/20261217130000_in_app_call_private_rpc_helpers.sql
 
 -- Public RPCs must be invoker wrappers; privileged implementations stay private.
-do $ declare v_name text; begin
+do $call_security$ declare v_name text; begin
  foreach v_name in array array[
    'start_in_app_call','respond_to_in_app_call','end_in_app_call',
    'send_in_app_call_signal','receive_in_app_call_signals'
@@ -43,7 +43,7 @@ do $ declare v_name text; begin
  if not has_function_privilege('authenticated','public.start_in_app_call(uuid,text)','EXECUTE') then
    raise exception 'Authenticated role must execute public call RPCs';
  end if;
-end $;
+end $call_security$;
 
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 select public.start_in_app_call('20000000-0000-0000-0000-000000000001','video');
