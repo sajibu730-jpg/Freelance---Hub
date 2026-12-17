@@ -182,11 +182,9 @@ object PushTokenRegistrar {
             }
         }
     }
-    companion object {
-        fun dismissIncomingCallNotification(context: Context, callId: String) {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.cancel(callId.hashCode() and 0x7fffffff)
-        }
+    fun dismissIncomingCallNotification(context: Context, callId: String) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(callId.hashCode() and 0x7fffffff)
     }
 
 }
