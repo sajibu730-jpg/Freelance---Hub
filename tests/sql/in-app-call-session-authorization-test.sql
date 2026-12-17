@@ -7,7 +7,9 @@ end $$;
 create schema auth;
 create table auth.users(id uuid primary key);
 create or replace function auth.uid() returns uuid language sql stable
-as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+as $ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $;
+grant usage on schema auth to authenticated;
+grant execute on function auth.uid() to authenticated;
 create table public.contracts(
  id uuid primary key, client_id uuid not null references auth.users(id),
  freelancer_id uuid not null references auth.users(id), status text not null
@@ -45,6 +47,7 @@ do $call_security$ declare v_name text; begin
  end if;
 end $call_security$;
 
+set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 select public.start_in_app_call('20000000-0000-0000-0000-000000000001','video');
 do $$ declare v_id uuid; begin
@@ -63,7 +66,12 @@ do $$ declare v_id uuid; begin
 end $$;
 
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
-do $$ begin
+do $visibility_check$ begin
+ if exists(select 1 from public.call_sessions) then
+   raise exception 'Non-participant can read another users call session';
+ end if;
+end $visibility_check$;
+do $ begin
  begin
   perform public.start_in_app_call('20000000-0000-0000-0000-000000000001','audio');
   raise exception 'Non-participant unexpectedly started a call';
