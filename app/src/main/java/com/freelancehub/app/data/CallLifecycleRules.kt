@@ -24,14 +24,18 @@ object CallLifecycleRules {
         clientId: String,
         freelancerId: String
     ): Boolean {
-        if (!contractActive || currentUserId.isBlank()) return false
+        if (!contractActive || currentUserId.isBlank() ||
+            clientId.isBlank() || freelancerId.isBlank() || clientId == freelancerId
+        ) return false
         return currentUserId == clientId || currentUserId == freelancerId
     }
 
     fun transition(session: Session, actorId: String, action: Action): State? {
-        if (actorId.isBlank() || actorId != session.callerId && actorId != session.recipientId) {
-            return null
-        }
+        if (session.contractId.isBlank() || session.callerId.isBlank() ||
+            session.recipientId.isBlank() || session.callerId == session.recipientId ||
+            actorId.isBlank() ||
+            (actorId != session.callerId && actorId != session.recipientId)
+        ) return null
 
         return when (action) {
             Action.ACCEPT ->
