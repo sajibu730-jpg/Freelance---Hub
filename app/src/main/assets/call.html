@@ -141,6 +141,7 @@ html,body{margin:0;width:100%;height:100%;background:#0d1b35}
         audio:false
       });
       const nextTrack=next.getVideoTracks()[0];
+      nextTrack.enabled=cameraEnabled;
       const sender=peer.getSenders().find(s=>s.track&&s.track.kind==="video");
       if(sender) await sender.replaceTrack(nextTrack);
       const old=localStream.getVideoTracks()[0];
