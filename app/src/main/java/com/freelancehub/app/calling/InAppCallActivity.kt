@@ -60,7 +60,6 @@ import livekit.org.webrtc.SurfaceViewRenderer
 import livekit.org.webrtc.VideoTrack
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
-import java.time.Instant
 
 class InAppCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,9 +110,6 @@ class InAppCallActivity : ComponentActivity() {
         }
     }
 }
-
-private fun isCallInvitationExpired(value: String): Boolean =
-    runCatching { Instant.parse(value).isBefore(Instant.now()) }.getOrDefault(false)
 
 @Composable
 private fun InAppCallScreen(
@@ -230,16 +226,19 @@ private fun InAppCallScreen(
             runCatching {
                 withContext(Dispatchers.IO) { repository.getCall(callId) }
             }.onSuccess { found ->
-                if (found == null || found.status != "ringing") {
+                if (found == null || found.recipientId.isBlank()) {
                     error = "This call invitation is no longer available."
-                } else if (isCallInvitationExpired(found.expiresAt)) {
-                    session = runCatching {
-                        withContext(Dispatchers.IO) { repository.endCall(found.id) }
-                    }.getOrNull() ?: found
-                    message = "Call missed"
                 } else {
-                    session = found
-                    message = "Incoming ${found.mediaType} call"
+                    runCatching {
+                        withContext(Dispatchers.IO) { repository.listIncomingCalls(found.recipientId) }
+                    }
+                    val refreshed = withContext(Dispatchers.IO) { repository.getCall(callId) }
+                    session = refreshed
+                    if (refreshed?.status == "ringing") {
+                        message = "Incoming ${refreshed.mediaType} call"
+                    } else {
+                        message = "Call ${refreshed?.status ?: "unavailable"}"
+                    }
                 }
             }.onFailure { error = it.message ?: "Unable to load the incoming call." }
         }
@@ -250,12 +249,15 @@ private fun InAppCallScreen(
         val activeRepository = repository ?: return@LaunchedEffect
         if (current.status == "ringing") {
             message = if (incoming) "Incoming call…" else "Calling…"
+            val ringDeadline = android.os.SystemClock.elapsedRealtime() + 50_000L
             while (isActive) {
                 delay(1_200L)
                 var latest = runCatching {
                     withContext(Dispatchers.IO) { activeRepository.getCall(current.id) }
                 }.getOrNull() ?: continue
-                if (latest.status == "ringing" && isCallInvitationExpired(latest.expiresAt)) {
+                if (!incoming && latest.status == "ringing" &&
+                    android.os.SystemClock.elapsedRealtime() >= ringDeadline
+                ) {
                     latest = runCatching {
                         withContext(Dispatchers.IO) { activeRepository.endCall(current.id) }
                     }.getOrNull() ?: latest
