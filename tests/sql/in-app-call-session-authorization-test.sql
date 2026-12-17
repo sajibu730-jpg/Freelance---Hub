@@ -20,6 +20,30 @@ insert into public.contracts values
  ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002','active'),
  ('20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002','closed');
 \i supabase/migrations/20261217120000_in_app_call_session_authorization.sql
+\i supabase/migrations/20261217130000_in_app_call_private_rpc_helpers.sql
+
+-- Public RPCs must be invoker wrappers; privileged implementations stay private.
+do $ declare v_name text; begin
+ foreach v_name in array array[
+   'start_in_app_call','respond_to_in_app_call','end_in_app_call',
+   'send_in_app_call_signal','receive_in_app_call_signals'
+ ] loop
+   if (select prosecdef from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+       where n.nspname='public' and p.proname=v_name) then
+     raise exception 'Public RPC % must not be SECURITY DEFINER', v_name;
+   end if;
+   if not (select prosecdef from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+       where n.nspname='private' and p.proname=v_name) then
+     raise exception 'Private handler % must be SECURITY DEFINER', v_name;
+   end if;
+ end loop;
+ if has_function_privilege('anon','public.start_in_app_call(uuid,text)','EXECUTE') then
+   raise exception 'Anonymous role must not execute public call RPCs';
+ end if;
+ if not has_function_privilege('authenticated','public.start_in_app_call(uuid,text)','EXECUTE') then
+   raise exception 'Authenticated role must execute public call RPCs';
+ end if;
+end $;
 
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 select public.start_in_app_call('20000000-0000-0000-0000-000000000001','video');
