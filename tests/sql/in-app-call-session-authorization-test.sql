@@ -39,12 +39,13 @@ insert into public.contracts values
 \i supabase/migrations/20261217130000_in_app_call_private_rpc_helpers.sql
 \i supabase/migrations/20261217140000_in_app_call_invitation_timeout.sql
 \i supabase/migrations/20261217150000_in_app_call_notifications.sql
+\i supabase/migrations/20261217160000_in_app_call_incoming_list.sql
 
 -- Exposed public RPCs must be invoker wrappers; definer implementations stay private.
 do $call_security$ declare v_name text; begin
  foreach v_name in array array[
    'start_in_app_call','respond_to_in_app_call','end_in_app_call',
-   'send_in_app_call_signal','receive_in_app_call_signals'
+   'send_in_app_call_signal','receive_in_app_call_signals','list_my_incoming_calls'
  ] loop
    if (select prosecdef from pg_proc p join pg_namespace n on n.oid=p.pronamespace
        where n.nspname='public' and p.proname=v_name) then
@@ -60,6 +61,12 @@ do $call_security$ declare v_name text; begin
  end if;
  if not has_function_privilege('authenticated','public.start_in_app_call(uuid,text)','EXECUTE') then
    raise exception 'Authenticated role must execute public call RPCs';
+ end if;
+ if has_function_privilege('anon','public.list_my_incoming_calls()','EXECUTE') then
+   raise exception 'Anonymous role must not list incoming calls';
+ end if;
+ if not has_function_privilege('authenticated','public.list_my_incoming_calls()','EXECUTE') then
+   raise exception 'Authenticated role must list incoming calls';
  end if;
 end $call_security$;
 
@@ -82,6 +89,15 @@ do $call_notification$ begin
  end if;
 end $call_notification$;
 set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $incoming_list$ begin
+ if not exists(select 1 from public.list_my_incoming_calls()
+   where recipient_id='10000000-0000-0000-0000-000000000002'
+     and media_type='video' and status='ringing') then
+   raise exception 'Invitee did not receive its active incoming call list';
+ end if;
+end $incoming_list$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 
 do $caller_checks$ declare v_id uuid; begin
  select id into v_id from public.call_sessions
@@ -191,17 +207,14 @@ update public.call_sessions
              and status='ringing' order by created_at desc limit 1);
 set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
-select public.respond_to_in_app_call(
- (select id from public.call_sessions
-  where contract_id='20000000-0000-0000-0000-000000000001'
-    and status='ringing' order by created_at desc limit 1),
- 'accept'
-);
 do $expired_answer$ begin
+ if exists(select 1 from public.list_my_incoming_calls()) then
+   raise exception 'Expired call invitation was still listed as incoming';
+ end if;
  if (select status from public.call_sessions
      where contract_id='20000000-0000-0000-0000-000000000001'
      order by created_at desc limit 1) <> 'missed' then
-   raise exception 'Late call answer was not marked missed';
+   raise exception 'Server did not mark expired call as missed';
  end if;
 end $expired_answer$;
 
