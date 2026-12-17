@@ -46,12 +46,13 @@ insert into public.contracts values
 \i supabase/migrations/20261217140000_in_app_call_invitation_timeout.sql
 \i supabase/migrations/20261217150000_in_app_call_notifications.sql
 \i supabase/migrations/20261217160000_in_app_call_incoming_list.sql
+\i supabase/migrations/20261217170000_in_app_call_heartbeat.sql
 
 -- Exposed public RPCs must be invoker wrappers; definer implementations stay private.
 do $call_security$ declare v_name text; begin
  foreach v_name in array array[
    'start_in_app_call','respond_to_in_app_call','end_in_app_call',
-   'send_in_app_call_signal','receive_in_app_call_signals','list_my_incoming_calls'
+   'send_in_app_call_signal','receive_in_app_call_signals','list_my_incoming_calls','touch_in_app_call'
  ] loop
    if (select prosecdef from pg_proc p join pg_namespace n on n.oid=p.pronamespace
        where n.nspname='public' and p.proname=v_name) then
@@ -73,6 +74,12 @@ do $call_security$ declare v_name text; begin
  end if;
  if not has_function_privilege('authenticated','public.list_my_incoming_calls()','EXECUTE') then
    raise exception 'Authenticated role must list incoming calls';
+ end if;
+ if has_function_privilege('anon','public.touch_in_app_call(uuid)','EXECUTE') then
+   raise exception 'Anonymous role must not touch call sessions';
+ end if;
+ if not has_function_privilege('authenticated','public.touch_in_app_call(uuid)','EXECUTE') then
+   raise exception 'Authenticated role must touch own call sessions';
  end if;
 end $call_security$;
 
@@ -247,4 +254,63 @@ do $expired_cleanup$ begin
  end if;
 end $expired_cleanup$;
 
-select 'PASS: private RPC security, authenticated access, RLS, contract authorization, duplicate prevention, signaling, lifecycle and timeout cleanup' as result;
+-- Accepted sessions require participant heartbeats; stale sessions are reclaimed on the next call.
+select public.end_in_app_call(
+ (select id from public.call_sessions
+  where contract_id='20000000-0000-0000-0000-000000000001'
+    and status='ringing' order by created_at desc limit 1)
+);
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select public.start_in_app_call('20000000-0000-0000-0000-000000000001','audio');
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+select public.respond_to_in_app_call(
+ (select id from public.call_sessions
+  where contract_id='20000000-0000-0000-0000-000000000001'
+    and status='ringing' order by created_at desc limit 1),
+ 'accept'
+);
+select public.touch_in_app_call(
+ (select id from public.call_sessions
+  where contract_id='20000000-0000-0000-0000-000000000001'
+    and status='accepted' order by created_at desc limit 1)
+);
+do $heartbeat_test$ begin
+ if (select last_activity_at < now()-interval '1 minute'
+     from public.call_sessions where status='accepted'
+     order by created_at desc limit 1) then
+   raise exception 'Participant heartbeat did not refresh call activity';
+ end if;
+end $heartbeat_test$;
+
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
+do $nonparticipant_heartbeat$ declare v_id uuid; begin
+ select id into v_id from public.call_sessions
+  where contract_id='20000000-0000-0000-0000-000000000001'
+    and status='accepted' order by created_at desc limit 1;
+ begin
+  perform public.touch_in_app_call(v_id);
+  raise exception 'Non-participant unexpectedly refreshed a call';
+ exception when others then
+  if sqlerrm='Non-participant unexpectedly refreshed a call' then raise; end if;
+ end;
+end $nonparticipant_heartbeat$;
+
+reset role;
+update public.call_sessions
+   set last_activity_at=now()-interval '2 minutes'
+ where contract_id='20000000-0000-0000-0000-000000000001' and status='accepted';
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select public.start_in_app_call('20000000-0000-0000-0000-000000000001','video');
+do $stale_call_cleanup$ begin
+ if (select count(*) from public.call_sessions
+     where contract_id='20000000-0000-0000-0000-000000000001' and status='ended') < 1 then
+   raise exception 'Stale accepted call was not closed before the next call';
+ end if;
+ if (select count(*) from public.call_sessions
+     where contract_id='20000000-0000-0000-0000-000000000001' and status='ringing') <> 1 then
+   raise exception 'New call was not created after stale call cleanup';
+ end if;
+end $stale_call_cleanup$;
+
+select 'PASS: private RPC security, authenticated access, RLS, contract authorization, duplicate prevention, signaling, notifications, expiry and heartbeat cleanup' as result;
