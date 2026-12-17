@@ -4480,7 +4480,7 @@ fun RemoteCommunicationScreen(
 
     // Calling is offered only when this conversation belongs to the other participant
     // of a currently active contract.
-    LaunchedEffect(selected?.jobId, myUserId, marketplaceRepo) {
+    LaunchedEffect(selected?.id, selected?.jobId, selected?.participantId, myUserId, marketplaceRepo) {
         selectedContract = null
         val conversation = selected ?: return@LaunchedEffect
         if (conversation.jobId.isBlank() || myUserId.isBlank()) return@LaunchedEffect
@@ -4500,14 +4500,17 @@ fun RemoteCommunicationScreen(
 
     // Incoming call invitations are checked while the inbox is open. The call
     // session table's RLS limits this query to invitations addressed to this account.
-    LaunchedEffect(callRepo, myUserId, incomingCallPrompt?.id) {
+    LaunchedEffect(callRepo, myUserId, incomingCallPrompt?.id, handledIncomingCallIds) {
         val calls = callRepo ?: return@LaunchedEffect
         if (myUserId.isBlank()) return@LaunchedEffect
         while (true) {
             runCatching {
                 withContext(Dispatchers.IO) { calls.listIncomingCalls(myUserId) }
             }.onSuccess { invitations ->
-                if (incomingCallPrompt == null) {
+                val currentPromptId = incomingCallPrompt?.id
+                if (currentPromptId != null && invitations.none { it.id == currentPromptId }) {
+                    incomingCallPrompt = null
+                } else if (incomingCallPrompt == null) {
                     incomingCallPrompt = invitations.firstOrNull {
                         it.id !in handledIncomingCallIds
                     }
@@ -4661,6 +4664,7 @@ fun RemoteCommunicationScreen(
             Spacer(Modifier.height(4.dp))
         } else {
             val conversationHeader = selected!!
+            val contractForCall = selectedContract
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
@@ -4713,12 +4717,12 @@ fun RemoteCommunicationScreen(
                 IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
                     Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
                 }
-                if (selectedContract?.status == "active") {
+                if (contractForCall?.status == "active") {
                     IconButton(onClick = {
                         context.startActivity(
                             InAppCallActivity.outgoingIntent(
                                 context,
-                                selectedContract!!.id,
+                                contractForCall.id,
                                 conversationHeader.participantName,
                                 "audio"
                             )
