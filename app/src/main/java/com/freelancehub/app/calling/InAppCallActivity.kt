@@ -206,7 +206,23 @@ private fun InAppCallScreen(
                 }
             },
             onStatus = { value -> mainHandler.post { message = value.take(160) } },
-            onError = { value -> mainHandler.post { error = value.take(240) } }
+            onError = { value ->
+                mainHandler.post {
+                    error = value.take(240)
+                    message = "Call setup failed."
+                }
+                scope.launch(Dispatchers.IO) {
+                    runCatching { activeRepository.endCall(activeId) }
+                        .onSuccess { ended ->
+                            mainHandler.post {
+                                session = ended
+                                webView?.evaluateJavascript("window.endCall()", null)
+                                webViewReady = false
+                                webView = null
+                            }
+                        }
+                }
+            }
         )
     }
 
