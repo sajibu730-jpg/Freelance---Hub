@@ -326,6 +326,9 @@ private fun InAppCallScreen(
             if (latest == null || latest.status != "accepted") {
                 session = latest ?: accepted.copy(status = "ended")
                 message = "Call ${session?.status ?: "ended"}"
+                activeWebView.evaluateJavascript("window.endCall()", null)
+                webViewReady = false
+                webView = null
                 break
             }
             val signals = runCatching {
