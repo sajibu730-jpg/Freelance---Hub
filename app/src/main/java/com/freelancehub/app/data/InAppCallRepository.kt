@@ -77,6 +77,12 @@ class InAppCallRepository(
         return parseSession(rpc("end_in_app_call", JSONObject().put("p_call_id", callId)))
     }
 
+    /** Refreshes the server-side liveness timestamp for an accepted participant call. */
+    fun touchCall(callId: String) {
+        requireUuid(callId)
+        rpcRaw("touch_in_app_call", JSONObject().put("p_call_id", callId))
+    }
+
     /** Sends only SDP/ICE signaling JSON, never audio or video bytes. */
     fun sendSignal(callId: String, kind: String, payload: JSONObject): String {
         requireUuid(callId)
