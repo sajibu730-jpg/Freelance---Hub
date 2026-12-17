@@ -60,6 +60,7 @@ import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.time.Instant
 
 class InAppCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -110,6 +111,9 @@ class InAppCallActivity : ComponentActivity() {
         }
     }
 }
+
+private fun isCallInvitationExpired(value: String): Boolean =
+    runCatching { Instant.parse(value).isBefore(Instant.now()) }.getOrDefault(false)
 
 @Composable
 private fun InAppCallScreen(
@@ -228,6 +232,11 @@ private fun InAppCallScreen(
             }.onSuccess { found ->
                 if (found == null || found.status != "ringing") {
                     error = "This call invitation is no longer available."
+                } else if (isCallInvitationExpired(found.expiresAt)) {
+                    session = runCatching {
+                        withContext(Dispatchers.IO) { repository.endCall(found.id) }
+                    }.getOrNull() ?: found
+                    message = "Call missed"
                 } else {
                     session = found
                     message = "Incoming ${found.mediaType} call"
@@ -243,9 +252,14 @@ private fun InAppCallScreen(
             message = if (incoming) "Incoming call…" else "Calling…"
             while (isActive) {
                 delay(1_200L)
-                val latest = runCatching {
+                var latest = runCatching {
                     withContext(Dispatchers.IO) { activeRepository.getCall(current.id) }
                 }.getOrNull() ?: continue
+                if (latest.status == "ringing" && isCallInvitationExpired(latest.expiresAt)) {
+                    latest = runCatching {
+                        withContext(Dispatchers.IO) { activeRepository.endCall(current.id) }
+                    }.getOrNull() ?: latest
+                }
                 if (latest.status != "ringing") {
                     session = latest
                     message = if (latest.status == "accepted") "Connecting securely…" else "Call ${latest.status}"
