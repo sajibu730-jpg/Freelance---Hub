@@ -67,7 +67,7 @@ import org.json.JSONObject
 
 private const val CALL_ASSET_URL = "https://appassets.androidplatform.net/assets/call.html"
 
-private class CallWebViewBridge(
+class CallWebViewBridge(
     private val onSignal: (String, String) -> Unit,
     private val onStatus: (String) -> Unit,
     private val onError: (String) -> Unit
