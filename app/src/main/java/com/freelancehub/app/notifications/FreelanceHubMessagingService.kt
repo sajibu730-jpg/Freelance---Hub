@@ -127,6 +127,11 @@ class FreelanceHubMessagingService : FirebaseMessagingService() {
             }
             manager.notify(notificationId, notification)
         }
+
+        fun dismissIncomingCallNotification(context: Context, callId: String) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.cancel(callId.hashCode() and 0x7fffffff)
+        }
     }
 }
 
@@ -182,9 +187,4 @@ object PushTokenRegistrar {
             }
         }
     }
-    fun dismissIncomingCallNotification(context: Context, callId: String) {
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.cancel(callId.hashCode() and 0x7fffffff)
-    }
-
 }
