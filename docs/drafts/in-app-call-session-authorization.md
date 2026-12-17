@@ -1,22 +1,34 @@
 # Server-authoritative in-app call session draft
 
-This migration is an authorization foundation only. It does not add media transport, notifications, UI, recording, or signaling.
+This is a draft implementation in PR #65. It has not been applied to Production Supabase.
 
-## Guarantees
+## Guarantees implemented and covered by isolated PostgreSQL CI
+
 - Calls can be created only by a participant in an active contract.
 - The recipient is derived from the stored contract, never accepted from the client.
 - Only the invited recipient can accept or reject a ringing call.
 - Either participant can end an accepted call; the caller can cancel a ringing call.
 - A partial unique index prevents more than one ringing/accepted call per contract.
 - Direct table writes are revoked; authenticated users can read only sessions where they are a participant.
+- Public RPCs are SECURITY INVOKER wrappers; privileged SECURITY DEFINER handlers are placed in the non-exposed `private` schema.
+- Signaling is addressed server-side to the other participant, restricted to active calls, limited to 16 KB per payload, and given a five-minute expiry.
+- Ringing invitations expire after 45 seconds using database time. Expired invitations are marked missed when incoming calls are listed, answered late, ended, or a new call is started for that contract.
+- A new call creates an incoming-call notification row for the invitee.
 - No phone/email fields, message bodies, audio/video bytes, or recording data are stored.
 
-## Remaining before a usable call feature
-1. Validate this SQL against the exact Production schema in disposable PostgreSQL CI.
-2. Add short-lived authenticated signaling for SDP/ICE with strict participant checks and payload limits.
-3. Choose a TURN relay. STUN-only cannot guarantee connectivity across mobile carrier NATs; a truly free, reliable TURN service cannot be assumed.
-4. Add Android incoming/outgoing call UI and runtime camera/microphone permissions.
-5. Test two physical devices on Wi-Fi and mobile data, including denied permissions and dropped network.
-6. Keep recording disabled unless separately reviewed for applicable privacy/telecom law and disclosed in-app.
+## Android implementation status
 
-No production migration has been applied.
+- Outgoing audio/video call controls appear only for active-contract participants.
+- Incoming invitations are polled while the inbox is open; the notification handler can open the call screen from an incoming-call push.
+- Runtime microphone and camera permissions are requested only after the user starts or accepts a call.
+- Media uses the system WebView WebRTC API with a local, bundled call page; external WebView navigation is blocked.
+- Calls are not recorded.
+- Current ICE setup uses STUN only; restrictive NATs may require a TURN relay.
+
+## Remaining before release
+
+1. Verify the incoming-call push pipeline on two physical devices.
+2. Complete two-device audio/video tests, including camera/mic denial, call timeout, network changes, and app background/foreground.
+3. Test mobile-carrier NAT behavior and decide on a TURN relay before claiming broad connectivity.
+4. Run the full app regression test and install the final APK on the user's device.
+5. Keep recording disabled unless separately reviewed for applicable privacy/telecom law and disclosed in-app.
