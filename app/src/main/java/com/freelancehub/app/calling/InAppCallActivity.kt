@@ -54,10 +54,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import org.webrtc.IceCandidate
-import org.webrtc.PeerConnection
-import org.webrtc.SurfaceViewRenderer
-import org.webrtc.VideoTrack
+import livekit.org.webrtc.IceCandidate
+import livekit.org.webrtc.PeerConnection
+import livekit.org.webrtc.SurfaceViewRenderer
+import livekit.org.webrtc.VideoTrack
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.time.Instant
