@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.freelancehub.app.data.InAppCallRepository
-import com.freelancehub.app.network.RuntimeBackendConfig
+import com.freelancehub.app.RuntimeBackendConfig
 import com.freelancehub.app.network.SecureApiClient
 import com.freelancehub.app.security.TokenStore
 import kotlinx.coroutines.Dispatchers
@@ -173,7 +173,7 @@ private fun InAppCallScreen(
                             "start" -> activeRepository.startCall(
                                 requireNotNull(contractId), mediaType
                             )
-                            else -> error("Unknown call action.")
+                            else -> throw IllegalStateException("Unknown call action.")
                         }
                     }
                 }.onSuccess {
@@ -432,7 +432,7 @@ private fun InAppCallScreen(
         }
     }
 
-    DisposableEffect(context, session?.id) {
+    DisposableEffect(context, session?.id, session?.status) {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val previousMode = audioManager.mode
         val previousSpeaker = audioManager.isSpeakerphoneOn
@@ -504,7 +504,7 @@ private fun InAppCallScreen(
                     }
                 }) { Text("Decline") }
             }
-        } else if (session?.status in setOf("ringing", "accepted")) {
+        } else if ((session?.status == "ringing" || session?.status == "accepted")) {
             if (session?.status == "accepted") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
@@ -530,7 +530,7 @@ private fun InAppCallScreen(
                 onClick = { endCurrentCall() },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB42318))
             ) { Text(if (session?.status == "ringing") "Cancel call" else "End call") }
-        } else if (session?.status in setOf("ended", "rejected", "missed", "cancelled")) {
+        } else if ((session?.status == "ended" || session?.status == "rejected" || session?.status == "missed" || session?.status == "cancelled")) {
             Button(onClick = onClose) { Text("Close") }
         } else if (incoming && session == null) {
             Button(onClick = onClose) { Text("Close") }
