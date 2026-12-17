@@ -28,7 +28,7 @@ html,body{margin:0;width:100%;height:100%;background:#0d1b35}
 <script>
 (function(){
   "use strict";
-  const iceServers=[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}];
+  const fallbackIceServers=[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}];
   const remoteVideo=document.getElementById("remoteVideo");
   const localVideo=document.getElementById("localVideo");
   const remoteAudio=document.getElementById("remoteAudio");
@@ -53,7 +53,7 @@ html,body{margin:0;width:100%;height:100%;background:#0d1b35}
       catch(e){status("A network candidate could not be added.");}
     }
   }
-  async function startCall(mediaType,isCaller){
+  async function startCall(mediaType,isCaller,providedIceServers){
     videoMode=mediaType==="video";
     audioOnly.style.display=videoMode?"none":"flex";
     remoteVideo.style.display=videoMode?"block":"none";
@@ -68,7 +68,7 @@ html,body{margin:0;width:100%;height:100%;background:#0d1b35}
         video:videoMode?{facingMode:"user",width:{ideal:640},height:{ideal:480},frameRate:{ideal:24,max:30}}:false
       });
       if(videoMode) localVideo.srcObject=localStream;
-      peer=new RTCPeerConnection({iceServers});
+      const iceServers=Array.isArray(providedIceServers)&&providedIceServers.length>0?providedIceServers:fallbackIceServers;\n      peer=new RTCPeerConnection({iceServers});
       remoteStream=new MediaStream();
       remoteVideo.srcObject=remoteStream;
       remoteAudio.srcObject=remoteStream;
