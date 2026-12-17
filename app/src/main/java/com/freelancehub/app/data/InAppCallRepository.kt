@@ -89,6 +89,25 @@ class InAppCallRepository(
         rpcRaw("mark_call_notification_read", JSONObject().put("p_call_id", callId))
     }
 
+    /** Fetches short-lived provider ICE credentials through the authenticated Edge Function. */
+    fun getIceServers(callId: String): JSONArray {
+        requireUuid(callId)
+        val token = accessToken()
+        val body = JSONObject().put("call_id", callId).toString()
+            .toByteArray(StandardCharsets.UTF_8)
+        val response = client.readJsonResponse(client.openJsonPost(
+            "/functions/v1/get-call-ice-servers",
+            body,
+            token,
+            SecureApiClient.newIdempotencyKey()
+        ))
+        val result = JSONObject(String(response, StandardCharsets.UTF_8))
+        val servers = result.optJSONArray("iceServers")
+            ?: throw IllegalStateException("TURN relay credentials are unavailable.")
+        require(servers.length() in 1..20) { "TURN relay credentials are invalid." }
+        return servers
+    }
+
     /** Sends only SDP/ICE signaling JSON, never audio or video bytes. */
     fun sendSignal(callId: String, kind: String, payload: JSONObject): String {
         requireUuid(callId)
