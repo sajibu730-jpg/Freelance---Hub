@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.freelancehub.app.data.InAppCallRepository
-import com.freelancehub.app.RuntimeBackendConfig
+import com.freelancehub.app.data.RuntimeBackendConfig
 import com.freelancehub.app.network.SecureApiClient
 import com.freelancehub.app.security.TokenStore
 import kotlinx.coroutines.Dispatchers
