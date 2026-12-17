@@ -25,6 +25,26 @@ class CallLifecycleRulesTest {
         assertFalse(CallLifecycleRules.canStartCall(true, "", caller, recipient))
     }
 
+    @Test fun invalidContractParticipantsCannotStartCall() {
+        assertFalse(CallLifecycleRules.canStartCall(true, caller, "", recipient))
+        assertFalse(CallLifecycleRules.canStartCall(true, caller, caller, ""))
+        assertFalse(CallLifecycleRules.canStartCall(true, caller, caller, caller))
+        assertNull(
+            CallLifecycleRules.transition(
+                ringing.copy(contractId = ""),
+                recipient,
+                CallLifecycleRules.Action.ACCEPT
+            )
+        )
+        assertNull(
+            CallLifecycleRules.transition(
+                ringing.copy(callerId = recipient),
+                recipient,
+                CallLifecycleRules.Action.ACCEPT
+            )
+        )
+    }
+
     @Test fun onlyInvitedParticipantCanAcceptOrReject() {
         assertEquals(
             CallLifecycleRules.State.ACCEPTED,
