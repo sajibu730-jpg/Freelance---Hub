@@ -84,6 +84,9 @@ html,body{margin:0;width:100%;height:100%;background:#0d1b35}
         const state=peer?peer.iceConnectionState:"closed";
         const labels={checking:"Connecting…",connected:"Connected",completed:"Connected",disconnected:"Network interrupted",failed:"Connection failed. A TURN relay may be required.",closed:"Call ended"};
         status(labels[state]||"Preparing secure connection…");
+        if(state==="failed"&&window.AndroidBridge){
+          window.AndroidBridge.onMediaError("Connection failed. A TURN relay may be required.");
+        }
       };
       peer.onconnectionstatechange=function(){
         if(peer&&peer.connectionState==="failed") status("Connection failed. Check the network.");
@@ -97,6 +100,7 @@ html,body{margin:0;width:100%;height:100%;background:#0d1b35}
       }
     }catch(e){
       const reason=e&&e.name==="NotAllowedError"?"Microphone or camera permission was denied.":(e&&e.message)||"Unable to start media.";
+      endCall();
       status(reason);
       if(window.AndroidBridge) window.AndroidBridge.onMediaError(reason);
     }
