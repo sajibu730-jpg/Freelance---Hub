@@ -127,3 +127,5 @@ jobs:
           PGDATABASE=freelance_hub_inbox_search_archive_test psql -v ON_ERROR_STOP=1 -f tests/sql/inbox-search-archive-postgres-test.sql
           createdb freelance_hub_anti_circumvention_test
           PGDATABASE=freelance_hub_anti_circumvention_test psql -v ON_ERROR_STOP=1 -f tests/sql/anti-circumvention-events-postgres-test.sql
+          createdb freelance_hub_call_session_test
+          PGDATABASE=freelance_hub_call_session_test psql -v ON_ERROR_STOP=1 -f tests/sql/in-app-call-session-authorization-test.sql
