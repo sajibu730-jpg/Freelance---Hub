@@ -71,9 +71,8 @@ html,body{margin:0;width:100%;height:100%;background:#0d1b35}
       remoteAudio.srcObject=remoteStream;
       peer.ontrack=function(event){
         if(event.track&&!remoteStream.getTracks().some(t=>t.id===event.track.id)) remoteStream.addTrack(event.track);
-        remoteVideo.srcObject=remoteStream;
-        remoteAudio.srcObject=remoteStream;
-        if(videoMode) remoteVideo.style.display="block";
+        if(videoMode){remoteVideo.srcObject=remoteStream;remoteAudio.srcObject=null;remoteVideo.style.display="block";}
+        else{remoteVideo.srcObject=null;remoteAudio.srcObject=remoteStream;}
       };
       peer.onicecandidate=function(event){
         if(event.candidate) send("ice",event.candidate.toJSON?event.candidate.toJSON():event.candidate);
