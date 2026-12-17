@@ -352,7 +352,7 @@ private fun InAppCallScreen(
                     )
                 }
             }
-            delay(650L)
+            delay(1_000L)
         }
     }
 
