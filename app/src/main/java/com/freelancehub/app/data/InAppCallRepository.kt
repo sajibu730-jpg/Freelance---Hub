@@ -36,15 +36,10 @@ class InAppCallRepository(
         val createdAt: String
     )
 
-    /** Reads incoming ringing invitations; table RLS restricts rows to this participant. */
+    /** Expires stale invitations on the server and lists only calls addressed to this user. */
     fun listIncomingCalls(userId: String): List<CallSession> {
         requireUuid(userId)
-        val token = accessToken()
-        val path = "/rest/v1/call_sessions?select=$SESSION_COLUMNS&recipient_id=eq.$userId&status=eq.ringing&expires_at=gt.${java.time.Instant.now()}&order=created_at.desc&limit=10"
-        val rows = JSONArray(String(
-            client.readJsonResponse(client.openGet(path, token)),
-            StandardCharsets.UTF_8
-        ))
+        val rows = rpcRaw("list_my_incoming_calls", JSONObject()) as? JSONArray ?: JSONArray()
         return (0 until rows.length()).map { parseSession(rows.getJSONObject(it)) }
     }
 
