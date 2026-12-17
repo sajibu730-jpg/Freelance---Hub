@@ -9,10 +9,13 @@ This is a draft implementation in PR #65. It has not been applied to Production 
 - Only the invited recipient can accept or reject a ringing call.
 - Either participant can end an accepted call; the caller can cancel a ringing call.
 - A partial unique index prevents more than one ringing/accepted call per contract.
+- Ordered advisory locks and participant checks prevent a user from joining simultaneous calls across different contracts.
 - Direct table writes are revoked; authenticated users can read only sessions where they are a participant.
 - Public RPCs are SECURITY INVOKER wrappers; privileged SECURITY DEFINER handlers are placed in the non-exposed `private` schema.
 - Signaling is addressed server-side to the other participant, restricted to active calls, limited to 16 KB per payload, and given a five-minute expiry.
-- Ringing invitations expire after 45 seconds using database time. Expired invitations are marked missed when incoming calls are listed, answered late, ended, or a new call is started for that contract.
+- Ringing invitations expire after 45 seconds using database time. Expired invitations are marked missed when incoming calls are listed, answered late, ended, or a new call is started.
+- Accepted calls refresh a server heartbeat every 30 seconds; sessions without activity for 90 seconds are reclaimed when a new call starts.
+- Incoming call notification rows are marked read for the authenticated recipient when the call is opened, declined, accepted, or expires.
 - A new call creates an incoming-call notification row for the invitee.
 - No phone/email fields, message bodies, audio/video bytes, or recording data are stored.
 
@@ -23,7 +26,7 @@ This is a draft implementation in PR #65. It has not been applied to Production 
 - Runtime microphone and camera permissions are requested only after the user starts or accepts a call.
 - Media uses the system WebView WebRTC API with a local, bundled call page; external WebView navigation is blocked.
 - Calls are not recorded.
-- Current ICE setup uses STUN only; restrictive NATs may require a TURN relay.
+- Current ICE setup uses two STUN endpoints only; restrictive NATs may require TURN, and STUN-only can expose network addresses to the other participant.
 
 ## Remaining before release
 
