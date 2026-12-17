@@ -45,6 +45,7 @@ class WebRtcCallEngine(
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
     var localVideoTrack: VideoTrack? = null
         private set
+    private var closed = false
 
     init {
         initializeWebRtc(appContext)
@@ -190,6 +191,8 @@ class WebRtcCallEngine(
     }
 
     override fun close() {
+        if (closed) return
+        closed = true
         runCatching { videoCapturer?.stopCapture() }
         runCatching { videoCapturer?.dispose() }
         videoCapturer = null
