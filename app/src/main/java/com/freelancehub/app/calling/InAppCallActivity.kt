@@ -16,6 +16,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.annotation.Keep
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,17 +68,21 @@ import org.json.JSONObject
 
 private const val CALL_ASSET_URL = "https://appassets.androidplatform.net/assets/call.html"
 
+@Keep
 class CallWebViewBridge(
     private val onSignal: (String, String) -> Unit,
     private val onStatus: (String) -> Unit,
     private val onError: (String) -> Unit
 ) {
+    @Keep
     @JavascriptInterface
     fun sendSignal(kind: String, payload: String) = onSignal(kind, payload)
 
+    @Keep
     @JavascriptInterface
     fun onCallState(value: String) = onStatus(value)
 
+    @Keep
     @JavascriptInterface
     fun onMediaError(value: String) = onError(value)
 }
