@@ -8,7 +8,7 @@ package com.freelancehub.app.data
  */
 object CallLifecycleRules {
     enum class State { RINGING, ACCEPTED, REJECTED, MISSED, CANCELLED, ENDED }
-    enum class Action { ACCEPT, REJECT, CANCEL, MARK_MISSED, END }
+    enum class Action { ACCEPT, REJECT, CANCEL, END }
 
     data class Session(
         val contractId: String,
@@ -44,10 +44,6 @@ object CallLifecycleRules {
             Action.CANCEL ->
                 if (actorId == session.callerId && session.state == State.RINGING) {
                     State.CANCELLED
-                } else null
-            Action.MARK_MISSED ->
-                if (actorId == session.callerId && session.state == State.RINGING) {
-                    State.MISSED
                 } else null
             Action.END ->
                 if (session.state == State.ACCEPTED) State.ENDED else null
