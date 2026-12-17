@@ -268,7 +268,11 @@ private fun InAppCallScreen(
                     val ended = withContext(Dispatchers.IO) { activeRepository.endCall(current.id) }
                     session = ended
                     message = if (ended.status == "missed") "Call missed" else "Call ended"
-                }.onFailure { error = it.message ?: "Unable to end the call." }
+                }.onFailure {
+                    error = it.message ?: "Unable to end the call."
+                    session = current.copy(status = "ended")
+                    message = "Call ended on this device; server cleanup is pending."
+                }
             } else {
                 message = "Call ended"
             }
