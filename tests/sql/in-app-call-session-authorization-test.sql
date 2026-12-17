@@ -17,27 +17,19 @@ insert into auth.users values
  ('10000000-0000-0000-0000-000000000002'),
  ('10000000-0000-0000-0000-000000000003');
 insert into public.contracts values
- ('20000000-0000-0000-0000-000000000001',
-  '10000000-0000-0000-0000-000000000001',
-  '10000000-0000-0000-0000-000000000002','active'),
- ('20000000-0000-0000-0000-000000000002',
-  '10000000-0000-0000-0000-000000000001',
-  '10000000-0000-0000-0000-000000000002','closed');
+ ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002','active'),
+ ('20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002','closed');
 \i supabase/migrations/20261217120000_in_app_call_session_authorization.sql
 
--- Client can initiate; recipient is derived from contract, not supplied by client.
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
-select public.start_in_app_call('20000000-0000-0000-0000-000000000001','video') as call_id \gset
-do $$ begin
- if not exists(select 1 from public.call_sessions
-   where id=(select id from created_call) and caller_id='10000000-0000-0000-0000-000000000001'
+select public.start_in_app_call('20000000-0000-0000-0000-000000000001','video');
+do $$ declare v_id uuid; begin
+ select id into v_id from public.call_sessions where contract_id='20000000-0000-0000-0000-000000000001';
+ if not exists(select 1 from public.call_sessions where id=v_id
+   and caller_id='10000000-0000-0000-0000-000000000001'
    and recipient_id='10000000-0000-0000-0000-000000000002' and status='ringing') then
-   raise exception 'Call recipient was not derived from the active contract';
+   raise exception 'Call recipient was not derived from active contract';
  end if;
-end $$;
-
--- Cannot create calls for a closed contract or as an unrelated user.
-do $$ begin
  begin
   perform public.start_in_app_call('20000000-0000-0000-0000-000000000002','audio');
   raise exception 'Closed contract unexpectedly allowed a call';
@@ -45,6 +37,7 @@ do $$ begin
   if sqlerrm='Closed contract unexpectedly allowed a call' then raise; end if;
  end;
 end $$;
+
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
 do $$ begin
  begin
@@ -55,25 +48,15 @@ do $$ begin
  end;
 end $$;
 
--- Only the invitee can accept. Once accepted, either participant can end.
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
-select public.respond_to_in_app_call((select id from created_call),'accept');
-do $$ begin
- if (select status from public.call_sessions where id=:'call_id') <> 'accepted' then
-  raise exception 'Invitee acceptance did not transition call';
- end if;
-end $$;
-select public.end_in_app_call((select id from created_call));
-do $$ begin
- if (select status from public.call_sessions where id=:'call_id') <> 'ended' then
-  raise exception 'Participant could not end accepted call';
- end if;
-end $$;
-
--- The other party cannot respond to a terminal call.
-do $$ begin
+select public.respond_to_in_app_call((select id from public.call_sessions where contract_id='20000000-0000-0000-0000-000000000001'),'accept');
+do $$ declare v_id uuid; begin
+ select id into v_id from public.call_sessions where contract_id='20000000-0000-0000-0000-000000000001';
+ if (select status from public.call_sessions where id=v_id) <> 'accepted' then raise exception 'Invitee acceptance failed'; end if;
+ perform public.end_in_app_call(v_id);
+ if (select status from public.call_sessions where id=v_id) <> 'ended' then raise exception 'Participant could not end accepted call'; end if;
  begin
-  perform public.respond_to_in_app_call((select id from created_call),'accept');
+  perform public.respond_to_in_app_call(v_id,'accept');
   raise exception 'Terminal call unexpectedly accepted';
  exception when others then
   if sqlerrm='Terminal call unexpectedly accepted' then raise; end if;
