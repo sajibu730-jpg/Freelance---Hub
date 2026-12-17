@@ -35,6 +35,30 @@ class InAppCallRepository(
         val createdAt: String
     )
 
+    /** Reads incoming ringing invitations; table RLS restricts rows to this participant. */
+    fun listIncomingCalls(userId: String): List<CallSession> {
+        requireUuid(userId)
+        val token = accessToken()
+        val path = "/rest/v1/call_sessions?select=$SESSION_COLUMNS&recipient_id=eq.$userId&status=eq.ringing&order=created_at.desc&limit=10"
+        val rows = JSONArray(String(
+            client.readJsonResponse(client.openGet(path, token)),
+            StandardCharsets.UTF_8
+        ))
+        return (0 until rows.length()).map { parseSession(rows.getJSONObject(it)) }
+    }
+
+    /** Reads a session only when the authenticated user is one of its participants. */
+    fun getCall(callId: String): CallSession? {
+        requireUuid(callId)
+        val token = accessToken()
+        val path = "/rest/v1/call_sessions?select=$SESSION_COLUMNS&id=eq.$callId&limit=1"
+        val rows = JSONArray(String(
+            client.readJsonResponse(client.openGet(path, token)),
+            StandardCharsets.UTF_8
+        ))
+        return if (rows.length() == 0) null else parseSession(rows.getJSONObject(0))
+    }
+
     fun startCall(contractId: String, mediaType: String): CallSession {
         requireUuid(contractId)
         require(mediaType == "audio" || mediaType == "video") { "Choose audio or video." }
@@ -99,6 +123,9 @@ class InAppCallRepository(
         }
     }
 
+    private fun accessToken(): String = accessTokenProvider()?.takeIf { it.isNotBlank() }
+        ?: throw IllegalStateException("Sign in again to use in-app calling.")
+
     private fun rpc(name: String, payload: JSONObject): JSONObject {
         val raw = rpcRaw(name, payload)
         return when (raw) {
@@ -111,8 +138,7 @@ class InAppCallRepository(
     }
 
     private fun rpcRaw(name: String, payload: JSONObject): Any {
-        val token = accessTokenProvider()?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("Sign in again to use in-app calling.")
+        val token = accessToken()
         val body = payload.toString().toByteArray(StandardCharsets.UTF_8)
         val response = client.readJsonResponse(client.openJsonPost(
             "/rest/v1/rpc/$name",
@@ -147,6 +173,7 @@ class InAppCallRepository(
     }
 
     companion object {
+        private const val SESSION_COLUMNS = "id,contract_id,caller_id,recipient_id,media_type,status,created_at,accepted_at,ended_at"
         private const val MAX_SIGNAL_BYTES = 16 * 1024
         private val UUID_PATTERN = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
     }
