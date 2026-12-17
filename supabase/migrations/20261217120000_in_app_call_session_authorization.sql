@@ -107,3 +107,76 @@ revoke all on function public.end_in_app_call(uuid) from public,anon;
 grant execute on function public.start_in_app_call(uuid,text) to authenticated;
 grant execute on function public.respond_to_in_app_call(uuid,text) to authenticated;
 grant execute on function public.end_in_app_call(uuid) to authenticated;
+
+
+-- Short-lived WebRTC signaling envelopes. Media never passes through this table.
+create table if not exists public.call_signals (
+  id uuid primary key default gen_random_uuid(),
+  call_id uuid not null references public.call_sessions(id) on delete cascade,
+  sender_id uuid not null references auth.users(id) on delete cascade,
+  recipient_id uuid not null references auth.users(id) on delete cascade,
+  signal_kind text not null check (signal_kind in ('offer','answer','ice')),
+  payload jsonb not null,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default (now() + interval '5 minutes'),
+  check (sender_id <> recipient_id),
+  check (expires_at > created_at)
+);
+create index if not exists call_signals_recipient_queue
+  on public.call_signals(recipient_id, created_at, id);
+alter table public.call_signals enable row level security;
+revoke all on public.call_signals from public, anon, authenticated;
+
+create or replace function public.send_in_app_call_signal(
+  p_call_id uuid, p_signal_kind text, p_payload jsonb
+) returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_call public.call_sessions%rowtype;
+  v_recipient uuid;
+  v_signal_id uuid;
+begin
+  if v_user is null then raise exception 'Authentication required' using errcode='28000'; end if;
+  if p_signal_kind not in ('offer','answer','ice') then raise exception 'Invalid signal kind' using errcode='22023'; end if;
+  if p_payload is null or pg_catalog.octet_length(p_payload::text) > 16384 then
+    raise exception 'Signal payload must be at most 16 KB' using errcode='22023';
+  end if;
+  select * into v_call from public.call_sessions where id=p_call_id for update;
+  if not found or v_call.status <> 'accepted'
+     or v_user not in (v_call.caller_id,v_call.recipient_id) then
+    raise exception 'Active call participant required' using errcode='42501';
+  end if;
+  v_recipient := case when v_user=v_call.caller_id then v_call.recipient_id else v_call.caller_id end;
+  delete from public.call_signals where expires_at <= now();
+  insert into public.call_signals(call_id,sender_id,recipient_id,signal_kind,payload)
+  values(p_call_id,v_user,v_recipient,p_signal_kind,p_payload)
+  returning id into v_signal_id;
+  return v_signal_id;
+end;
+$$;
+
+create or replace function public.receive_in_app_call_signals(p_call_id uuid)
+returns setof public.call_signals
+language plpgsql security definer set search_path = ''
+as $$
+declare v_user uuid := auth.uid(); v_call public.call_sessions%rowtype;
+begin
+  if v_user is null then raise exception 'Authentication required' using errcode='28000'; end if;
+  select * into v_call from public.call_sessions where id=p_call_id;
+  if not found or v_call.status <> 'accepted'
+     or v_user not in (v_call.caller_id,v_call.recipient_id) then
+    raise exception 'Active call participant required' using errcode='42501';
+  end if;
+  return query
+    delete from public.call_signals s
+     where s.call_id=p_call_id and s.recipient_id=v_user and s.expires_at > now()
+     returning s.*;
+end;
+$$;
+
+revoke all on function public.send_in_app_call_signal(uuid,text,jsonb) from public,anon;
+revoke all on function public.receive_in_app_call_signals(uuid) from public,anon;
+grant execute on function public.send_in_app_call_signal(uuid,text,jsonb) to authenticated;
+grant execute on function public.receive_in_app_call_signals(uuid) to authenticated;
