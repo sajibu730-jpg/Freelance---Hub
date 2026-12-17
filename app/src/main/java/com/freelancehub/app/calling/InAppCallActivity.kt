@@ -59,6 +59,7 @@ import androidx.webkit.WebViewAssetLoader
 import com.freelancehub.app.data.InAppCallRepository
 import com.freelancehub.app.data.RemoteCommunicationRepository
 import com.freelancehub.app.data.RuntimeBackendConfig
+import com.freelancehub.app.notifications.FreelanceHubMessagingService
 import com.freelancehub.app.network.SecureApiClient
 import com.freelancehub.app.security.TokenStore
 import kotlinx.coroutines.Dispatchers
@@ -92,6 +93,9 @@ class CallWebViewBridge(
 class InAppCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        intent.getStringExtra(EXTRA_CALL_ID)?.let {
+            FreelanceHubMessagingService.dismissIncomingCallNotification(this, it)
+        }
         setContent {
             MaterialTheme {
                 InAppCallScreen(
@@ -320,7 +324,10 @@ private fun InAppCallScreen(
                     error = "This call invitation is no longer available."
                 } else {
                     runCatching {
-                        withContext(Dispatchers.IO) { repository.listIncomingCalls(found.recipientId) }
+                        withContext(Dispatchers.IO) {
+                            repository.listIncomingCalls(found.recipientId)
+                            repository.markCallNotificationRead(callId)
+                        }
                     }
                     val refreshed = withContext(Dispatchers.IO) { repository.getCall(callId) }
                     session = refreshed
