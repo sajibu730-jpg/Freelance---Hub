@@ -4516,7 +4516,7 @@ fun RemoteCommunicationScreen(
                     }
                 }
             }
-            delay(2_500L)
+            delay(5_000L)
         }
     }
 
