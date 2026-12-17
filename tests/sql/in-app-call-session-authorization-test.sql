@@ -303,8 +303,9 @@ set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 select public.start_in_app_call('20000000-0000-0000-0000-000000000001','video');
 do $stale_call_cleanup$ begin
- if (select count(*) from public.call_sessions
-     where contract_id='20000000-0000-0000-0000-000000000001' and status='ended') < 1 then
+ if not exists(select 1 from public.call_sessions
+     where contract_id='20000000-0000-0000-0000-000000000001'
+       and status='ended' and last_activity_at <= now()-interval '1 minute') then
    raise exception 'Stale accepted call was not closed before the next call';
  end if;
  if (select count(*) from public.call_sessions
