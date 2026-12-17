@@ -53,6 +53,14 @@ select public.respond_to_in_app_call((select id from public.call_sessions where 
 do $$ declare v_id uuid; begin
  select id into v_id from public.call_sessions where contract_id='20000000-0000-0000-0000-000000000001';
  if (select status from public.call_sessions where id=v_id) <> 'accepted' then raise exception 'Invitee acceptance failed'; end if;
+ -- Recipient-only signal delivery: invitee sends, caller consumes the queued offer.
+ perform public.send_in_app_call_signal(v_id,'offer','{"sdp":"test-offer"}'::jsonb);
+ perform set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+ if not exists(select 1 from public.receive_in_app_call_signals(v_id)
+   where signal_kind='offer' and sender_id='10000000-0000-0000-0000-000000000002') then
+   raise exception 'Signal was not delivered to the intended participant';
+ end if;
+ perform set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
  perform public.end_in_app_call(v_id);
  if (select status from public.call_sessions where id=v_id) <> 'ended' then raise exception 'Participant could not end accepted call'; end if;
  begin
