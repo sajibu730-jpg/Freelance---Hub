@@ -92,7 +92,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended:1.7.6")
     implementation("com.google.android.play:app-update:2.1.0")
     // Pinned WebRTC media engine for encrypted in-app audio/video calls.
-    implementation("io.github.webrtc-sdk:android:150.7871.10")
+    implementation("io.github.webrtc-sdk:android-prefixed-stripped:150.7871.10")
 
     debugImplementation("androidx.compose.ui:ui-tooling:1.7.6")
 
