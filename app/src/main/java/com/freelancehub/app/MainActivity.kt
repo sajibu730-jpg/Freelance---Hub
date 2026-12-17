@@ -5971,6 +5971,27 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                             style = MaterialTheme.typography.labelMedium,
                             color = muted
                         )
+                        if (selectedNotification!!.targetType == "call" &&
+                            !selectedNotification!!.targetId.isNullOrBlank()
+                        ) {
+                            Spacer(Modifier.height(14.dp))
+                            Button(
+                                onClick = {
+                                    val callMediaType = if (
+                                        selectedNotification!!.title.contains("video", ignoreCase = true)
+                                    ) "video" else "audio"
+                                    context.startActivity(
+                                        InAppCallActivity.incomingIntent(
+                                            context,
+                                            selectedNotification!!.targetId!!,
+                                            "Freelance Hub member",
+                                            callMediaType
+                                        )
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Open incoming call") }
+                        }
                         if (selectedNotification!!.notificationType == "protection_warning" &&
                             selectedNotification!!.targetType == "protection_enforcement" &&
                             !selectedNotification!!.targetId.isNullOrBlank()
