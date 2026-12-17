@@ -126,6 +126,7 @@ select public.mark_call_notification_read(
   where contract_id='20000000-0000-0000-0000-000000000001'
   order by created_at desc limit 1)
 );
+reset role;
 do $call_notification_read$ begin
  if not exists(select 1 from public.notifications
    where target_type='call'
@@ -137,6 +138,7 @@ do $call_notification_read$ begin
    raise exception 'Incoming call notification was not marked read';
  end if;
 end $call_notification_read$;
+set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 
 do $caller_checks$ declare v_id uuid; begin
