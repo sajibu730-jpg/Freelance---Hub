@@ -2184,7 +2184,7 @@ Scaffold(bottomBar={
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
-            tab==3->RemoteCommunicationScreen(role = role, onConversationOpenChange = { messageChatOpen = it }, onOpenParticipantProfile = { id, participantRole, displayName, photo -> chatProfileTargetId = id; chatProfileTargetRole = participantRole; chatProfileInitialName = displayName; chatProfileInitialPhoto = photo })
+            tab==3->RemoteInboxScreen.RemoteCommunicationScreen(role = role, onConversationOpenChange = { messageChatOpen = it }, onOpenParticipantProfile = { id, participantRole, displayName, photo -> chatProfileTargetId = id; chatProfileTargetRole = participantRole; chatProfileInitialName = displayName; chatProfileInitialPhoto = photo })
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }}
     }
@@ -3055,7 +3055,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     var openedFirstMessageConversationId by remember{mutableStateOf<String?>(null)}
     var alreadySubmitted by remember{mutableStateOf(false)}
     if (openedFirstMessageConversationId != null) {
-        RemoteCommunicationScreen(
+        RemoteInboxScreen.RemoteCommunicationScreen(
             role = UserRole.CLIENT,
             initialConversationId = openedFirstMessageConversationId,
             onBack = { openedFirstMessageConversationId = null }
@@ -4264,6 +4264,7 @@ Button(
     }
 }
 
+object RemoteInboxScreen {
 @Composable
 @androidx.compose.runtime.NonRestartableComposable
 // Inbox now supports secure attachments, sender-only message edits, and changeable reactions.
@@ -5879,6 +5880,7 @@ fun RemoteCommunicationScreen(
         )
     }
 }
+}
 
 
 @Composable
@@ -6795,7 +6797,7 @@ fun RemotePublicClientProfileScreen(
     }
 
     if (openedConversationId != null) {
-        RemoteCommunicationScreen(
+        RemoteInboxScreen.RemoteCommunicationScreen(
             role = UserRole.FREELANCER,
             initialConversationId = openedConversationId,
             onBack = { openedConversationId = null }
@@ -6953,7 +6955,7 @@ fun RemotePublicFreelancerProfileScreen(
     }
 
     if (openedConversationId != null) {
-        RemoteCommunicationScreen(role = viewerRole, initialConversationId = openedConversationId,
+        RemoteInboxScreen.RemoteCommunicationScreen(role = viewerRole, initialConversationId = openedConversationId,
             onBack = { openedConversationId = null })
         return
     }
