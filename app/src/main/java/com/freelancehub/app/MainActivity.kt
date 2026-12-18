@@ -4265,6 +4265,7 @@ Button(
 }
 
 @Composable
+@androidx.compose.runtime.NonRestartableComposable
 // Inbox now supports secure attachments, sender-only message edits, and changeable reactions.
 fun RemoteCommunicationScreen(
     role: UserRole,
