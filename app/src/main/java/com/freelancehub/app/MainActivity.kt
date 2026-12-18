@@ -107,22 +107,34 @@ class MainActivity:ComponentActivity(){
     }
     override fun onResume(){
         super.onResume()
-        if (::activityAuthService.isInitialized) activityAuthService.recordCurrentPlatformActivity("app_open")
-        if (::playUpdateManager.isInitialized) playUpdateManager.resumeIfInterrupted()
+        if (::activityAuthService.isInitialized) {
+            runCatching { activityAuthService.recordCurrentPlatformActivity("app_open") }
+                .onFailure { android.util.Log.e("FreelanceHubStartup", "Activity tracking failed", it) }
+        }
+        if (::playUpdateManager.isInitialized) {
+            runCatching { playUpdateManager.resumeIfInterrupted() }
+                .onFailure { android.util.Log.e("FreelanceHubStartup", "Update resume check failed", it) }
+        }
     }
     override fun onStop() {
-        markPresenceOffline()
+        runCatching { markPresenceOffline() }
+            .onFailure { android.util.Log.e("FreelanceHubStartup", "Presence shutdown failed", it) }
         super.onStop()
     }
     override fun onDestroy() {
-        presenceHeartbeatJob?.cancel()
+        runCatching { presenceHeartbeatJob?.cancel() }
+            .onFailure { android.util.Log.w("FreelanceHubStartup", "Presence cleanup failed", it) }
         // Keep the independent one-shot offline request alive if Android destroys the Activity immediately.
         super.onDestroy()
     }
     override fun onStart(){
         super.onStart()
-        if (::playUpdateManager.isInitialized) playUpdateManager.checkForUpdate()
-        startPresenceHeartbeat()
+        if (::playUpdateManager.isInitialized) {
+            runCatching { playUpdateManager.checkForUpdate() }
+                .onFailure { android.util.Log.e("FreelanceHubStartup", "Update check failed", it) }
+        }
+        runCatching { startPresenceHeartbeat() }
+            .onFailure { android.util.Log.e("FreelanceHubStartup", "Presence startup failed", it) }
     }
 }
 
