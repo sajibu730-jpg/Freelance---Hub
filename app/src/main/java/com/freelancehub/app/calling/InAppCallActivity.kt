@@ -63,6 +63,7 @@ import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
 import com.freelancehub.app.data.InAppCallRepository
 import com.freelancehub.app.data.RemoteCommunicationRepository
+import com.freelancehub.app.data.RemotePresenceRepository
 import com.freelancehub.app.data.RuntimeBackendConfig
 import com.freelancehub.app.notifications.FreelanceHubMessagingService
 import com.freelancehub.app.network.SecureApiClient
@@ -113,6 +114,7 @@ class InAppCallActivity : ComponentActivity() {
             MaterialTheme {
                 InAppCallScreen(
                     contractId = intent.getStringExtra(EXTRA_CONTRACT_ID),
+                    conversationId = intent.getStringExtra(EXTRA_CONVERSATION_ID),
                     callId = intent.getStringExtra(EXTRA_CALL_ID),
                     participantName = intent.getStringExtra(EXTRA_PARTICIPANT_NAME).orEmpty(),
                     mediaType = intent.getStringExtra(EXTRA_MEDIA_TYPE) ?: "audio",
@@ -127,6 +129,7 @@ class InAppCallActivity : ComponentActivity() {
     companion object {
         const val EXTRA_CONTRACT_ID = "call_contract_id"
         const val EXTRA_CALL_ID = "call_id"
+        const val EXTRA_CONVERSATION_ID = "call_conversation_id"
         const val EXTRA_PARTICIPANT_NAME = "call_participant_name"
         const val EXTRA_MEDIA_TYPE = "call_media_type"
         const val EXTRA_INCOMING = "call_incoming"
@@ -136,9 +139,11 @@ class InAppCallActivity : ComponentActivity() {
             context: Context,
             contractId: String,
             participantName: String,
-            mediaType: String
+            mediaType: String,
+            conversationId: String? = null
         ) = Intent(context, InAppCallActivity::class.java).apply {
             putExtra(EXTRA_CONTRACT_ID, contractId)
+            conversationId?.let { putExtra(EXTRA_CONVERSATION_ID, it) }
             putExtra(EXTRA_PARTICIPANT_NAME, participantName)
             putExtra(EXTRA_MEDIA_TYPE, mediaType)
             putExtra(EXTRA_INCOMING, false)
@@ -164,6 +169,7 @@ class InAppCallActivity : ComponentActivity() {
 @Composable
 private fun InAppCallScreen(
     contractId: String?,
+    conversationId: String?,
     callId: String?,
     participantName: String,
     mediaType: String,
@@ -176,6 +182,11 @@ private fun InAppCallScreen(
     val tokenStore = remember { TokenStore(context.applicationContext) }
     val repository = remember(config) {
         if (config.isConfigured()) InAppCallRepository(
+            SecureApiClient(config)
+        ) { tokenStore.readAccessToken() } else null
+    }
+    val presenceRepository = remember(config) {
+        if (config.isConfigured()) RemotePresenceRepository(
             SecureApiClient(config)
         ) { tokenStore.readAccessToken() } else null
     }
@@ -417,6 +428,21 @@ private fun InAppCallScreen(
                 delay(1_000L)
                 callDurationSeconds += 1L
             }
+        }
+    }
+
+    LaunchedEffect(session?.id, session?.status, conversationId, presenceRepository, incoming) {
+        if (incoming || session?.status != "ringing" || conversationId.isNullOrBlank()) {
+            return@LaunchedEffect
+        }
+        val presence = presenceRepository ?: return@LaunchedEffect
+        while (isActive && session?.status == "ringing") {
+            runCatching {
+                withContext(Dispatchers.IO) { presence.getConversationPresence(conversationId) }
+            }.onSuccess { remote ->
+                message = if (remote.isOnline) "Ringing…" else "Calling…"
+            }
+            delay(5_000L)
         }
     }
 
