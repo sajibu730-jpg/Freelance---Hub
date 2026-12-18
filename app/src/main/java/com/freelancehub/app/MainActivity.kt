@@ -4311,6 +4311,9 @@ fun RemoteCommunicationScreen(
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var selectedContract by remember { mutableStateOf<RemoteContract?>(null) }
     var incomingCallPrompt by remember { mutableStateOf<InAppCallRepository.CallSession?>(null) }
+    var callHistory by remember { mutableStateOf<List<InAppCallRepository.CallSession>>(emptyList()) }
+    var showCallHistory by remember { mutableStateOf(false) }
+    var callHistoryBusy by remember { mutableStateOf(false) }
     var handledIncomingCallIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     val messageLanguagePreferences = remember {
@@ -4664,6 +4667,40 @@ fun RemoteCommunicationScreen(
         }
     }
 
+    if (showCallHistory) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showCallHistory = false },
+            title = { Text("Call history") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp)) {
+                    if (callHistory.isEmpty()) {
+                        Text("No calls yet.")
+                    } else {
+                        callHistory.forEach { call ->
+                            val direction = if (call.callerId == myUserId) "Outgoing" else "Incoming"
+                            val media = if (call.mediaType == "video") "Video" else "Audio"
+                            val status = call.status.replaceFirstChar { it.uppercase() }
+                            Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                                Text("$direction $media call", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                                Text(status, color = when (call.status) {
+                                    "accepted", "ended" -> androidx.compose.ui.graphics.Color(0xFF16834A)
+                                    "missed", "rejected" -> androidx.compose.ui.graphics.Color(0xFFB42318)
+                                    else -> androidx.compose.ui.graphics.Color(0xFF718096)
+                                }, style = MaterialTheme.typography.bodySmall)
+                                Text(call.createdAt.replace("T", " ").take(16), style = MaterialTheme.typography.labelSmall,
+                                    color = androidx.compose.ui.graphics.Color(0xFF718096))
+                            }
+                            androidx.compose.material3.HorizontalDivider()
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCallHistory = false }) { Text("Close") }
+            }
+        )
+    }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (selected == null) {
             Spacer(Modifier.height(4.dp))
@@ -4791,6 +4828,23 @@ fun RemoteCommunicationScreen(
                         Icon(Icons.Filled.Forum, contentDescription = "Inbox", tint = blue,
                             modifier = Modifier.padding(13.dp).size(26.dp))
                     }
+                    TextButton(
+                        enabled = !callHistoryBusy && myUserId.isNotBlank() && callRepo != null,
+                        onClick = {
+                            callHistoryBusy = true
+                            scope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { requireNotNull(callRepo).listCallHistory(myUserId) }
+                                }.onSuccess {
+                                    callHistory = it
+                                    showCallHistory = true
+                                }.onFailure {
+                                    error = it.message ?: "Unable to load call history."
+                                }
+                                callHistoryBusy = false
+                            }
+                        }
+                    ) { Text(if (callHistoryBusy) "Loading…" else "Call history", color = blue) }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
