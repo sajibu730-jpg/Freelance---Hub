@@ -4716,110 +4716,8 @@ fun RemoteCommunicationScreen(
         )
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        if (selected == null) {
-            Spacer(Modifier.height(4.dp))
-        } else {
-            val conversationHeader = selected!!
-            val contractForCall = selectedContract
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-            ) {
-                TextButton(onClick = {
-                    if (onBack != null) onBack() else {
-                        selected = null
-                        messages = emptyList()
-                        body = ""
-                        replyTarget = null
-                        showComposerEmojiPicker = false
-                    }
-                }) { Text("‹", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontSize = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
-                Spacer(Modifier.width(6.dp))
-                if (participantPhoto != null) {
-                    androidx.compose.foundation.Image(
-                        bitmap = participantPhoto!!.asImageBitmap(),
-                        contentDescription = "Profile photo",
-                        modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                            .clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }
-                    )
-                } else {
-                    Surface(
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                            Text(conversationHeader.participantName.firstOrNull()?.uppercase() ?: "U")
-                        }
-                    }
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }) {
-                    Text(
-                        participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
-                            ?: conversationHeader.participantName.ifBlank { "Freelance Hub member" },
-                        color = androidx.compose.ui.graphics.Color(0xFF102A56),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                    )
-                    Text(
-                        formatPresenceStatus(participantPresence, presenceClock),
-                        color = if (participantPresence?.isOnline == true)
-                            androidx.compose.ui.graphics.Color(0xFF16834A)
-                        else androidx.compose.ui.graphics.Color(0xFF718096),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-                IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
-                    Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
-                }
-                if (contractForCall?.status == "active") {
-                    IconButton(onClick = {
-                        context.startActivity(
-                            InAppCallActivity.outgoingIntent(
-                                context,
-                                contractForCall.id,
-                                conversationHeader.participantName,
-                                "audio",
-                                conversationHeader.id
-                            )
-                        )
-                    }) {
-                        Icon(Icons.Filled.Call, contentDescription = "Start audio call", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
-                    }
-                    IconButton(onClick = {
-                        context.startActivity(
-                            InAppCallActivity.outgoingIntent(
-                                context,
-                                selectedContract!!.id,
-                                conversationHeader.participantName,
-                                "video",
-                                conversationHeader.id
-                            )
-                        )
-                    }) {
-                        Icon(Icons.Filled.Videocam, contentDescription = "Start video call", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        if (repo == null) {
-            Text("Production backend is not configured. Remote communication is disabled.", color = MaterialTheme.colorScheme.error)
-            return@Column
-        }
-        if (error.isNotBlank()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = androidx.compose.ui.graphics.Color(0xFFFFF1F0),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
-            ) {
-                Text(error, modifier = Modifier.padding(12.dp), color = androidx.compose.ui.graphics.Color(0xFFB42318),
-                    style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        if (selected == null) {
+    @Composable
+    fun InboxListContent() {
             val navy = androidx.compose.ui.graphics.Color(0xFF102A56)
             val blue = androidx.compose.ui.graphics.Color(0xFF246BFD)
             val muted = androidx.compose.ui.graphics.Color(0xFF718096)
@@ -5158,9 +5056,11 @@ fun RemoteCommunicationScreen(
                         }
                     }
                 }
-            }
-        } else {
-            val conversation = selected!!
+            }    }
+
+    @Composable
+    fun ConversationContent() {
+
             val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
             LaunchedEffect(messages.size, scrollToLatestRequested) {
                 if (scrollToLatestRequested && messages.isNotEmpty()) {
@@ -5384,6 +5284,115 @@ fun RemoteCommunicationScreen(
                     }
                 }
             }
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (selected == null) {
+            Spacer(Modifier.height(4.dp))
+        } else {
+            val conversationHeader = selected!!
+            val contractForCall = selectedContract
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                TextButton(onClick = {
+                    if (onBack != null) onBack() else {
+                        selected = null
+                        messages = emptyList()
+                        body = ""
+                        replyTarget = null
+                        showComposerEmojiPicker = false
+                    }
+                }) { Text("‹", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontSize = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
+                Spacer(Modifier.width(6.dp))
+                if (participantPhoto != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = participantPhoto!!.asImageBitmap(),
+                        contentDescription = "Profile photo",
+                        modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            .clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }
+                    )
+                } else {
+                    Surface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            Text(conversationHeader.participantName.firstOrNull()?.uppercase() ?: "U")
+                        }
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }) {
+                    Text(
+                        participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
+                            ?: conversationHeader.participantName.ifBlank { "Freelance Hub member" },
+                        color = androidx.compose.ui.graphics.Color(0xFF102A56),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                    )
+                    Text(
+                        formatPresenceStatus(participantPresence, presenceClock),
+                        color = if (participantPresence?.isOnline == true)
+                            androidx.compose.ui.graphics.Color(0xFF16834A)
+                        else androidx.compose.ui.graphics.Color(0xFF718096),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
+                    Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                }
+                if (contractForCall?.status == "active") {
+                    IconButton(onClick = {
+                        context.startActivity(
+                            InAppCallActivity.outgoingIntent(
+                                context,
+                                contractForCall.id,
+                                conversationHeader.participantName,
+                                "audio",
+                                conversationHeader.id
+                            )
+                        )
+                    }) {
+                        Icon(Icons.Filled.Call, contentDescription = "Start audio call", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                    }
+                    IconButton(onClick = {
+                        context.startActivity(
+                            InAppCallActivity.outgoingIntent(
+                                context,
+                                selectedContract!!.id,
+                                conversationHeader.participantName,
+                                "video",
+                                conversationHeader.id
+                            )
+                        )
+                    }) {
+                        Icon(Icons.Filled.Videocam, contentDescription = "Start video call", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (repo == null) {
+            Text("Production backend is not configured. Remote communication is disabled.", color = MaterialTheme.colorScheme.error)
+            return@Column
+        }
+        if (error.isNotBlank()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = androidx.compose.ui.graphics.Color(0xFFFFF1F0),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+            ) {
+                Text(error, modifier = Modifier.padding(12.dp), color = androidx.compose.ui.graphics.Color(0xFFB42318),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (selected == null) {
+            InboxListContent()
+        } else {
+            ConversationContent()
         }
     }
 
