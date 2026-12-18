@@ -96,6 +96,7 @@ class MainActivity:ComponentActivity(){
     }
 
     override fun onCreate(b:Bundle?){
+        com.freelancehub.app.diagnostics.CrashLogCapture.install(applicationContext)
         val splashScreen = installSplashScreen()
         splashScreen.setKeepOnScreenCondition { !startupReady }
         super.onCreate(b)
