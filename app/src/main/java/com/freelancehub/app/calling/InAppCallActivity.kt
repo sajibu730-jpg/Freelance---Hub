@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.media.ToneGenerator
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -70,6 +73,14 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private const val CALL_ASSET_URL = "https://appassets.androidplatform.net/assets/call.html"
+
+private fun hasInternetConnection(context: Context): Boolean {
+    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val network = manager.activeNetwork ?: return false
+    val capabilities = manager.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}
 
 @Keep
 class CallWebViewBridge(
@@ -191,6 +202,7 @@ private fun InAppCallScreen(
     var pendingPermissionAction by remember { mutableStateOf("") }
     var iceServersJson by remember { mutableStateOf("") }
     var iceCredentialsLoading by remember { mutableStateOf(false) }
+    var callDurationSeconds by remember { mutableStateOf(0L) }
 
     val bridge = remember(session?.id, repository) {
         val activeId = session?.id
@@ -249,6 +261,10 @@ private fun InAppCallScreen(
                     error = "Calling is unavailable because the backend is not configured."
                     return@launch
                 }
+                if (action == "start" && !hasInternetConnection(context)) {
+                    error = "Your internet connection is off."
+                    return@launch
+                }
                 busy = true
                 error = ""
                 runCatching {
@@ -278,6 +294,12 @@ private fun InAppCallScreen(
         }
         pendingPermissionAction = action
         permissionLauncher.launch(CallPermissionPolicy.requiredPermissions(mediaType).toTypedArray())
+    }
+
+    LaunchedEffect(contractId, incoming) {
+        if (!incoming && !contractId.isNullOrBlank()) {
+            requestCallPermissions("start")
+        }
     }
 
     fun endCurrentCall() {
@@ -357,6 +379,28 @@ private fun InAppCallScreen(
                     }
                 }
             }.onFailure { error = it.message ?: "Unable to load the incoming call." }
+        }
+    }
+
+    DisposableEffect(session?.id, session?.status, incoming) {
+        var ringback: ToneGenerator? = null
+        if (!incoming && session?.status == "ringing") {
+            ringback = runCatching { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70) }.getOrNull()
+            ringback?.startTone(ToneGenerator.TONE_SUP_RINGTONE, 60_000)
+        }
+        onDispose {
+            ringback?.stopTone()
+            ringback?.release()
+        }
+    }
+
+    LaunchedEffect(session?.id, session?.status) {
+        callDurationSeconds = 0L
+        if (session?.status == "accepted") {
+            while (isActive && session?.status == "accepted") {
+                delay(1_000L)
+                callDurationSeconds += 1L
+            }
         }
     }
 
@@ -579,6 +623,17 @@ private fun InAppCallScreen(
 
         Spacer(Modifier.height(14.dp))
         Text(message, color = Color.White, fontSize = 16.sp)
+        if (session?.status == "accepted") {
+            val hours = callDurationSeconds / 3600L
+            val minutes = (callDurationSeconds % 3600L) / 60L
+            val seconds = callDurationSeconds % 60L
+            val duration = if (hours > 0) {
+                "%d:%02d:%02d".format(hours, minutes, seconds)
+            } else {
+                "%02d:%02d".format(minutes, seconds)
+            }
+            Text(duration, color = Color(0xFF8CB5FF), fontSize = 18.sp)
+        }
         Spacer(Modifier.height(6.dp))
         Text(
             "Calls are not recorded. Keep work and payments on Freelance Hub.",
@@ -592,11 +647,7 @@ private fun InAppCallScreen(
         Spacer(Modifier.height(20.dp))
 
         if (session == null && !incoming) {
-            Button(
-                onClick = { requestCallPermissions("start") },
-                enabled = !busy && !contractId.isNullOrBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF246BFD))
-            ) { Text(if (busy) "Starting…" else "Start call") }
+            Text(if (busy) "Starting call…" else "Preparing call…", color = Color(0xFFB9C9E4))
         } else if (incoming && session?.status == "ringing") {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
@@ -642,7 +693,7 @@ private fun InAppCallScreen(
             Button(
                 onClick = { endCurrentCall() },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB42318))
-            ) { Text(if (session?.status == "ringing") "Cancel call" else "End call") }
+            ) { Text("End call") }
         } else if (session?.status == "ended" || session?.status == "rejected" ||
             session?.status == "missed" || session?.status == "cancelled"
         ) {
