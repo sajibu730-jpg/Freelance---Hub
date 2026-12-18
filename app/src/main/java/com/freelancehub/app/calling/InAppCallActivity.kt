@@ -6,9 +6,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
@@ -384,6 +386,19 @@ private fun InAppCallScreen(
 
     DisposableEffect(session?.id, session?.status, incoming) {
         var ringback: ToneGenerator? = null
+        var incomingRingtone: android.media.Ringtone? = null
+        if (incoming && session?.status == "ringing") {
+            incomingRingtone = runCatching {
+                RingtoneManager.getRingtone(
+                    context,
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                )
+            }.getOrNull()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                incomingRingtone?.isLooping = true
+            }
+            incomingRingtone?.play()
+        }
         if (!incoming && session?.status == "ringing") {
             ringback = runCatching { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70) }.getOrNull()
             ringback?.startTone(ToneGenerator.TONE_SUP_RINGTONE, 60_000)
@@ -391,6 +406,7 @@ private fun InAppCallScreen(
         onDispose {
             ringback?.stopTone()
             ringback?.release()
+            incomingRingtone?.stop()
         }
     }
 
