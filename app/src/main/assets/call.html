@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+:root{color-scheme:dark;font-family:Arial,sans-serif;background:#0d1b35;color:#fff}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;background:#0d1b35}
+#stage{height:100%;display:flex;flex-direction:column;gap:10px;padding:10px}
+#videos{position:relative;flex:1;min-height:220px;display:flex;align-items:center;justify-content:center;background:#142747;border-radius:16px;overflow:hidden}
+#remoteVideo{width:100%;height:100%;object-fit:cover;background:#142747}
+#localVideo{position:absolute;right:10px;top:10px;width:28%;max-height:145px;aspect-ratio:3/4;object-fit:cover;background:#203a60;border:1px solid #8cb5ff;border-radius:12px;transform:scaleX(-1)}
+#audioOnly{display:none;align-items:center;justify-content:center;width:100%;height:100%;font-size:54px;color:#8cb5ff}
+#status{min-height:24px;text-align:center;color:#d7e5ff;font-size:14px;padding:6px}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="videos">
+    <div id="audioOnly">FH</div>
+    <video id="remoteVideo" autoplay playsinline></video>
+    <video id="localVideo" autoplay playsinline muted></video>
+    <audio id="remoteAudio" autoplay></audio>
+  </div>
+  <div id="status">Preparing call…</div>
+</div>
+<script>
+(function(){
+  "use strict";
+  const fallbackIceServers=[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}];
+  const remoteVideo=document.getElementById("remoteVideo");
+  const localVideo=document.getElementById("localVideo");
+  const remoteAudio=document.getElementById("remoteAudio");
+  const audioOnly=document.getElementById("audioOnly");
+  let peer=null, localStream=null, remoteStream=null, videoMode=false;
+  let microphoneEnabled=true, cameraEnabled=true, frontCamera=true;
+  let peerReady=false, pendingSignals=[], signalProcessing=Promise.resolve();
+  let remoteDescriptionReady=false, pendingCandidates=[];
+
+  function status(value){
+    document.getElementById("status").textContent=String(value||"");
+    if(window.AndroidBridge) window.AndroidBridge.onCallState(String(value||""));
+  }
+  function send(kind,payload){
+    if(!window.AndroidBridge) throw new Error("Native call bridge is unavailable.");
+    window.AndroidBridge.sendSignal(kind,JSON.stringify(payload));
+  }
+  async function flushCandidates(){
+    if(!remoteDescriptionReady||!peer) return;
+    const queued=pendingCandidates.splice(0,pendingCandidates.length);
+    for(const candidate of queued){
+      try{await peer.addIceCandidate(new RTCIceCandidate(candidate));}
+      catch(e){status("A network candidate could not be added.");}
+    }
+  }
+  async function startCall(mediaType,isCaller,providedIceServers){
+    videoMode=mediaType==="video";
+    audioOnly.style.display=videoMode?"none":"flex";
+    remoteVideo.style.display=videoMode?"block":"none";
+    localVideo.style.display=videoMode?"block":"none";
+    try{
+      if(!navigator.mediaDevices||typeof RTCPeerConnection==="undefined"){
+        throw new Error("This Android System WebView does not support WebRTC. Update Android System WebView and try again.");
+      }
+      status("Requesting microphone"+(videoMode?" and camera":"")+"…");
+      localStream=await navigator.mediaDevices.getUserMedia({
+        audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},
+        video:videoMode?{facingMode:"user",width:{ideal:640},height:{ideal:480},frameRate:{ideal:24,max:30}}:false
+      });
+      if(videoMode) localVideo.srcObject=localStream;
+      const iceServers=Array.isArray(providedIceServers)&&providedIceServers.length>0?providedIceServers:fallbackIceServers;
+      peer=new RTCPeerConnection({iceServers});
+      remoteStream=new MediaStream();
+      remoteVideo.srcObject=remoteStream;
+      remoteAudio.srcObject=remoteStream;
+      peer.ontrack=function(event){
+        if(event.track&&!remoteStream.getTracks().some(t=>t.id===event.track.id)) remoteStream.addTrack(event.track);
+        if(videoMode){remoteVideo.srcObject=remoteStream;remoteAudio.srcObject=null;remoteVideo.style.display="block";}
+        else{remoteVideo.srcObject=null;remoteAudio.srcObject=remoteStream;}
+      };
+      peer.onicecandidate=function(event){
+        if(event.candidate) send("ice",event.candidate.toJSON?event.candidate.toJSON():event.candidate);
+      };
+      peer.oniceconnectionstatechange=function(){
+        const state=peer?peer.iceConnectionState:"closed";
+        const labels={checking:"Connecting…",connected:"Connected",completed:"Connected",disconnected:"Network interrupted",failed:"Connection failed. A TURN relay may be required.",closed:"Call ended"};
+        status(labels[state]||"Preparing secure connection…");
+        if(state==="failed"&&window.AndroidBridge){
+          window.AndroidBridge.onMediaError("Connection failed. A TURN relay may be required.");
+        }
+      };
+      peer.onconnectionstatechange=function(){
+        if(peer&&peer.connectionState==="failed") status("Connection failed. Check the network.");
+      };
+      localStream.getTracks().forEach(track=>peer.addTrack(track,localStream));
+      status("Media ready. Establishing secure connection…");
+      // The other participant may send an offer while this device is still
+      // requesting camera/microphone permission. Drain queued signals only
+      // after the peer connection and local tracks are ready. Keep queuing
+      // during the drain so a late ICE candidate cannot overtake its offer.
+      while(pendingSignals.length){
+        const queuedSignals=pendingSignals.splice(0,pendingSignals.length);
+        for(const signal of queuedSignals){await processSignal(signal.kind,signal.payload);}
+      }
+      peerReady=true;
+      if(isCaller){
+        const offer=await peer.createOffer();
+        await peer.setLocalDescription(offer);
+        send("offer",{type:peer.localDescription.type,sdp:peer.localDescription.sdp});
+      }
+    }catch(e){
+      const reason=e&&e.name==="NotAllowedError"?"Microphone or camera permission was denied.":(e&&e.message)||"Unable to start media.";
+      endCall();
+      status(reason);
+      if(window.AndroidBridge) window.AndroidBridge.onMediaError(reason);
+    }
+  }
+  async function receiveSignal(kind,payloadText){
+    const payload=typeof payloadText==="string"?JSON.parse(payloadText):payloadText;
+    if(!peer||!peerReady){pendingSignals.push({kind,payload});return;}
+    signalProcessing=signalProcessing.then(()=>processSignal(kind,payload));
+    await signalProcessing;
+  }
+  async function processSignal(kind,payload){
+    // This function is also used while draining the initial queue, before
+    // peerReady is flipped. The peer itself must exist; requiring peerReady
+    // here would silently discard every queued offer/answer/ICE signal.
+    if(!peer) return;
+    try{
+      if(kind==="offer"){
+        await peer.setRemoteDescription(new RTCSessionDescription(payload));
+        remoteDescriptionReady=true;
+        await flushCandidates();
+        const answer=await peer.createAnswer();
+        await peer.setLocalDescription(answer);
+        send("answer",{type:peer.localDescription.type,sdp:peer.localDescription.sdp});
+      }else if(kind==="answer"){
+        await peer.setRemoteDescription(new RTCSessionDescription(payload));
+        remoteDescriptionReady=true;
+        await flushCandidates();
+      }else if(kind==="ice"){
+        if(remoteDescriptionReady) await peer.addIceCandidate(new RTCIceCandidate(payload));
+        else pendingCandidates.push(payload);
+      }
+    }catch(e){status("Unable to negotiate the call connection.");}
+  }
+  function toggleMic(){
+    microphoneEnabled=!microphoneEnabled;
+    if(localStream) localStream.getAudioTracks().forEach(t=>t.enabled=microphoneEnabled);
+    return microphoneEnabled;
+  }
+  function toggleCamera(){
+    cameraEnabled=!cameraEnabled;
+    if(localStream) localStream.getVideoTracks().forEach(t=>t.enabled=cameraEnabled);
+    return cameraEnabled;
+  }
+  async function switchCamera(){
+    if(!videoMode||!localStream||!peer) return false;
+    try{
+      frontCamera=!frontCamera;
+      const next=await navigator.mediaDevices.getUserMedia({
+        video:{facingMode:{ideal:frontCamera?"user":"environment"},width:{ideal:640},height:{ideal:480}},
+        audio:false
+      });
+      const nextTrack=next.getVideoTracks()[0];
+      nextTrack.enabled=cameraEnabled;
+      const sender=peer.getSenders().find(s=>s.track&&s.track.kind==="video");
+      if(sender) await sender.replaceTrack(nextTrack);
+      const old=localStream.getVideoTracks()[0];
+      if(old){localStream.removeTrack(old);old.stop();}
+      localStream.addTrack(nextTrack);
+      localVideo.srcObject=localStream;
+      localVideo.style.transform=frontCamera?"scaleX(-1)":"none";
+      return true;
+    }catch(e){status("Unable to switch camera.");return false;}
+  }
+  function endCall(){
+    if(localStream) localStream.getTracks().forEach(t=>t.stop());
+    if(remoteStream) remoteStream.getTracks().forEach(t=>t.stop());
+    if(peer){peer.ontrack=null;peer.onicecandidate=null;peer.close();}
+    peer=null;peerReady=false;localStream=null;remoteStream=null;pendingSignals=[];signalProcessing=Promise.resolve();pendingCandidates=[];
+    status("Call ended");
+  }
+  window.startCall=startCall;
+  window.receiveSignal=receiveSignal;
+  window.toggleMic=toggleMic;
+  window.toggleCamera=toggleCamera;
+  window.switchCamera=switchCamera;
+  window.endCall=endCall;
+})();
+</script>
+</body>
+</html>

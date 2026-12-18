@@ -46,6 +46,8 @@ import com.freelancehub.app.data.*
 import com.freelancehub.app.auth.AuthService
 import com.freelancehub.app.update.PlayUpdateManager
 import com.freelancehub.app.network.SecureApiClient
+import com.freelancehub.app.calling.InAppCallActivity
+import com.freelancehub.app.notifications.FreelanceHubMessagingService
 import com.freelancehub.app.security.TokenStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -4276,6 +4278,16 @@ fun RemoteCommunicationScreen(
             tokenStore.readAccessToken()
         } else null
     }
+    val marketplaceRepo = remember(config) {
+        if (config.isConfigured()) RemoteMarketplaceRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
+    val callRepo = remember(config) {
+        if (config.isConfigured()) InAppCallRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
     var participantPresence by remember { mutableStateOf<RemoteUserPresence?>(null) }
     var presenceClock by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) {
@@ -4297,6 +4309,9 @@ fun RemoteCommunicationScreen(
     var showArchivedConversations by remember { mutableStateOf(false) }
     var inboxPreferenceBusy by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
+    var selectedContract by remember { mutableStateOf<RemoteContract?>(null) }
+    var incomingCallPrompt by remember { mutableStateOf<InAppCallRepository.CallSession?>(null) }
+    var handledIncomingCallIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     val messageLanguagePreferences = remember {
         context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
@@ -4464,6 +4479,52 @@ fun RemoteCommunicationScreen(
             .onSuccess { myUserId = it.id }
     }
 
+    // Calling is offered only when this conversation belongs to the other participant
+    // of a currently active contract.
+    LaunchedEffect(selected?.id, selected?.jobId, selected?.participantId, myUserId, marketplaceRepo) {
+        selectedContract = null
+        val conversation = selected ?: return@LaunchedEffect
+        if (conversation.jobId.isBlank() || myUserId.isBlank()) return@LaunchedEffect
+        val marketplace = marketplaceRepo ?: return@LaunchedEffect
+        runCatching {
+            withContext(Dispatchers.IO) { marketplace.getContractForJob(conversation.jobId) }
+        }.onSuccess { contract ->
+            selectedContract = contract?.takeIf {
+                it.status == "active" &&
+                    (it.clientId == myUserId || it.freelancerId == myUserId) &&
+                    (it.clientId == conversation.participantId || it.freelancerId == conversation.participantId)
+            }
+        }.onFailure {
+            selectedContract = null
+        }
+    }
+
+    // Incoming call invitations are checked while the inbox is open. The call
+    // session table's RLS limits this query to invitations addressed to this account.
+    LaunchedEffect(callRepo, myUserId, incomingCallPrompt?.id, handledIncomingCallIds) {
+        val calls = callRepo ?: return@LaunchedEffect
+        if (myUserId.isBlank()) return@LaunchedEffect
+        while (true) {
+            runCatching {
+                withContext(Dispatchers.IO) { calls.listIncomingCalls(myUserId) }
+            }.onSuccess { invitations ->
+                val currentPromptId = incomingCallPrompt?.id
+                if (currentPromptId != null && invitations.none { it.id == currentPromptId }) {
+                    incomingCallPrompt = null
+                    FreelanceHubMessagingService.dismissIncomingCallNotification(context, currentPromptId)
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { calls.markCallNotificationRead(currentPromptId) }
+                    }
+                } else if (incomingCallPrompt == null) {
+                    incomingCallPrompt = invitations.firstOrNull {
+                        it.id !in handledIncomingCallIds
+                    }
+                }
+            }
+            delay(5_000L)
+        }
+    }
+
     // Load conversations first so the inbox opens without waiting for profile images.
     // Photos are fetched quietly in the background; no photo-loading indicator is shown.
     LaunchedEffect(repo, initialConversationId) {
@@ -4608,6 +4669,7 @@ fun RemoteCommunicationScreen(
             Spacer(Modifier.height(4.dp))
         } else {
             val conversationHeader = selected!!
+            val contractForCall = selectedContract
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
@@ -4659,6 +4721,32 @@ fun RemoteCommunicationScreen(
                 }
                 IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
                     Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                }
+                if (contractForCall?.status == "active") {
+                    IconButton(onClick = {
+                        context.startActivity(
+                            InAppCallActivity.outgoingIntent(
+                                context,
+                                contractForCall.id,
+                                conversationHeader.participantName,
+                                "audio"
+                            )
+                        )
+                    }) {
+                        Icon(Icons.Filled.Call, contentDescription = "Start audio call", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                    }
+                    IconButton(onClick = {
+                        context.startActivity(
+                            InAppCallActivity.outgoingIntent(
+                                context,
+                                selectedContract!!.id,
+                                conversationHeader.participantName,
+                                "video"
+                            )
+                        )
+                    }) {
+                        Icon(Icons.Filled.Videocam, contentDescription = "Start video call", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                    }
                 }
             }
         }
@@ -5598,6 +5686,48 @@ fun RemoteCommunicationScreen(
         )
     }
 
+    incomingCallPrompt?.let { invitation ->
+        val callerName = conversations.firstOrNull {
+            it.participantId == invitation.callerId
+        }?.participantName?.ifBlank { null } ?: "Freelance Hub member"
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Incoming ${invitation.mediaType} call") },
+            text = { Text("$callerName is calling you.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    handledIncomingCallIds = handledIncomingCallIds + invitation.id
+                    incomingCallPrompt = null
+                    context.startActivity(
+                        InAppCallActivity.incomingIntent(
+                            context,
+                            invitation.id,
+                            callerName,
+                            invitation.mediaType
+                        )
+                    )
+                }) { Text("Accept") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    handledIncomingCallIds = handledIncomingCallIds + invitation.id
+                    incomingCallPrompt = null
+                    scope.launch {
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                callRepo?.respondToCall(invitation.id, "reject")
+                                callRepo?.markCallNotificationRead(invitation.id)
+                            }
+                            FreelanceHubMessagingService.dismissIncomingCallNotification(context, invitation.id)
+                        }.onFailure {
+                            error = it.message ?: "Unable to decline the call."
+                        }
+                    }
+                }) { Text("Decline") }
+            }
+        )
+    }
+
     reportTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { if (!reporting) reportTarget = null },
@@ -5848,6 +5978,29 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
                             style = MaterialTheme.typography.labelMedium,
                             color = muted
                         )
+                        if (selectedNotification!!.targetType == "call" &&
+                            !selectedNotification!!.targetId.isNullOrBlank()
+                        ) {
+                            Spacer(Modifier.height(14.dp))
+                            Button(
+                                onClick = {
+                                    val callMediaType = if (
+                                        selectedNotification!!.title.contains("video", ignoreCase = true)
+                                    ) "video" else "audio"
+                                    context.startActivity(
+                                        InAppCallActivity.incomingIntent(
+                                            context,
+                                            selectedNotification!!.targetId!!,
+                                            selectedNotification!!.actorId
+                                                ?.let { notificationActors[it]?.displayName }
+                                                ?.takeIf { it.isNotBlank() } ?: "Freelance Hub member",
+                                            callMediaType
+                                        )
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Open incoming call") }
+                        }
                         if (selectedNotification!!.notificationType == "protection_warning" &&
                             selectedNotification!!.targetType == "protection_enforcement" &&
                             !selectedNotification!!.targetId.isNullOrBlank()

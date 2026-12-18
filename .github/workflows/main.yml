@@ -59,6 +59,9 @@ jobs:
           FREELANCE_HUB_SUPABASE_ANON_KEY: ${{ secrets.FREELANCE_HUB_SUPABASE_ANON_KEY }}
         run: gradle testDebugUnitTest assembleDebug :owner-console:assembleDebug --stacktrace
 
+      - name: Report APK split sizes
+        run: |
+          find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' -printf '%f %s bytes\\n' | sort
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -127,3 +130,5 @@ jobs:
           PGDATABASE=freelance_hub_inbox_search_archive_test psql -v ON_ERROR_STOP=1 -f tests/sql/inbox-search-archive-postgres-test.sql
           createdb freelance_hub_anti_circumvention_test
           PGDATABASE=freelance_hub_anti_circumvention_test psql -v ON_ERROR_STOP=1 -f tests/sql/anti-circumvention-events-postgres-test.sql
+          createdb freelance_hub_call_session_test
+          PGDATABASE=freelance_hub_call_session_test psql -v ON_ERROR_STOP=1 -f tests/sql/in-app-call-session-authorization-test.sql
