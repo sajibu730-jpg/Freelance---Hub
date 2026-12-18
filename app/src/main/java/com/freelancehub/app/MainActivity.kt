@@ -4766,7 +4766,8 @@ fun RemoteCommunicationScreen(
                                 context,
                                 contractForCall.id,
                                 conversationHeader.participantName,
-                                "audio"
+                                "audio",
+                                conversationHeader.id
                             )
                         )
                     }) {
@@ -4778,7 +4779,8 @@ fun RemoteCommunicationScreen(
                                 context,
                                 selectedContract!!.id,
                                 conversationHeader.participantName,
-                                "video"
+                                "video",
+                                conversationHeader.id
                             )
                         )
                     }) {
