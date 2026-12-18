@@ -4717,7 +4717,8 @@ fun RemoteCommunicationScreen(
     }
 
     @Composable
-    fun InboxListContent() {
+    fun androidx.compose.foundation.layout.ColumnScope.InboxListContent() {
+        val activeRepo = repo ?: return
             val navy = androidx.compose.ui.graphics.Color(0xFF102A56)
             val blue = androidx.compose.ui.graphics.Color(0xFF246BFD)
             val muted = androidx.compose.ui.graphics.Color(0xFF718096)
@@ -4836,7 +4837,7 @@ fun RemoteCommunicationScreen(
                         onClick = {
                             inboxMessageSearchBusy = true
                             scope.launch {
-                                runCatching { withContext(Dispatchers.IO) { repo.searchInboxMessages(normalizedSearch) } }
+                                runCatching { withContext(Dispatchers.IO) { activeRepo.searchInboxMessages(normalizedSearch) } }
                                     .onSuccess { inboxMessageSearchResults = it }
                                     .onFailure { error = it.message ?: "Unable to search message history." }
                                 inboxMessageSearchBusy = false
@@ -5004,8 +5005,8 @@ fun RemoteCommunicationScreen(
                                                     scope.launch {
                                                         runCatching {
                                                             withContext(Dispatchers.IO) {
-                                                                repo.setConversationPreference(conversation.id, isFavorite = !isFavorite)
-                                                                repo.listConversationPreferences()
+                                                                activeRepo.setConversationPreference(conversation.id, isFavorite = !isFavorite)
+                                                                activeRepo.listConversationPreferences()
                                                             }
                                                         }.onSuccess { inboxPreferences = it }
                                                             .onFailure { error = it.message ?: "Unable to update favorite." }
@@ -5022,8 +5023,8 @@ fun RemoteCommunicationScreen(
                                                     scope.launch {
                                                         runCatching {
                                                             withContext(Dispatchers.IO) {
-                                                                repo.setConversationPreference(conversation.id, manuallyUnread = !isManuallyUnread)
-                                                                repo.listConversationPreferences()
+                                                                activeRepo.setConversationPreference(conversation.id, manuallyUnread = !isManuallyUnread)
+                                                                activeRepo.listConversationPreferences()
                                                             }
                                                         }.onSuccess { inboxPreferences = it }
                                                             .onFailure { error = it.message ?: "Unable to update unread status." }
@@ -5040,8 +5041,8 @@ fun RemoteCommunicationScreen(
                                                     scope.launch {
                                                         runCatching {
                                                             withContext(Dispatchers.IO) {
-                                                                repo.setConversationArchived(conversation.id, !showArchivedConversations)
-                                                                repo.listArchivedConversationIds()
+                                                                activeRepo.setConversationArchived(conversation.id, !showArchivedConversations)
+                                                                activeRepo.listArchivedConversationIds()
                                                             }
                                                         }.onSuccess { archivedConversationIds = it }
                                                             .onFailure { error = "Archive is temporarily unavailable because the server-side archive function is not installed yet. Your messages are safe; please use Inbox for now." }
@@ -5059,7 +5060,8 @@ fun RemoteCommunicationScreen(
             }    }
 
     @Composable
-    fun ConversationContent() {
+    fun androidx.compose.foundation.layout.ColumnScope.ConversationContent() {
+        val conversation = selected ?: return
 
             val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
             LaunchedEffect(messages.size, scrollToLatestRequested) {
