@@ -5235,7 +5235,8 @@ fun RemoteCommunicationScreen(
                     }
                     }
                 }
-                items(conversationCalls, key = { "call-${it.id}" }) { call ->
+                // Calls are a live timeline too: always show the newest call first.
+                items(conversationCalls.sortedByDescending { it.createdAt }, key = { "call-${it.id}" }) { call ->
                     val outgoing = call.callerId == myUserId
                     val mediaLabel = if (call.mediaType == "video") "Video" else "Audio"
                     val statusLabel = when (call.status) {
@@ -5253,32 +5254,34 @@ fun RemoteCommunicationScreen(
                         else -> androidx.compose.ui.graphics.Color(0xFF52647D)
                     }
                     Surface(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 2.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 44.dp, vertical = 1.dp),
                         color = androidx.compose.ui.graphics.Color(0xFFF0F4FA),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp, androidx.compose.ui.graphics.Color(0xFFDCE5F1)
                         )
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = if (call.mediaType == "video") Icons.Filled.Videocam else Icons.Filled.Call,
                                 contentDescription = "$mediaLabel call",
+                                modifier = Modifier.size(19.dp),
                                 tint = if (call.status == "missed" || call.status == "rejected")
                                     androidx.compose.ui.graphics.Color(0xFFB42318)
                                 else androidx.compose.ui.graphics.Color(0xFF246BFD)
                             )
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(7.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    "${if (outgoing) "Outgoing" else "Incoming"} $mediaLabel call",
+                                    if (outgoing) "You called · $mediaLabel" else "${conversationHeader.participantName} called · $mediaLabel",
                                     color = androidx.compose.ui.graphics.Color(0xFF172B49),
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodyMedium
                                 )
-                                Text(statusLabel, color = statusColor, style = MaterialTheme.typography.bodySmall)
+                                Text(statusLabel, color = statusColor, style = MaterialTheme.typography.labelSmall)
                             }
                             Text(
                                 formatMessageTimeLabel(call.createdAt),
