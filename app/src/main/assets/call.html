@@ -86,8 +86,8 @@ html,body{margin:0;width:100%;height:100%;background:#0d1b35}
         const state=peer?peer.iceConnectionState:"closed";
         const labels={checking:"Connecting…",connected:"Connected",completed:"Connected",disconnected:"Network interrupted",failed:"Connection failed. A TURN relay may be required.",closed:"Call ended"};
         status(labels[state]||"Preparing secure connection…");
-        if(state==="failed"&&window.AndroidBridge){
-          window.AndroidBridge.onMediaError("Connection failed. A TURN relay may be required.");
+        if(state==="failed"){
+          status("Network path failed. Keeping the call active while reconnecting…");
         }
       };
       peer.onconnectionstatechange=function(){
