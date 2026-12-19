@@ -413,7 +413,10 @@ private fun InAppCallScreen(
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
+            // Request full ringtone playback gain; the device's ring-volume and
+            // Do Not Disturb settings remain respected by Android.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                incomingRingtone?.volume = 1.0f
                 incomingRingtone?.isLooping = true
             }
             runCatching { incomingRingtone?.play() }
