@@ -96,6 +96,7 @@ class MainActivity:ComponentActivity(){
     }
 
     override fun onCreate(b:Bundle?){
+        com.freelancehub.app.diagnostics.CrashLogCapture.install(applicationContext)
         val splashScreen = installSplashScreen()
         splashScreen.setKeepOnScreenCondition { !startupReady }
         super.onCreate(b)
@@ -107,22 +108,34 @@ class MainActivity:ComponentActivity(){
     }
     override fun onResume(){
         super.onResume()
-        if (::activityAuthService.isInitialized) activityAuthService.recordCurrentPlatformActivity("app_open")
-        if (::playUpdateManager.isInitialized) playUpdateManager.resumeIfInterrupted()
+        if (::activityAuthService.isInitialized) {
+            runCatching { activityAuthService.recordCurrentPlatformActivity("app_open") }
+                .onFailure { android.util.Log.e("FreelanceHubStartup", "Activity tracking failed", it) }
+        }
+        if (::playUpdateManager.isInitialized) {
+            runCatching { playUpdateManager.resumeIfInterrupted() }
+                .onFailure { android.util.Log.e("FreelanceHubStartup", "Update resume check failed", it) }
+        }
     }
     override fun onStop() {
-        markPresenceOffline()
+        runCatching { markPresenceOffline() }
+            .onFailure { android.util.Log.e("FreelanceHubStartup", "Presence shutdown failed", it) }
         super.onStop()
     }
     override fun onDestroy() {
-        presenceHeartbeatJob?.cancel()
+        runCatching { presenceHeartbeatJob?.cancel() }
+            .onFailure { android.util.Log.w("FreelanceHubStartup", "Presence cleanup failed", it) }
         // Keep the independent one-shot offline request alive if Android destroys the Activity immediately.
         super.onDestroy()
     }
     override fun onStart(){
         super.onStart()
-        if (::playUpdateManager.isInitialized) playUpdateManager.checkForUpdate()
-        startPresenceHeartbeat()
+        if (::playUpdateManager.isInitialized) {
+            runCatching { playUpdateManager.checkForUpdate() }
+                .onFailure { android.util.Log.e("FreelanceHubStartup", "Update check failed", it) }
+        }
+        runCatching { startPresenceHeartbeat() }
+            .onFailure { android.util.Log.e("FreelanceHubStartup", "Presence startup failed", it) }
     }
 }
 
@@ -2171,7 +2184,7 @@ Scaffold(bottomBar={
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
-            tab==3->RemoteCommunicationScreen(role = role, onConversationOpenChange = { messageChatOpen = it }, onOpenParticipantProfile = { id, participantRole, displayName, photo -> chatProfileTargetId = id; chatProfileTargetRole = participantRole; chatProfileInitialName = displayName; chatProfileInitialPhoto = photo })
+            tab==3->RemoteInboxScreen.RemoteCommunicationScreen(role = role, onConversationOpenChange = { messageChatOpen = it }, onOpenParticipantProfile = { id, participantRole, displayName, photo -> chatProfileTargetId = id; chatProfileTargetRole = participantRole; chatProfileInitialName = displayName; chatProfileInitialPhoto = photo })
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }}
     }
@@ -3042,7 +3055,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
     var openedFirstMessageConversationId by remember{mutableStateOf<String?>(null)}
     var alreadySubmitted by remember{mutableStateOf(false)}
     if (openedFirstMessageConversationId != null) {
-        RemoteCommunicationScreen(
+        RemoteInboxScreen.RemoteCommunicationScreen(
             role = UserRole.CLIENT,
             initialConversationId = openedFirstMessageConversationId,
             onBack = { openedFirstMessageConversationId = null }
@@ -4251,7 +4264,9 @@ Button(
     }
 }
 
+object RemoteInboxScreen {
 @Composable
+@androidx.compose.runtime.NonRestartableComposable
 // Inbox now supports secure attachments, sender-only message edits, and changeable reactions.
 fun RemoteCommunicationScreen(
     role: UserRole,
@@ -4311,8 +4326,12 @@ fun RemoteCommunicationScreen(
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var selectedContract by remember { mutableStateOf<RemoteContract?>(null) }
     var incomingCallPrompt by remember { mutableStateOf<InAppCallRepository.CallSession?>(null) }
+    var callHistory by remember { mutableStateOf<List<InAppCallRepository.CallSession>>(emptyList()) }
+    var showCallHistory by remember { mutableStateOf(false) }
+    var callHistoryBusy by remember { mutableStateOf(false) }
     var handledIncomingCallIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
+    var conversationCalls by remember { mutableStateOf<List<InAppCallRepository.CallSession>>(emptyList()) }
     val messageLanguagePreferences = remember {
         context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
     }
@@ -4595,6 +4614,31 @@ fun RemoteCommunicationScreen(
 
     LaunchedEffect(selected?.id) { onConversationOpenChange?.invoke(selected != null) }
 
+    // Keep call events in the open conversation so outgoing and incoming calls
+    // appear beside the message history for both participants.
+    LaunchedEffect(selected?.id, selectedContract?.id, callRepo, myUserId) {
+        if (selected == null) {
+            conversationCalls = emptyList()
+            return@LaunchedEffect
+        }
+        val contractId = selectedContract?.id ?: run {
+            conversationCalls = emptyList()
+            return@LaunchedEffect
+        }
+        val calls = callRepo ?: return@LaunchedEffect
+        if (myUserId.isBlank()) return@LaunchedEffect
+        while (true) {
+            runCatching {
+                withContext(Dispatchers.IO) { calls.listCallHistory(myUserId) }
+            }.onSuccess { history ->
+                conversationCalls = history.filter { it.contractId == contractId }
+            }.onFailure {
+                error = it.message ?: "Unable to load conversation call history."
+            }
+            delay(5_000L)
+        }
+    }
+
     LaunchedEffect(selected?.id, presenceRepo) {
         val conversation = selected
         val remotePresence = presenceRepo
@@ -4664,108 +4708,43 @@ fun RemoteCommunicationScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        if (selected == null) {
-            Spacer(Modifier.height(4.dp))
-        } else {
-            val conversationHeader = selected!!
-            val contractForCall = selectedContract
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-            ) {
-                TextButton(onClick = {
-                    if (onBack != null) onBack() else {
-                        selected = null
-                        messages = emptyList()
-                        body = ""
-                        replyTarget = null
-                        showComposerEmojiPicker = false
-                    }
-                }) { Text("‹", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontSize = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
-                Spacer(Modifier.width(6.dp))
-                if (participantPhoto != null) {
-                    androidx.compose.foundation.Image(
-                        bitmap = participantPhoto!!.asImageBitmap(),
-                        contentDescription = "Profile photo",
-                        modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                            .clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }
-                    )
-                } else {
-                    Surface(
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                            Text(conversationHeader.participantName.firstOrNull()?.uppercase() ?: "U")
+    if (showCallHistory) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showCallHistory = false },
+            title = { Text("Call history") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp)) {
+                    if (callHistory.isEmpty()) {
+                        Text("No calls yet.")
+                    } else {
+                        callHistory.forEach { call ->
+                            val direction = if (call.callerId == myUserId) "Outgoing" else "Incoming"
+                            val media = if (call.mediaType == "video") "Video" else "Audio"
+                            val status = call.status.replaceFirstChar { it.uppercase() }
+                            Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                                Text("$direction $media call", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                                Text(status, color = when (call.status) {
+                                    "accepted", "ended" -> androidx.compose.ui.graphics.Color(0xFF16834A)
+                                    "missed", "rejected" -> androidx.compose.ui.graphics.Color(0xFFB42318)
+                                    else -> androidx.compose.ui.graphics.Color(0xFF718096)
+                                }, style = MaterialTheme.typography.bodySmall)
+                                Text(call.createdAt.replace("T", " ").take(16), style = MaterialTheme.typography.labelSmall,
+                                    color = androidx.compose.ui.graphics.Color(0xFF718096))
+                            }
+                            androidx.compose.material3.HorizontalDivider()
                         }
                     }
                 }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }) {
-                    Text(
-                        participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
-                            ?: conversationHeader.participantName.ifBlank { "Freelance Hub member" },
-                        color = androidx.compose.ui.graphics.Color(0xFF102A56),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                    )
-                    Text(
-                        formatPresenceStatus(participantPresence, presenceClock),
-                        color = if (participantPresence?.isOnline == true)
-                            androidx.compose.ui.graphics.Color(0xFF16834A)
-                        else androidx.compose.ui.graphics.Color(0xFF718096),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-                IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
-                    Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
-                }
-                if (contractForCall?.status == "active") {
-                    IconButton(onClick = {
-                        context.startActivity(
-                            InAppCallActivity.outgoingIntent(
-                                context,
-                                contractForCall.id,
-                                conversationHeader.participantName,
-                                "audio"
-                            )
-                        )
-                    }) {
-                        Icon(Icons.Filled.Call, contentDescription = "Start audio call", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
-                    }
-                    IconButton(onClick = {
-                        context.startActivity(
-                            InAppCallActivity.outgoingIntent(
-                                context,
-                                selectedContract!!.id,
-                                conversationHeader.participantName,
-                                "video"
-                            )
-                        )
-                    }) {
-                        Icon(Icons.Filled.Videocam, contentDescription = "Start video call", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
-                    }
-                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCallHistory = false }) { Text("Close") }
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        if (repo == null) {
-            Text("Production backend is not configured. Remote communication is disabled.", color = MaterialTheme.colorScheme.error)
-            return@Column
-        }
-        if (error.isNotBlank()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = androidx.compose.ui.graphics.Color(0xFFFFF1F0),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
-            ) {
-                Text(error, modifier = Modifier.padding(12.dp), color = androidx.compose.ui.graphics.Color(0xFFB42318),
-                    style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        if (selected == null) {
+        )
+    }
+
+    @Composable
+    fun androidx.compose.foundation.layout.ColumnScope.InboxListContent() {
+        val activeRepo = repo ?: return
             val navy = androidx.compose.ui.graphics.Color(0xFF102A56)
             val blue = androidx.compose.ui.graphics.Color(0xFF246BFD)
             val muted = androidx.compose.ui.graphics.Color(0xFF718096)
@@ -4791,6 +4770,23 @@ fun RemoteCommunicationScreen(
                         Icon(Icons.Filled.Forum, contentDescription = "Inbox", tint = blue,
                             modifier = Modifier.padding(13.dp).size(26.dp))
                     }
+                    TextButton(
+                        enabled = !callHistoryBusy && myUserId.isNotBlank() && callRepo != null,
+                        onClick = {
+                            callHistoryBusy = true
+                            scope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { requireNotNull(callRepo).listCallHistory(myUserId) }
+                                }.onSuccess {
+                                    callHistory = it
+                                    showCallHistory = true
+                                }.onFailure {
+                                    error = it.message ?: "Unable to load call history."
+                                }
+                                callHistoryBusy = false
+                            }
+                        }
+                    ) { Text(if (callHistoryBusy) "Loading…" else "Call history", color = blue) }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -4867,7 +4863,7 @@ fun RemoteCommunicationScreen(
                         onClick = {
                             inboxMessageSearchBusy = true
                             scope.launch {
-                                runCatching { withContext(Dispatchers.IO) { repo.searchInboxMessages(normalizedSearch) } }
+                                runCatching { withContext(Dispatchers.IO) { activeRepo.searchInboxMessages(normalizedSearch) } }
                                     .onSuccess { inboxMessageSearchResults = it }
                                     .onFailure { error = it.message ?: "Unable to search message history." }
                                 inboxMessageSearchBusy = false
@@ -5035,8 +5031,8 @@ fun RemoteCommunicationScreen(
                                                     scope.launch {
                                                         runCatching {
                                                             withContext(Dispatchers.IO) {
-                                                                repo.setConversationPreference(conversation.id, isFavorite = !isFavorite)
-                                                                repo.listConversationPreferences()
+                                                                activeRepo.setConversationPreference(conversation.id, isFavorite = !isFavorite)
+                                                                activeRepo.listConversationPreferences()
                                                             }
                                                         }.onSuccess { inboxPreferences = it }
                                                             .onFailure { error = it.message ?: "Unable to update favorite." }
@@ -5053,8 +5049,8 @@ fun RemoteCommunicationScreen(
                                                     scope.launch {
                                                         runCatching {
                                                             withContext(Dispatchers.IO) {
-                                                                repo.setConversationPreference(conversation.id, manuallyUnread = !isManuallyUnread)
-                                                                repo.listConversationPreferences()
+                                                                activeRepo.setConversationPreference(conversation.id, manuallyUnread = !isManuallyUnread)
+                                                                activeRepo.listConversationPreferences()
                                                             }
                                                         }.onSuccess { inboxPreferences = it }
                                                             .onFailure { error = it.message ?: "Unable to update unread status." }
@@ -5071,8 +5067,8 @@ fun RemoteCommunicationScreen(
                                                     scope.launch {
                                                         runCatching {
                                                             withContext(Dispatchers.IO) {
-                                                                repo.setConversationArchived(conversation.id, !showArchivedConversations)
-                                                                repo.listArchivedConversationIds()
+                                                                activeRepo.setConversationArchived(conversation.id, !showArchivedConversations)
+                                                                activeRepo.listArchivedConversationIds()
                                                             }
                                                         }.onSuccess { archivedConversationIds = it }
                                                             .onFailure { error = "Archive is temporarily unavailable because the server-side archive function is not installed yet. Your messages are safe; please use Inbox for now." }
@@ -5087,9 +5083,12 @@ fun RemoteCommunicationScreen(
                         }
                     }
                 }
-            }
-        } else {
-            val conversation = selected!!
+            }    }
+
+    @Composable
+    fun androidx.compose.foundation.layout.ColumnScope.ConversationContent() {
+        val conversation = selected ?: return
+
             val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
             LaunchedEffect(messages.size, scrollToLatestRequested) {
                 if (scrollToLatestRequested && messages.isNotEmpty()) {
@@ -5236,6 +5235,63 @@ fun RemoteCommunicationScreen(
                     }
                     }
                 }
+                // Calls are a live timeline too: always show the newest call first.
+                // The caller label uses the conversation participant supplied by the inbox model.
+                items(conversationCalls.sortedByDescending { it.createdAt }, key = { "call-${it.id}" }) { call ->
+                    val outgoing = call.callerId == myUserId
+                    val mediaLabel = if (call.mediaType == "video") "Video" else "Audio"
+                    val statusLabel = when (call.status) {
+                        "ringing" -> if (outgoing) "Calling…" else "Incoming call"
+                        "accepted" -> "In progress"
+                        "ended" -> "Call ended"
+                        "missed" -> "Missed call"
+                        "rejected" -> "Declined"
+                        "cancelled" -> "Cancelled"
+                        else -> call.status.replaceFirstChar { it.uppercase() }
+                    }
+                    val statusColor = when (call.status) {
+                        "missed", "rejected" -> androidx.compose.ui.graphics.Color(0xFFB42318)
+                        "ended", "accepted" -> androidx.compose.ui.graphics.Color(0xFF16834A)
+                        else -> androidx.compose.ui.graphics.Color(0xFF52647D)
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 44.dp, vertical = 1.dp),
+                        color = androidx.compose.ui.graphics.Color(0xFFF0F4FA),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp, androidx.compose.ui.graphics.Color(0xFFDCE5F1)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (call.mediaType == "video") Icons.Filled.Videocam else Icons.Filled.Call,
+                                contentDescription = "$mediaLabel call",
+                                modifier = Modifier.size(19.dp),
+                                tint = if (call.status == "missed" || call.status == "rejected")
+                                    androidx.compose.ui.graphics.Color(0xFFB42318)
+                                else androidx.compose.ui.graphics.Color(0xFF246BFD)
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (outgoing) "You called · $mediaLabel" else "${conversation.participantName} called · $mediaLabel",
+                                    color = androidx.compose.ui.graphics.Color(0xFF172B49),
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(statusLabel, color = statusColor, style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text(
+                                formatMessageTimeLabel(call.createdAt),
+                                color = androidx.compose.ui.graphics.Color(0xFF718096),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
             }
             val canReply = role != UserRole.FREELANCER || clientFirstMessageSent
             if (!canReply) {
@@ -5313,6 +5369,115 @@ fun RemoteCommunicationScreen(
                     }
                 }
             }
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (selected == null) {
+            Spacer(Modifier.height(4.dp))
+        } else {
+            val conversationHeader = selected!!
+            val contractForCall = selectedContract
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                TextButton(onClick = {
+                    if (onBack != null) onBack() else {
+                        selected = null
+                        messages = emptyList()
+                        body = ""
+                        replyTarget = null
+                        showComposerEmojiPicker = false
+                    }
+                }) { Text("‹", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontSize = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
+                Spacer(Modifier.width(6.dp))
+                if (participantPhoto != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = participantPhoto!!.asImageBitmap(),
+                        contentDescription = "Profile photo",
+                        modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            .clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }
+                    )
+                } else {
+                    Surface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            Text(conversationHeader.participantName.firstOrNull()?.uppercase() ?: "U")
+                        }
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }) {
+                    Text(
+                        participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
+                            ?: conversationHeader.participantName.ifBlank { "Freelance Hub member" },
+                        color = androidx.compose.ui.graphics.Color(0xFF102A56),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                    )
+                    Text(
+                        formatPresenceStatus(participantPresence, presenceClock),
+                        color = if (participantPresence?.isOnline == true)
+                            androidx.compose.ui.graphics.Color(0xFF16834A)
+                        else androidx.compose.ui.graphics.Color(0xFF718096),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
+                    Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                }
+                if (contractForCall?.status == "active") {
+                    IconButton(onClick = {
+                        context.startActivity(
+                            InAppCallActivity.outgoingIntent(
+                                context,
+                                contractForCall.id,
+                                conversationHeader.participantName,
+                                "audio",
+                                conversationHeader.id
+                            )
+                        )
+                    }) {
+                        Icon(Icons.Filled.Call, contentDescription = "Start audio call", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                    }
+                    IconButton(onClick = {
+                        context.startActivity(
+                            InAppCallActivity.outgoingIntent(
+                                context,
+                                selectedContract!!.id,
+                                conversationHeader.participantName,
+                                "video",
+                                conversationHeader.id
+                            )
+                        )
+                    }) {
+                        Icon(Icons.Filled.Videocam, contentDescription = "Start video call", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (repo == null) {
+            Text("Production backend is not configured. Remote communication is disabled.", color = MaterialTheme.colorScheme.error)
+            return@Column
+        }
+        if (error.isNotBlank()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = androidx.compose.ui.graphics.Color(0xFFFFF1F0),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+            ) {
+                Text(error, modifier = Modifier.padding(12.dp), color = androidx.compose.ui.graphics.Color(0xFFB42318),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (selected == null) {
+            InboxListContent()
+        } else {
+            ConversationContent()
         }
     }
 
@@ -5808,6 +5973,7 @@ fun RemoteCommunicationScreen(
             }
         )
     }
+}
 }
 
 
@@ -6725,7 +6891,7 @@ fun RemotePublicClientProfileScreen(
     }
 
     if (openedConversationId != null) {
-        RemoteCommunicationScreen(
+        RemoteInboxScreen.RemoteCommunicationScreen(
             role = UserRole.FREELANCER,
             initialConversationId = openedConversationId,
             onBack = { openedConversationId = null }
@@ -6883,7 +7049,7 @@ fun RemotePublicFreelancerProfileScreen(
     }
 
     if (openedConversationId != null) {
-        RemoteCommunicationScreen(role = viewerRole, initialConversationId = openedConversationId,
+        RemoteInboxScreen.RemoteCommunicationScreen(role = viewerRole, initialConversationId = openedConversationId,
             onBack = { openedConversationId = null })
         return
     }

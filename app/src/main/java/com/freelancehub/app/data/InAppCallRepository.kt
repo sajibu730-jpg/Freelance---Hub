@@ -43,6 +43,23 @@ class InAppCallRepository(
         return (0 until rows.length()).map { parseSession(rows.getJSONObject(it)) }
     }
 
+    /** Lists recent calls visible to the signed-in participant (RLS remains authoritative). */
+    fun listCallHistory(userId: String, limit: Int = 50): List<CallSession> {
+        requireUuid(userId)
+        require(limit in 1..100) { "Invalid call history limit." }
+        val token = accessToken()
+        val encodedFilter = java.net.URLEncoder.encode(
+            "(caller_id.eq.$userId,recipient_id.eq.$userId)",
+            StandardCharsets.UTF_8.name()
+        )
+        val path = "/rest/v1/call_sessions?select=$SESSION_COLUMNS&or=$encodedFilter&order=created_at.desc&limit=$limit"
+        val rows = JSONArray(String(
+            client.readJsonResponse(client.openGet(path, token)),
+            StandardCharsets.UTF_8
+        ))
+        return (0 until rows.length()).map { parseSession(rows.getJSONObject(it)) }
+    }
+
     /** Reads a session only when the authenticated user is one of its participants. */
     fun getCall(callId: String): CallSession? {
         requireUuid(callId)

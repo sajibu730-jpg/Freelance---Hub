@@ -28,7 +28,7 @@ class RemotePresenceRepository(
             .toString().toByteArray(StandardCharsets.UTF_8)
         val bytes = client.readJsonResponse(
             client.openJsonPost(
-                "/rest/v1/rpc/get_conversation_presence_v2",
+                "/rest/v1/rpc/get_conversation_presence",
                 payload,
                 token,
                 SecureApiClient.newIdempotencyKey()

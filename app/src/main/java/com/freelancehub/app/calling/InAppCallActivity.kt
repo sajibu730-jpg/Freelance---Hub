@@ -5,7 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.media.AudioAttributes
+import android.media.ToneGenerator
+import android.media.RingtoneManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
@@ -35,6 +41,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -58,6 +68,7 @@ import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
 import com.freelancehub.app.data.InAppCallRepository
 import com.freelancehub.app.data.RemoteCommunicationRepository
+import com.freelancehub.app.data.RemotePresenceRepository
 import com.freelancehub.app.data.RuntimeBackendConfig
 import com.freelancehub.app.notifications.FreelanceHubMessagingService
 import com.freelancehub.app.network.SecureApiClient
@@ -70,6 +81,14 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private const val CALL_ASSET_URL = "https://appassets.androidplatform.net/assets/call.html"
+
+private fun hasInternetConnection(context: Context): Boolean {
+    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val network = manager.activeNetwork ?: return false
+    val capabilities = manager.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}
 
 @Keep
 class CallWebViewBridge(
@@ -100,6 +119,7 @@ class InAppCallActivity : ComponentActivity() {
             MaterialTheme {
                 InAppCallScreen(
                     contractId = intent.getStringExtra(EXTRA_CONTRACT_ID),
+                    conversationId = intent.getStringExtra(EXTRA_CONVERSATION_ID),
                     callId = intent.getStringExtra(EXTRA_CALL_ID),
                     participantName = intent.getStringExtra(EXTRA_PARTICIPANT_NAME).orEmpty(),
                     mediaType = intent.getStringExtra(EXTRA_MEDIA_TYPE) ?: "audio",
@@ -114,6 +134,7 @@ class InAppCallActivity : ComponentActivity() {
     companion object {
         const val EXTRA_CONTRACT_ID = "call_contract_id"
         const val EXTRA_CALL_ID = "call_id"
+        const val EXTRA_CONVERSATION_ID = "call_conversation_id"
         const val EXTRA_PARTICIPANT_NAME = "call_participant_name"
         const val EXTRA_MEDIA_TYPE = "call_media_type"
         const val EXTRA_INCOMING = "call_incoming"
@@ -123,9 +144,11 @@ class InAppCallActivity : ComponentActivity() {
             context: Context,
             contractId: String,
             participantName: String,
-            mediaType: String
+            mediaType: String,
+            conversationId: String? = null
         ) = Intent(context, InAppCallActivity::class.java).apply {
             putExtra(EXTRA_CONTRACT_ID, contractId)
+            conversationId?.let { putExtra(EXTRA_CONVERSATION_ID, it) }
             putExtra(EXTRA_PARTICIPANT_NAME, participantName)
             putExtra(EXTRA_MEDIA_TYPE, mediaType)
             putExtra(EXTRA_INCOMING, false)
@@ -151,6 +174,7 @@ class InAppCallActivity : ComponentActivity() {
 @Composable
 private fun InAppCallScreen(
     contractId: String?,
+    conversationId: String?,
     callId: String?,
     participantName: String,
     mediaType: String,
@@ -163,6 +187,11 @@ private fun InAppCallScreen(
     val tokenStore = remember { TokenStore(context.applicationContext) }
     val repository = remember(config) {
         if (config.isConfigured()) InAppCallRepository(
+            SecureApiClient(config)
+        ) { tokenStore.readAccessToken() } else null
+    }
+    val presenceRepository = remember(config) {
+        if (config.isConfigured()) RemotePresenceRepository(
             SecureApiClient(config)
         ) { tokenStore.readAccessToken() } else null
     }
@@ -191,6 +220,7 @@ private fun InAppCallScreen(
     var pendingPermissionAction by remember { mutableStateOf("") }
     var iceServersJson by remember { mutableStateOf("") }
     var iceCredentialsLoading by remember { mutableStateOf(false) }
+    var callDurationSeconds by remember { mutableStateOf(0L) }
 
     val bridge = remember(session?.id, repository) {
         val activeId = session?.id
@@ -249,6 +279,10 @@ private fun InAppCallScreen(
                     error = "Calling is unavailable because the backend is not configured."
                     return@launch
                 }
+                if (action == "start" && !hasInternetConnection(context)) {
+                    error = "Your internet connection is off."
+                    return@launch
+                }
                 busy = true
                 error = ""
                 runCatching {
@@ -278,6 +312,12 @@ private fun InAppCallScreen(
         }
         pendingPermissionAction = action
         permissionLauncher.launch(CallPermissionPolicy.requiredPermissions(mediaType).toTypedArray())
+    }
+
+    LaunchedEffect(contractId, incoming) {
+        if (!incoming && !contractId.isNullOrBlank()) {
+            requestCallPermissions("start")
+        }
     }
 
     fun endCurrentCall() {
@@ -357,6 +397,65 @@ private fun InAppCallScreen(
                     }
                 }
             }.onFailure { error = it.message ?: "Unable to load the incoming call." }
+        }
+    }
+
+    DisposableEffect(session?.id, session?.status, incoming) {
+        var ringback: ToneGenerator? = null
+        var incomingRingtone: android.media.Ringtone? = null
+        if (incoming && session?.status == "ringing") {
+            incomingRingtone = runCatching {
+                val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ringtoneUri?.let { RingtoneManager.getRingtone(context, it) }
+            }.getOrNull()
+            incomingRingtone?.audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            // Request full ringtone playback gain; the device's ring-volume and
+            // Do Not Disturb settings remain respected by Android.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                incomingRingtone?.volume = 1.0f
+                incomingRingtone?.isLooping = true
+            }
+            runCatching { incomingRingtone?.play() }
+        }
+        if (!incoming && session?.status == "ringing") {
+            // Ringback is an audible alert for the caller, so route it through
+            // the device ring stream rather than the quiet in-call earpiece stream.
+            ringback = runCatching { ToneGenerator(AudioManager.STREAM_RING, 100) }.getOrNull()
+            runCatching { ringback?.startTone(ToneGenerator.TONE_SUP_RINGTONE, 60_000) }
+        }
+        onDispose {
+            ringback?.stopTone()
+            ringback?.release()
+            incomingRingtone?.stop()
+        }
+    }
+
+    LaunchedEffect(session?.id, session?.status) {
+        callDurationSeconds = 0L
+        if (session?.status == "accepted") {
+            while (isActive && session?.status == "accepted") {
+                delay(1_000L)
+                callDurationSeconds += 1L
+            }
+        }
+    }
+
+    LaunchedEffect(session?.id, session?.status, conversationId, presenceRepository, incoming) {
+        if (incoming || session?.status != "ringing" || conversationId.isNullOrBlank()) {
+            return@LaunchedEffect
+        }
+        val presence = presenceRepository ?: return@LaunchedEffect
+        while (isActive && session?.status == "ringing") {
+            runCatching {
+                withContext(Dispatchers.IO) { presence.getConversationPresence(conversationId) }
+            }.onSuccess { remote ->
+                message = if (remote.isOnline) "Ringing…" else "Calling…"
+            }
+            delay(5_000L)
         }
     }
 
@@ -579,6 +678,17 @@ private fun InAppCallScreen(
 
         Spacer(Modifier.height(14.dp))
         Text(message, color = Color.White, fontSize = 16.sp)
+        if (session?.status == "accepted") {
+            val hours = callDurationSeconds / 3600L
+            val minutes = (callDurationSeconds % 3600L) / 60L
+            val seconds = callDurationSeconds % 60L
+            val duration = if (hours > 0) {
+                "%d:%02d:%02d".format(hours, minutes, seconds)
+            } else {
+                "%02d:%02d".format(minutes, seconds)
+            }
+            Text(duration, color = Color(0xFF8CB5FF), fontSize = 18.sp)
+        }
         Spacer(Modifier.height(6.dp))
         Text(
             "Calls are not recorded. Keep work and payments on Freelance Hub.",
@@ -592,11 +702,7 @@ private fun InAppCallScreen(
         Spacer(Modifier.height(20.dp))
 
         if (session == null && !incoming) {
-            Button(
-                onClick = { requestCallPermissions("start") },
-                enabled = !busy && !contractId.isNullOrBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF246BFD))
-            ) { Text(if (busy) "Starting…" else "Start call") }
+            Text(if (busy) "Starting call…" else "Preparing call…", color = Color(0xFFB9C9E4))
         } else if (incoming && session?.status == "ringing") {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
@@ -639,10 +745,18 @@ private fun InAppCallScreen(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Button(
+            IconButton(
                 onClick = { endCurrentCall() },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB42318))
-            ) { Text(if (session?.status == "ringing") "Cancel call" else "End call") }
+                modifier = Modifier.size(68.dp)
+                    .background(Color(0xFFB42318), CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CallEnd,
+                    contentDescription = "End call",
+                    tint = Color.White,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
         } else if (session?.status == "ended" || session?.status == "rejected" ||
             session?.status == "missed" || session?.status == "cancelled"
         ) {
