@@ -2137,6 +2137,7 @@ Scaffold(bottomBar={
         }
     }
 }
+}
 
 
 @Composable
