@@ -5,10 +5,9 @@ name: Android Build
 on:
   push:
     branches:
-      - main
+      - '**'
   pull_request:
-    branches:
-      - main
+    types: [opened, reopened, synchronize]
   workflow_dispatch:
 
 permissions:
@@ -23,6 +22,25 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Validate Owner Dashboard JavaScript
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("owner-dashboard/index.html").read_text(encoding="utf-8")
+          match = re.search(r'<script type="module">\s*(.*?)\s*</script>', html, re.S)
+          if not match:
+              raise SystemExit("Owner Dashboard module script was not found")
+          Path("/tmp/owner-dashboard-check.mjs").write_text(match.group(1), encoding="utf-8")
+          ids = set(re.findall(r'\bid="([^"]+)"', html))
+          refs = set(re.findall(r'\$\("([^"]+)"\)', match.group(1)))
+          missing = sorted(refs - ids)
+          if missing:
+              raise SystemExit("Missing Owner Dashboard element IDs: " + ", ".join(missing))
+          print(f"Validated {len(ids)} HTML IDs and {len(refs)} direct ID references.")
+          PY
+          node --check /tmp/owner-dashboard-check.mjs
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -34,17 +52,43 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Prepare and validate stable CI debug keystore
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.FREELANCE_HUB_DEBUG_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.FREELANCE_HUB_DEBUG_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" ]]; then
+            echo "::error::Required stable CI debug signing secrets are missing."
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/freelance-hub-ci-debug.p12"
+          printf "%s" "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" -alias freelance-hub-ci-debug >/dev/null
+          echo "FREELANCE_HUB_DEBUG_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "Stable CI debug keystore validated."
       - name: Build APK
         env:
           FREELANCE_HUB_API_URL: https://imffbmwdlenhmhxopwoq.supabase.co
           FREELANCE_HUB_PROJECT_ID: imffbmwdlenhmhxopwoq
           FREELANCE_HUB_SUPABASE_ANON_KEY: ${{ secrets.FREELANCE_HUB_SUPABASE_ANON_KEY }}
-        run: gradle assembleDebug :owner-console:assembleDebug --stacktrace
+          FREELANCE_HUB_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.FREELANCE_HUB_DEBUG_KEYSTORE_PASSWORD }}
+          FREELANCE_HUB_DEBUG_KEYSTORE_ALIAS: freelance-hub-ci-debug
+        run: gradle testDebugUnitTest assembleDebug :owner-console:assembleDebug --stacktrace
 
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/freelance-hub-ci-debug.p12"
+
+      - name: Report APK split sizes
+        run: |
+          find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' -printf '%f %s bytes\\n' | sort
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Freelance-Hub-debug-apk
+          name: Freelance-Hub-debug-apk-${{ github.event_name == 'pull_request' && 'PR-VALIDATION-ONLY' || 'STABLE-SIGNING' }}
           path: app/build/outputs/apk/debug/*.apk
 
       - name: Upload Owner Dashboard APK
@@ -89,3 +133,25 @@ jobs:
         run: |
           psql --version
           psql -v ON_ERROR_STOP=1 -f tests/sql/freelancer-reviews-postgres-test.sql
+          createdb freelance_hub_welcome_test
+          PGDATABASE=freelance_hub_welcome_test psql -v ON_ERROR_STOP=1 -f tests/sql/completed-signup-welcome-test.sql
+          createdb freelance_hub_analysis_test
+          PGDATABASE=freelance_hub_analysis_test psql -v ON_ERROR_STOP=1 -f tests/sql/work-analysis-completed-notifications-test.sql
+          createdb freelance_hub_job_lifecycle_test
+          PGDATABASE=freelance_hub_job_lifecycle_test psql -v ON_ERROR_STOP=1 -f tests/sql/job-deadline-pause-closed-test.sql
+          createdb freelance_hub_moderation_permissions_test
+          PGDATABASE=freelance_hub_moderation_permissions_test psql -v ON_ERROR_STOP=1 -f tests/sql/owner-controlled-moderation-permissions-test.sql
+          createdb freelance_hub_protection_reports_test
+          PGDATABASE=freelance_hub_protection_reports_test psql -v ON_ERROR_STOP=1 -f tests/sql/protection-reports-moderation-appeals-test.sql
+          createdb freelance_hub_client_first_messaging_test
+          PGDATABASE=freelance_hub_client_first_messaging_test psql -v ON_ERROR_STOP=1 -f tests/sql/client-first-messaging-test.sql
+          createdb freelance_hub_user_blocking_test
+          PGDATABASE=freelance_hub_user_blocking_test psql -v ON_ERROR_STOP=1 -f tests/sql/user-blocking-test.sql
+          createdb freelance_hub_message_presence_test
+          PGDATABASE=freelance_hub_message_presence_test psql -v ON_ERROR_STOP=1 -f tests/sql/message-online-presence-test.sql
+          createdb freelance_hub_inbox_search_archive_test
+          PGDATABASE=freelance_hub_inbox_search_archive_test psql -v ON_ERROR_STOP=1 -f tests/sql/inbox-search-archive-postgres-test.sql
+          createdb freelance_hub_anti_circumvention_test
+          PGDATABASE=freelance_hub_anti_circumvention_test psql -v ON_ERROR_STOP=1 -f tests/sql/anti-circumvention-events-postgres-test.sql
+          createdb freelance_hub_call_session_test
+          PGDATABASE=freelance_hub_call_session_test psql -v ON_ERROR_STOP=1 -f tests/sql/in-app-call-session-authorization-test.sql

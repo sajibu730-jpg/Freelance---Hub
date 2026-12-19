@@ -98,18 +98,20 @@ fun openJsonPatch(
         body: ByteArray,
         accessToken: String? = null,
         idempotencyKey: String? = null,
-        preferRepresentation: Boolean = false
+        preferRepresentation: Boolean = false,
+        preferMinimal: Boolean = false
     ): HttpURLConnection {
         require(ApiRequestSecurityRules.canSendBody(body)) { "Request body is too large" }
         idempotencyKey?.let { require(ApiRequestSecurityRules.canUseIdempotencyKey(it)) { "Idempotency key is invalid" } }
         return open("POST", path, accessToken, body).also { connection ->
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            if (preferRepresentation) {
-    connection.setRequestProperty("Prefer", "return=representation")
-}
-            if (preferRepresentation) {
-    connection.setRequestProperty("Prefer", "return=representation")
-}
+            require(!(preferRepresentation && preferMinimal)) {
+                "Choose either representation or minimal response"
+            }
+            when {
+                preferRepresentation -> connection.setRequestProperty("Prefer", "return=representation")
+                preferMinimal -> connection.setRequestProperty("Prefer", "return=minimal")
+            }
             idempotencyKey?.let { connection.setRequestProperty(SecurityHeaders.IDEMPOTENCY_KEY, it) }
             connection.doOutput = true
             connection.outputStream.use { it.write(body) }
@@ -140,6 +142,79 @@ config.anonKey.takeIf { it.isNotBlank() }?.let {
             connection.setRequestProperty("Authorization", "Bearer ${it.trim()}")
         }
         return connection
+    }
+
+    fun uploadMessageAttachment(
+        conversationId: String,
+        userId: String,
+        bytes: ByteArray,
+        contentType: String,
+        accessToken: String
+    ): String {
+        val uuid = Regex("^[0-9a-fA-F-]{36}$")
+        require(conversationId.matches(uuid) && userId.matches(uuid)) { "Invalid conversation or user id" }
+        val allowed = setOf(
+            "image/jpeg","image/png","image/webp","image/gif","application/pdf","text/plain",
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.ms-excel",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.ms-powerpoint",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/zip"
+        )
+        require(contentType in allowed) { "This file type is not supported" }
+        require(bytes.isNotEmpty() && bytes.size <= 20 * 1024 * 1024) { "File must be between 1 byte and 20 MB" }
+        val extension = when (contentType) {
+            "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"; "image/gif" -> "gif"
+            "application/pdf" -> "pdf"; "text/plain" -> "txt"; "application/msword" -> "doc"
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
+            "application/vnd.ms-excel" -> "xls"
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "xlsx"
+            "application/vnd.ms-powerpoint" -> "ppt"
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "pptx"
+            else -> "zip"
+        }
+        val objectPath = "$conversationId/$userId/${UUID.randomUUID()}.$extension"
+        val connection = open("POST", "/storage/v1/object/message-attachments/$objectPath", accessToken, bytes)
+        connection.setRequestProperty("Content-Type", contentType)
+        connection.setRequestProperty("x-upsert", "false")
+        connection.doOutput = true
+        connection.outputStream.use { it.write(bytes) }
+        readJsonResponse(connection)
+        return objectPath
+    }
+
+    fun downloadMessageAttachment(objectPath: String, accessToken: String): ByteArray {
+        require(objectPath.matches(Regex("^[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}\\.(jpg|png|webp|gif|pdf|txt|doc|docx|xls|xlsx|ppt|pptx|zip)$"))) {
+            "Invalid attachment path"
+        }
+        val connection = open("GET", "/storage/v1/object/message-attachments/$objectPath", accessToken, null)
+        val status = connection.responseCode
+        if (status !in 200..299) {
+            val error = connection.errorStream?.use { it.bufferedReader().use { reader -> reader.readText().take(300) } }.orEmpty()
+            throw IllegalStateException("Attachment download failed: HTTP $status $error")
+        }
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        connection.inputStream.use { input ->
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= 20 * 1024 * 1024) { "Attachment exceeds 20 MB" }
+                output.write(buffer, 0, count)
+            }
+        }
+        return output.toByteArray()
+    }
+
+    fun deleteMessageAttachment(objectPath: String, accessToken: String) {
+        require(objectPath.matches(Regex("^[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}\\.(jpg|png|webp|gif|pdf|txt|doc|docx|xls|xlsx|ppt|pptx|zip)$"))) {
+            "Invalid attachment path"
+        }
+        readJsonResponse(openDelete("/storage/v1/object/message-attachments/$objectPath", accessToken), allowEmptySuccess = true)
     }
 
     fun uploadCoverPhoto(
@@ -266,7 +341,10 @@ config.anonKey.takeIf { it.isNotBlank() }?.let {
     }
 
 
-    fun readJsonResponse(connection: HttpURLConnection): ByteArray {
+    fun readJsonResponse(
+        connection: HttpURLConnection,
+        allowEmptySuccess: Boolean = false
+    ): ByteArray {
         val status = connection.responseCode
         val contentLength = connection.getHeaderFieldLong("Content-Length", -1L)
                 val contentType = connection.contentType
@@ -274,6 +352,20 @@ config.anonKey.takeIf { it.isNotBlank() }?.let {
             ?.trim()
             ?.take(80)
             ?: "missing"
+
+        // PostgREST return=minimal may produce a successful empty response
+        // without a Content-Type header. Accept only a genuinely empty body
+        // when the caller explicitly opts into this response contract.
+        if (allowEmptySuccess && status in 200..299 &&
+            (contentType == "missing" || contentLength == 0L)
+        ) {
+            val stream = connection.inputStream
+            val firstByte = stream.use { it.read() }
+            if (firstByte == -1) return ByteArray(0)
+            throw IllegalStateException(
+                "API response rejected (${connection.url.path}): expected an empty success response"
+            )
+        }
 
         if (status !in 200..299) {
             val errorBody = connection.errorStream?.use { input ->

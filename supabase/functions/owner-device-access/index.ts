@@ -35,12 +35,21 @@ Deno.serve(async (req: Request) => {
       .select("role,is_active").eq("user_id", user.id).maybeSingle();
     if (ownerError) throw ownerError;
     const isOwner = owner?.role === "owner" && owner?.is_active === true;
+    const isActiveAdmin = owner?.role === "admin" && owner?.is_active === true;
 
     const body = await req.json().catch(() => ({}));
     const action = String(body.action ?? "");
 
     if (action === "verify") {
       if (isOwner) return json({ success: true, access: { role: "owner", label: "Owner access" } });
+      if (isActiveAdmin) {
+        const { data: moderationGrant, error: moderationError } = await admin.from("app_admin_permissions")
+          .select("id").eq("admin_user_id", user.id).eq("permission_key", "moderation")
+          .is("revoked_at", null).maybeSingle();
+        if (moderationError) throw moderationError;
+        if (moderationGrant) return json({ success: true, access: { role: "moderator", label: "Moderation access" } });
+        return json({ success: false, error: "Your Admin account does not have active moderation permission." }, 403);
+      }
       const { data: grant, error } = await admin.from("owner_device_access")
         .select("id,owner_user_id,invited_email,access_level,status")
         .eq("invited_user_id", user.id).maybeSingle();

@@ -20,6 +20,12 @@ val supabaseAnonKey = providers.environmentVariable("FREELANCE_HUB_SUPABASE_ANON
     .orElse("")
     .get()
 
+// Reuse the protected CI debug key so future APKs can update the installed app.
+// Pull-request validation remains on the temporary Android debug key.
+val ciDebugKeystorePath = providers.environmentVariable("FREELANCE_HUB_DEBUG_KEYSTORE_PATH").orElse("").get()
+val ciDebugKeystorePassword = providers.environmentVariable("FREELANCE_HUB_DEBUG_KEYSTORE_PASSWORD").orElse("").get()
+val ciDebugKeystoreAlias = providers.environmentVariable("FREELANCE_HUB_DEBUG_KEYSTORE_ALIAS").orElse("freelance-hub-ci-debug").get()
+
 android {
     namespace = "com.freelancehub.app"
     compileSdk = 35
@@ -63,11 +69,46 @@ android {
         compose = true
         buildConfig = true
     }
+
+    signingConfigs {
+        if (ciDebugKeystorePath.isNotBlank()) {
+            create("ciDebug") {
+                storeFile = file(ciDebugKeystorePath)
+                storePassword = ciDebugKeystorePassword
+                keyAlias = ciDebugKeystoreAlias
+                keyPassword = ciDebugKeystorePassword
+                storeType = "PKCS12"
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            if (ciDebugKeystorePath.isNotBlank()) {
+                signingConfig = signingConfigs.getByName("ciDebug")
+            }
+        }
+    }
+
+    // Package native ML Kit libraries only for the target device ABI.
+    // All supported ABIs remain available as separate APKs; no app features are removed.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = false
+        }
+    }
 }
 
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-messaging")
+    implementation("com.google.mlkit:translate:17.0.3")
+    // Override ML Kit Translate's obsolete OkHttp 3.0.0 transitive pin with a maintained 4.x release.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.mlkit:language-id:17.0.6")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.activity:activity-compose:1.10.0")
@@ -76,6 +117,10 @@ dependencies {
     implementation("androidx.compose.material3:material3:1.3.1")
     implementation("androidx.compose.material:material-icons-extended:1.7.6")
     implementation("com.google.android.play:app-update:2.1.0")
+    // System WebView supplies WebRTC media without bundling large native codec libraries.
+    implementation("androidx.webkit:webkit:1.12.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling:1.7.6")
+
+    testImplementation("junit:junit:4.13.2")
 }
