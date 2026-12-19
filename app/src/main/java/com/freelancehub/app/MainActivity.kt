@@ -1845,6 +1845,7 @@ Surface(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun MainShell(repo:AppRepository, auth: com.freelancehub.app.auth.AuthService, logout:()->Unit){
+    val context = LocalContext.current
     val connectivityManager = remember {
         context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     }
@@ -1883,7 +1884,6 @@ Surface(
         }
     }
 
-    val context = LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val keyboardVisible = WindowInsets.isImeVisible || WindowInsets.ime.getBottom(density) > 0
     val backend = remember { RuntimeBackendConfig.current() }
@@ -2110,7 +2110,7 @@ Scaffold(bottomBar={
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
             tab==3->RemoteCommunicationScreen()
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
-        }}
+        }
         if (!hasValidatedInternet) {
             Surface(
                 modifier = Modifier
