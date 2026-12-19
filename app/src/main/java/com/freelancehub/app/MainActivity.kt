@@ -5276,7 +5276,7 @@ fun RemoteCommunicationScreen(
                             Spacer(Modifier.width(7.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    if (outgoing) "You called · $mediaLabel" else "${conversationHeader.participantName} called · $mediaLabel",
+                                    if (outgoing) "You called · $mediaLabel" else "${conversation.participantName} called · $mediaLabel",
                                     color = androidx.compose.ui.graphics.Color(0xFF172B49),
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                                     style = MaterialTheme.typography.bodyMedium
