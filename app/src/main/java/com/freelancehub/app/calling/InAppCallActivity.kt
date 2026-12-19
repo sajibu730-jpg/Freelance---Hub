@@ -436,7 +436,7 @@ private fun InAppCallScreen(
                 ringAudioManager.mode = AudioManager.MODE_IN_COMMUNICATION
                 ringAudioManager.isSpeakerphoneOn = false
             }
-            ringback = runCatching { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 85) }.getOrNull()
+            ringback = runCatching { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 100) }.getOrNull()
             runCatching { ringback?.startTone(ToneGenerator.TONE_SUP_RINGTONE, 60_000) }
         }
         onDispose {
