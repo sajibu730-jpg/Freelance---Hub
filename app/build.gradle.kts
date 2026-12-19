@@ -20,6 +20,12 @@ val supabaseAnonKey = providers.environmentVariable("FREELANCE_HUB_SUPABASE_ANON
     .orElse("")
     .get()
 
+// Reuse the protected CI debug key so future APKs can update the installed app.
+// Pull-request validation remains on the temporary Android debug key.
+val ciDebugKeystorePath = providers.environmentVariable("FREELANCE_HUB_DEBUG_KEYSTORE_PATH").orElse("").get()
+val ciDebugKeystorePassword = providers.environmentVariable("FREELANCE_HUB_DEBUG_KEYSTORE_PASSWORD").orElse("").get()
+val ciDebugKeystoreAlias = providers.environmentVariable("FREELANCE_HUB_DEBUG_KEYSTORE_ALIAS").orElse("freelance-hub-ci-debug").get()
+
 android {
     namespace = "com.freelancehub.app"
     compileSdk = 35
@@ -62,6 +68,26 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    signingConfigs {
+        if (ciDebugKeystorePath.isNotBlank()) {
+            create("ciDebug") {
+                storeFile = file(ciDebugKeystorePath)
+                storePassword = ciDebugKeystorePassword
+                keyAlias = ciDebugKeystoreAlias
+                keyPassword = ciDebugKeystorePassword
+                storeType = "PKCS12"
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            if (ciDebugKeystorePath.isNotBlank()) {
+                signingConfig = signingConfigs.getByName("ciDebug")
+            }
+        }
     }
 
     // Package native ML Kit libraries only for the target device ABI.
