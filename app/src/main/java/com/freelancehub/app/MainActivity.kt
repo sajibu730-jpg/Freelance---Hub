@@ -4331,6 +4331,7 @@ fun RemoteCommunicationScreen(
     var callHistoryBusy by remember { mutableStateOf(false) }
     var handledIncomingCallIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
+    var conversationCalls by remember { mutableStateOf<List<InAppCallRepository.CallSession>>(emptyList()) }
     val messageLanguagePreferences = remember {
         context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
     }
@@ -4612,6 +4613,31 @@ fun RemoteCommunicationScreen(
     }
 
     LaunchedEffect(selected?.id) { onConversationOpenChange?.invoke(selected != null) }
+
+    // Keep call events in the open conversation so outgoing and incoming calls
+    // appear beside the message history for both participants.
+    LaunchedEffect(selected?.id, selectedContract?.id, callRepo, myUserId) {
+        if (selected == null) {
+            conversationCalls = emptyList()
+            return@LaunchedEffect
+        }
+        val contractId = selectedContract?.id ?: run {
+            conversationCalls = emptyList()
+            return@LaunchedEffect
+        }
+        val calls = callRepo ?: return@LaunchedEffect
+        if (myUserId.isBlank()) return@LaunchedEffect
+        while (true) {
+            runCatching {
+                withContext(Dispatchers.IO) { calls.listCallHistory(myUserId) }
+            }.onSuccess { history ->
+                conversationCalls = history.filter { it.contractId == contractId }
+            }.onFailure {
+                error = it.message ?: "Unable to load conversation call history."
+            }
+            delay(5_000L)
+        }
+    }
 
     LaunchedEffect(selected?.id, presenceRepo) {
         val conversation = selected
@@ -5207,6 +5233,59 @@ fun RemoteCommunicationScreen(
                             }
                         }
                     }
+                    }
+                }
+                items(conversationCalls, key = { "call-${it.id}" }) { call ->
+                    val outgoing = call.callerId == myUserId
+                    val mediaLabel = if (call.mediaType == "video") "Video" else "Audio"
+                    val statusLabel = when (call.status) {
+                        "ringing" -> if (outgoing) "Calling…" else "Incoming call"
+                        "accepted" -> "In progress"
+                        "ended" -> "Call ended"
+                        "missed" -> "Missed call"
+                        "rejected" -> "Declined"
+                        "cancelled" -> "Cancelled"
+                        else -> call.status.replaceFirstChar { it.uppercase() }
+                    }
+                    val statusColor = when (call.status) {
+                        "missed", "rejected" -> androidx.compose.ui.graphics.Color(0xFFB42318)
+                        "ended", "accepted" -> androidx.compose.ui.graphics.Color(0xFF16834A)
+                        else -> androidx.compose.ui.graphics.Color(0xFF52647D)
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 2.dp),
+                        color = androidx.compose.ui.graphics.Color(0xFFF0F4FA),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp, androidx.compose.ui.graphics.Color(0xFFDCE5F1)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (call.mediaType == "video") Icons.Filled.Videocam else Icons.Filled.Call,
+                                contentDescription = "$mediaLabel call",
+                                tint = if (call.status == "missed" || call.status == "rejected")
+                                    androidx.compose.ui.graphics.Color(0xFFB42318)
+                                else androidx.compose.ui.graphics.Color(0xFF246BFD)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "${if (outgoing) "Outgoing" else "Incoming"} $mediaLabel call",
+                                    color = androidx.compose.ui.graphics.Color(0xFF172B49),
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                )
+                                Text(statusLabel, color = statusColor, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(
+                                formatMessageTimeLabel(call.createdAt),
+                                color = androidx.compose.ui.graphics.Color(0xFF718096),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
                     }
                 }
             }
