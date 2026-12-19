@@ -221,6 +221,7 @@ private fun InAppCallScreen(
     var iceServersJson by remember { mutableStateOf("") }
     var iceCredentialsLoading by remember { mutableStateOf(false) }
     var callDurationSeconds by remember { mutableStateOf(0L) }
+    var compactMode by remember { mutableStateOf(false) }
 
     val bridge = remember(session?.id, repository) {
         val activeId = session?.id
@@ -356,18 +357,8 @@ private fun InAppCallScreen(
     BackHandler(
         enabled = session?.status == "ringing" || session?.status == "accepted"
     ) {
-        if (incoming && session?.status == "ringing") {
-            scope.launch {
-                runCatching {
-                    withContext(Dispatchers.IO) {
-                        repository?.respondToCall(requireNotNull(callId), "reject")
-                    }
-                }
-                onClose()
-            }
-        } else {
-            endCurrentCall()
-        }
+        // Back minimizes the call UI without ending the session or destroying WebRTC.
+        compactMode = true
     }
 
     LaunchedEffect(repository, incoming, callId) {
@@ -438,7 +429,12 @@ private fun InAppCallScreen(
         if (!incoming && session?.status == "ringing") {
             // Ringback is an audible alert for the caller, so route it through
             // the device ring stream rather than the quiet in-call earpiece stream.
-            ringback = runCatching { ToneGenerator(AudioManager.STREAM_RING, 100) }.getOrNull()
+            // Route ringback to the handset earpiece rather than the bottom loudspeaker.
+            runCatching {
+                ringAudioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                ringAudioManager.isSpeakerphoneOn = false
+            }
+            ringback = runCatching { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 85) }.getOrNull()
             runCatching { ringback?.startTone(ToneGenerator.TONE_SUP_RINGTONE, 60_000) }
         }
         onDispose {
@@ -610,7 +606,7 @@ private fun InAppCallScreen(
 
         if (session?.status == "accepted" && bridge != null && iceServersJson.isNotBlank()) {
             AndroidView(
-                modifier = Modifier.fillMaxWidth().height(if (mediaType == "video") 360.dp else 170.dp),
+                modifier = Modifier.fillMaxWidth().height(if (compactMode) 1.dp else if (mediaType == "video") 360.dp else 170.dp),
                 factory = { viewContext ->
                     WebView(viewContext).apply {
                         settings.javaScriptEnabled = true
