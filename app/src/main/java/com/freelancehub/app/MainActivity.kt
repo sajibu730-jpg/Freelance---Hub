@@ -5236,6 +5236,7 @@ fun RemoteCommunicationScreen(
                     }
                 }
                 // Calls are a live timeline too: always show the newest call first.
+                // The caller label uses the conversation participant supplied by the inbox model.
                 items(conversationCalls.sortedByDescending { it.createdAt }, key = { "call-${it.id}" }) { call ->
                     val outgoing = call.callerId == myUserId
                     val mediaLabel = if (call.mediaType == "video") "Video" else "Audio"
