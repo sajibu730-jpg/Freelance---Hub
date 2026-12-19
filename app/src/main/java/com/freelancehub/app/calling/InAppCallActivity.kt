@@ -396,6 +396,8 @@ private fun InAppCallScreen(
         var incomingRingtone: android.media.Ringtone? = null
         val ringAudioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val previousRingVolume = ringAudioManager.getStreamVolume(AudioManager.STREAM_RING)
+        val previousAudioMode = ringAudioManager.mode
+        val previousSpeakerState = ringAudioManager.isSpeakerphoneOn
         val raisedRingVolume = incoming && session?.status == "ringing"
         if (raisedRingVolume) {
             // Temporarily raise the ringtone stream for this incoming call;
@@ -441,6 +443,12 @@ private fun InAppCallScreen(
             ringback?.stopTone()
             ringback?.release()
             incomingRingtone?.stop()
+            if (!incoming && session?.status == "ringing") {
+                runCatching {
+                    ringAudioManager.isSpeakerphoneOn = previousSpeakerState
+                    ringAudioManager.mode = previousAudioMode
+                }
+            }
             if (raisedRingVolume) {
                 runCatching {
                     ringAudioManager.setStreamVolume(AudioManager.STREAM_RING, previousRingVolume, 0)
