@@ -5103,7 +5103,7 @@ fun RemoteCommunicationScreen(
             val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
             LaunchedEffect(messages.size, scrollToLatestRequested) {
                 if (scrollToLatestRequested && messages.isNotEmpty()) {
-                    messageListState.animateScrollToItem(messages.lastIndex)
+                    messageListState.animateScrollToItem((messages.size + conversationCalls.size - 1).coerceAtLeast(0))
                     scrollToLatestRequested = false
                 }
             }
@@ -5114,65 +5114,6 @@ fun RemoteCommunicationScreen(
                 contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(conversationCalls.sortedByDescending { call ->
-                    runCatching { java.time.Instant.parse(call.createdAt) }
-                        .getOrElse { runCatching { java.time.OffsetDateTime.parse(call.createdAt).toInstant() }
-                            .getOrDefault(java.time.Instant.MIN) }
-                }, key = { "call-${it.id}" }) { call ->
-                    val outgoing = call.callerId == myUserId
-                    val mediaLabel = if (call.mediaType == "video") "Video" else "Audio"
-                    val statusLabel = when (call.status) {
-                        "ringing" -> if (outgoing) "Calling…" else "Incoming call"
-                        "accepted" -> "In progress"
-                        "ended" -> "Call ended"
-                        "missed" -> "Missed call"
-                        "rejected" -> "Declined"
-                        "cancelled" -> "Cancelled"
-                        else -> call.status.replaceFirstChar { it.uppercase() }
-                    }
-                    val statusColor = when (call.status) {
-                        "missed", "rejected" -> androidx.compose.ui.graphics.Color(0xFFB42318)
-                        "ended", "accepted" -> androidx.compose.ui.graphics.Color(0xFF16834A)
-                        else -> androidx.compose.ui.graphics.Color(0xFF52647D)
-                    }
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 54.dp, vertical = 1.dp),
-                        color = androidx.compose.ui.graphics.Color(0xFFF0F4FA),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp, androidx.compose.ui.graphics.Color(0xFFDCE5F1)
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (call.mediaType == "video") Icons.Filled.Videocam else Icons.Filled.Call,
-                                contentDescription = "$mediaLabel call",
-                                modifier = Modifier.size(16.dp),
-                                tint = if (call.status == "missed" || call.status == "rejected")
-                                    androidx.compose.ui.graphics.Color(0xFFB42318)
-                                else androidx.compose.ui.graphics.Color(0xFF246BFD)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    if (outgoing) "Outgoing · You · $mediaLabel" else "Incoming · ${conversation.participantName} · $mediaLabel",
-                                    color = androidx.compose.ui.graphics.Color(0xFF172B49),
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp)
-                                )
-                                Text(statusLabel, color = statusColor, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp))
-                            }
-                            Text(
-                                formatMessageTimeLabel(call.createdAt),
-                                color = androidx.compose.ui.graphics.Color(0xFF718096),
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                    }
-                }
                 items(messages, key = { it.id }) { message ->
                     val messageIndex = messages.indexOfFirst { it.id == message.id }
                     val showTime = messageIndex == 0 || (
@@ -5385,6 +5326,66 @@ fun RemoteCommunicationScreen(
                     }
                 }
             }
+                items(conversationCalls.sortedByDescending { call ->
+                    runCatching { java.time.Instant.parse(call.createdAt) }
+                        .getOrElse { runCatching { java.time.OffsetDateTime.parse(call.createdAt).toInstant() }
+                            .getOrDefault(java.time.Instant.MIN) }
+                }, key = { "call-${it.id}" }) { call ->
+                    val outgoing = call.callerId == myUserId
+                    val mediaLabel = if (call.mediaType == "video") "Video" else "Audio"
+                    val statusLabel = when (call.status) {
+                        "ringing" -> if (outgoing) "Calling…" else "Incoming call"
+                        "accepted" -> "In progress"
+                        "ended" -> "Call ended"
+                        "missed" -> "Missed call"
+                        "rejected" -> "Declined"
+                        "cancelled" -> "Cancelled"
+                        else -> call.status.replaceFirstChar { it.uppercase() }
+                    }
+                    val statusColor = when (call.status) {
+                        "missed", "rejected" -> androidx.compose.ui.graphics.Color(0xFFB42318)
+                        "ended", "accepted" -> androidx.compose.ui.graphics.Color(0xFF16834A)
+                        else -> androidx.compose.ui.graphics.Color(0xFF52647D)
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 54.dp, vertical = 1.dp),
+                        color = androidx.compose.ui.graphics.Color(0xFFF0F4FA),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp, androidx.compose.ui.graphics.Color(0xFFDCE5F1)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (call.mediaType == "video") Icons.Filled.Videocam else Icons.Filled.Call,
+                                contentDescription = "$mediaLabel call",
+                                modifier = Modifier.size(16.dp),
+                                tint = if (call.status == "missed" || call.status == "rejected")
+                                    androidx.compose.ui.graphics.Color(0xFFB42318)
+                                else androidx.compose.ui.graphics.Color(0xFF246BFD)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (outgoing) "Outgoing · You · $mediaLabel" else "Incoming · ${conversation.participantName} · $mediaLabel",
+                                    color = androidx.compose.ui.graphics.Color(0xFF172B49),
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp)
+                                )
+                                Text(statusLabel, color = statusColor, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp))
+                            }
+                            Text(
+                                formatMessageTimeLabel(call.createdAt),
+                                color = androidx.compose.ui.graphics.Color(0xFF718096),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
+
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
