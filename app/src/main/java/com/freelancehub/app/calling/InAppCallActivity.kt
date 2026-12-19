@@ -403,6 +403,20 @@ private fun InAppCallScreen(
     DisposableEffect(session?.id, session?.status, incoming) {
         var ringback: ToneGenerator? = null
         var incomingRingtone: android.media.Ringtone? = null
+        val ringAudioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val previousRingVolume = ringAudioManager.getStreamVolume(AudioManager.STREAM_RING)
+        val raisedRingVolume = incoming && session?.status == "ringing"
+        if (raisedRingVolume) {
+            // Temporarily raise the ringtone stream for this incoming call;
+            // restore the user's previous setting as soon as the call alert ends.
+            runCatching {
+                ringAudioManager.setStreamVolume(
+                    AudioManager.STREAM_RING,
+                    ringAudioManager.getStreamMaxVolume(AudioManager.STREAM_RING),
+                    0
+                )
+            }
+        }
         if (incoming && session?.status == "ringing") {
             incomingRingtone = runCatching {
                 val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
@@ -431,6 +445,11 @@ private fun InAppCallScreen(
             ringback?.stopTone()
             ringback?.release()
             incomingRingtone?.stop()
+            if (raisedRingVolume) {
+                runCatching {
+                    ringAudioManager.setStreamVolume(AudioManager.STREAM_RING, previousRingVolume, 0)
+                }
+            }
         }
     }
 
