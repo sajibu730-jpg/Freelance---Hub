@@ -150,31 +150,7 @@ private fun parsePresenceInstant(value: String): java.time.Instant? =
 
 private fun formatPresenceStatus(presence: RemoteUserPresence?, nowElapsedRealtimeMs: Long): String {
     if (presence == null) return "Checking status…"
-    if (presence.isOnline) return "Online"
-    val lastSeen = presence.lastSeenAt ?: return "Offline"
-    val serverNow = presence.serverNowAt ?: return "Last seen time unavailable"
-    val parsedLastSeen = parsePresenceInstant(lastSeen)
-        ?: return "Last seen time unavailable"
-    val parsedServerNow = parsePresenceInstant(serverNow)
-        ?: return "Last seen time unavailable"
-    val elapsed = runCatching {
-        val serverAgeSeconds = java.time.Duration.between(
-            parsedLastSeen,
-            parsedServerNow
-        ).seconds
-        val timeSinceFetchSeconds = (
-            nowElapsedRealtimeMs - presence.receivedElapsedRealtimeMs
-        ).coerceAtLeast(0L) / 1_000L
-        (serverAgeSeconds + timeSinceFetchSeconds).coerceAtLeast(0L)
-    }.getOrElse { return "Last seen time unavailable" }
-    val minutes = ((elapsed + 59L) / 60L).coerceAtLeast(1L)
-    val hours = (elapsed + 3_599L) / 3_600L
-    val days = (elapsed + 86_399L) / 86_400L
-    return when {
-        elapsed < 3_600L -> "Last seen ${minutes} ${if (minutes == 1L) "minute" else "minutes"} ago"
-        elapsed < 86_400L -> "Last seen ${hours} ${if (hours == 1L) "hour" else "hours"} ago"
-        else -> "Last seen ${days} ${if (days == 1L) "day" else "days"} ago"
-    }
+    return if (presence.isOnline) "Online" else "Offline"
 }
 @Composable fun FreelanceHubApp(repo:AppRepository, onStartupReady:()->Unit){
     val context = androidx.compose.ui.platform.LocalContext.current
