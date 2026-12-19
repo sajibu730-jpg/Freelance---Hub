@@ -21,7 +21,7 @@ html,body{margin:0;width:100%;height:100%;background:#0d1b35}
     <div id="audioOnly">FH</div>
     <video id="remoteVideo" autoplay playsinline></video>
     <video id="localVideo" autoplay playsinline muted></video>
-    <audio id="remoteAudio" autoplay></audio>
+    <audio id="remoteAudio" autoplay playsinline></audio>
   </div>
   <div id="status">Preparing call…</div>
 </div>
@@ -73,11 +73,25 @@ html,body{margin:0;width:100%;height:100%;background:#0d1b35}
       peer=new RTCPeerConnection({iceServers});
       remoteStream=new MediaStream();
       remoteVideo.srcObject=remoteStream;
+      remoteVideo.muted=true;
       remoteAudio.srcObject=remoteStream;
+      remoteAudio.muted=false;
+      remoteAudio.volume=1.0;
+      const playRemoteMedia=function(){
+        if(videoMode){
+          remoteVideo.srcObject=remoteStream;
+          remoteVideo.muted=true;
+          remoteVideo.play().catch(()=>{});
+        }
+        remoteAudio.srcObject=remoteStream;
+        remoteAudio.muted=false;
+        remoteAudio.volume=1.0;
+        remoteAudio.play().catch(()=>{});
+      };
       peer.ontrack=function(event){
         if(event.track&&!remoteStream.getTracks().some(t=>t.id===event.track.id)) remoteStream.addTrack(event.track);
-        if(videoMode){remoteVideo.srcObject=remoteStream;remoteAudio.srcObject=null;remoteVideo.style.display="block";}
-        else{remoteVideo.srcObject=null;remoteAudio.srcObject=remoteStream;}
+        playRemoteMedia();
+        event.track.onunmute=playRemoteMedia;
       };
       peer.onicecandidate=function(event){
         if(event.candidate) send("ice",event.candidate.toJSON?event.candidate.toJSON():event.candidate);
