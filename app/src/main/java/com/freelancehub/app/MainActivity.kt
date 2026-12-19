@@ -4614,24 +4614,35 @@ fun RemoteCommunicationScreen(
 
     LaunchedEffect(selected?.id) { onConversationOpenChange?.invoke(selected != null) }
 
-    // Keep call events in the open conversation so outgoing and incoming calls
-    // appear beside the message history for both participants.
-    LaunchedEffect(selected?.id, selectedContract?.id, callRepo, myUserId) {
-        if (selected == null) {
+    // Call history belongs to the conversation's job contract, even after a
+    // contract is no longer active. Keep this lookup separate from selectedContract,
+    // which intentionally controls whether a NEW call may be started.
+    LaunchedEffect(selected?.id, selected?.jobId, selected?.participantId, marketplaceRepo, callRepo, myUserId) {
+        val conversation = selected
+        val marketplace = marketplaceRepo
+        val calls = callRepo
+        if (conversation == null || marketplace == null || calls == null || myUserId.isBlank() ||
+            conversation.jobId.isBlank() || conversation.participantId.isBlank()) {
             conversationCalls = emptyList()
             return@LaunchedEffect
         }
-        val contractId = selectedContract?.id ?: run {
+        val historyContract = runCatching {
+            withContext(Dispatchers.IO) { marketplace.getContractForJob(conversation.jobId) }
+        }.getOrNull()?.takeIf {
+            (it.clientId == myUserId && it.freelancerId == conversation.participantId) ||
+                (it.freelancerId == myUserId && it.clientId == conversation.participantId)
+        }
+        if (historyContract == null) {
             conversationCalls = emptyList()
             return@LaunchedEffect
         }
-        val calls = callRepo ?: return@LaunchedEffect
-        if (myUserId.isBlank()) return@LaunchedEffect
         while (true) {
             runCatching {
                 withContext(Dispatchers.IO) { calls.listCallHistory(myUserId) }
             }.onSuccess { history ->
-                conversationCalls = history.filter { it.contractId == contractId }
+                conversationCalls = history
+                    .filter { it.contractId == historyContract.id }
+                    .sortedByDescending { it.createdAt }
             }.onFailure {
                 error = it.message ?: "Unable to load conversation call history."
             }
