@@ -692,6 +692,25 @@ private fun InAppCallScreen(
         }
 
         Spacer(Modifier.height(14.dp))
+        if (compactMode && (session?.status == "ringing" || session?.status == "accepted")) {
+            Surface(modifier = Modifier.fillMaxWidth(), color = Color(0xFF183A70), shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (session?.status == "accepted") "Call connected" else message, color = Color.White, fontSize = 16.sp)
+                    if (session?.status == "accepted") {
+                        val mins = callDurationSeconds / 60L
+                        val secs = callDurationSeconds % 60L
+                        Text("%02d:%02d".format(mins, secs), color = Color(0xFF8CB5FF), fontSize = 20.sp)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedButton(onClick = { compactMode = false }) { Text("Open call") }
+                        IconButton(onClick = { endCurrentCall() }, modifier = Modifier.size(54.dp).background(Color(0xFFB42318), CircleShape)) {
+                            Icon(Icons.Filled.CallEnd, contentDescription = "End call", tint = Color.White)
+                        }
+                    }
+                }
+            }
+        } else {
         Text(message, color = Color.White, fontSize = 16.sp)
         if (session?.status == "accepted") {
             val hours = callDurationSeconds / 3600L
@@ -778,6 +797,7 @@ private fun InAppCallScreen(
             Button(onClick = onClose) { Text("Close") }
         } else if (incoming && session == null) {
             Button(onClick = onClose) { Text("Close") }
+        }
         }
     }
 }
