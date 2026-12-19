@@ -311,8 +311,49 @@ private fun InAppCallScreen(
             error = "Unsupported call type."
             return
         }
-        pendingPermissionAction = action
-        permissionLauncher.launch(CallPermissionPolicy.requiredPermissions(mediaType).toTypedArray())
+        val required = CallPermissionPolicy.requiredPermissions(mediaType)
+        val missing = required.filter {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            // Reuse previously granted Android permissions without showing another prompt.
+            pendingPermissionAction = action
+            val activeRepository = repository
+            if (activeRepository == null) {
+                error = "Calling is unavailable because the backend is not configured."
+                pendingPermissionAction = ""
+                return
+            }
+            if (!hasInternetConnection(context)) {
+                error = "Your internet connection is off."
+                pendingPermissionAction = ""
+                return
+            }
+            scope.launch {
+                busy = true
+                error = ""
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        when (action) {
+                            "accept" -> activeRepository.respondToCall(requireNotNull(callId), "accept")
+                            "start" -> activeRepository.startCall(requireNotNull(contractId), mediaType)
+                            else -> throw IllegalStateException("Unknown call action.")
+                        }
+                    }
+                }.onSuccess {
+                    session = it
+                    message = if (it.status == "ringing") "Calling…" else "Connecting…"
+                }.onFailure {
+                    error = it.message ?: "Unable to start the call."
+                }
+                pendingPermissionAction = ""
+                busy = false
+            }
+        } else {
+            // Android's OS-level permission is required only the first time (or after revocation).
+            pendingPermissionAction = action
+            permissionLauncher.launch(missing.toTypedArray())
+        }
     }
 
     LaunchedEffect(contractId, incoming) {
