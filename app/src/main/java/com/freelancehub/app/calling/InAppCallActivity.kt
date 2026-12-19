@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.media.AudioAttributes
 import android.media.ToneGenerator
 import android.media.RingtoneManager
 import android.net.ConnectivityManager
@@ -40,6 +41,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -400,19 +405,24 @@ private fun InAppCallScreen(
         var incomingRingtone: android.media.Ringtone? = null
         if (incoming && session?.status == "ringing") {
             incomingRingtone = runCatching {
-                RingtoneManager.getRingtone(
-                    context,
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                )
+                val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ringtoneUri?.let { RingtoneManager.getRingtone(context, it) }
             }.getOrNull()
+            incomingRingtone?.audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 incomingRingtone?.isLooping = true
             }
-            incomingRingtone?.play()
+            runCatching { incomingRingtone?.play() }
         }
         if (!incoming && session?.status == "ringing") {
-            ringback = runCatching { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70) }.getOrNull()
-            ringback?.startTone(ToneGenerator.TONE_SUP_RINGTONE, 60_000)
+            // Ringback is an audible alert for the caller, so route it through
+            // the device ring stream rather than the quiet in-call earpiece stream.
+            ringback = runCatching { ToneGenerator(AudioManager.STREAM_RING, 100) }.getOrNull()
+            runCatching { ringback?.startTone(ToneGenerator.TONE_SUP_RINGTONE, 60_000) }
         }
         onDispose {
             ringback?.stopTone()
@@ -732,10 +742,18 @@ private fun InAppCallScreen(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Button(
+            IconButton(
                 onClick = { endCurrentCall() },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB42318))
-            ) { Text("End call") }
+                modifier = Modifier.size(68.dp)
+                    .background(Color(0xFFB42318), CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CallEnd,
+                    contentDescription = "End call",
+                    tint = Color.White,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
         } else if (session?.status == "ended" || session?.status == "rejected" ||
             session?.status == "missed" || session?.status == "cancelled"
         ) {
