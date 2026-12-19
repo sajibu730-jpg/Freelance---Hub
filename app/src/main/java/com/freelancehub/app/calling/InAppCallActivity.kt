@@ -530,14 +530,14 @@ private fun InAppCallScreen(
         }
         iceCredentialsLoading = false
     }
-    LaunchedEffect(session?.id, session?.status, webViewReady, webView, repository) {
+    LaunchedEffect(session?.id, session?.status, repository) {
         val accepted = session?.takeIf { it.status == "accepted" } ?: return@LaunchedEffect
         val activeRepository = repository ?: return@LaunchedEffect
-        val activeWebView = webView?.takeIf { webViewReady } ?: return@LaunchedEffect
-        var lastHeartbeatAt = android.os.SystemClock.elapsedRealtime()
+        var lastHeartbeatAt = 0L
         while (isActive) {
+            val activeWebView = webView?.takeIf { webViewReady }
             val elapsed = android.os.SystemClock.elapsedRealtime()
-            if (elapsed - lastHeartbeatAt >= 30_000L) {
+            if (lastHeartbeatAt == 0L || elapsed - lastHeartbeatAt >= 20_000L) {
                 runCatching {
                     withContext(Dispatchers.IO) { activeRepository.touchCall(accepted.id) }
                 }.onFailure {
@@ -551,25 +551,27 @@ private fun InAppCallScreen(
             if (latest == null || latest.status != "accepted") {
                 session = latest ?: accepted.copy(status = "ended")
                 message = "Call ${session?.status ?: "ended"}"
-                activeWebView.evaluateJavascript("window.endCall()", null)
+                activeWebView?.evaluateJavascript("window.endCall()", null)
                 webViewReady = false
                 webView = null
                 break
             }
-            val signals = runCatching {
-                withContext(Dispatchers.IO) { activeRepository.receiveSignals(accepted.id) }
-            }.getOrElse {
-                error = it.message ?: "Unable to receive call signaling data."
-                emptyList()
-            }
-            signals.forEach { signal ->
-                val kindJson = JSONObject.quote(signal.kind)
-                val payloadJson = JSONObject.quote(signal.payload.toString())
-                activeWebView.post {
-                    activeWebView.evaluateJavascript(
-                        "window.receiveSignal($kindJson,$payloadJson)",
-                        null
-                    )
+            if (activeWebView != null) {
+                val signals = runCatching {
+                    withContext(Dispatchers.IO) { activeRepository.receiveSignals(accepted.id) }
+                }.getOrElse {
+                    error = it.message ?: "Unable to receive call signaling data."
+                    emptyList()
+                }
+                signals.forEach { signal ->
+                    val kindJson = JSONObject.quote(signal.kind)
+                    val payloadJson = JSONObject.quote(signal.payload.toString())
+                    activeWebView.post {
+                        activeWebView.evaluateJavascript(
+                            "window.receiveSignal($kindJson,$payloadJson)",
+                            null
+                        )
+                    }
                 }
             }
             delay(1_000L)
