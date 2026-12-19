@@ -7,8 +7,6 @@ on:
     branches:
       - main
   pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
@@ -22,6 +20,25 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+
+      - name: Validate Owner Dashboard JavaScript
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("owner-dashboard/index.html").read_text(encoding="utf-8")
+          match = re.search(r'<script type="module">\s*(.*?)\s*</script>', html, re.S)
+          if not match:
+              raise SystemExit("Owner Dashboard module script was not found")
+          Path("/tmp/owner-dashboard-check.mjs").write_text(match.group(1), encoding="utf-8")
+          ids = set(re.findall(r'\bid="([^"]+)"', html))
+          refs = set(re.findall(r'\$\("([^"]+)"\)', match.group(1)))
+          missing = sorted(refs - ids)
+          if missing:
+              raise SystemExit("Missing Owner Dashboard element IDs: " + ", ".join(missing))
+          print(f"Validated {len(ids)} HTML IDs and {len(refs)} direct ID references.")
+          PY
+          node --check /tmp/owner-dashboard-check.mjs
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -89,3 +106,13 @@ jobs:
         run: |
           psql --version
           psql -v ON_ERROR_STOP=1 -f tests/sql/freelancer-reviews-postgres-test.sql
+          createdb freelance_hub_welcome_test
+          PGDATABASE=freelance_hub_welcome_test psql -v ON_ERROR_STOP=1 -f tests/sql/completed-signup-welcome-test.sql
+          createdb freelance_hub_analysis_test
+          PGDATABASE=freelance_hub_analysis_test psql -v ON_ERROR_STOP=1 -f tests/sql/work-analysis-completed-notifications-test.sql
+          createdb freelance_hub_job_lifecycle_test
+          PGDATABASE=freelance_hub_job_lifecycle_test psql -v ON_ERROR_STOP=1 -f tests/sql/job-deadline-pause-closed-test.sql
+          createdb freelance_hub_moderation_permissions_test
+          PGDATABASE=freelance_hub_moderation_permissions_test psql -v ON_ERROR_STOP=1 -f tests/sql/owner-controlled-moderation-permissions-test.sql
+          createdb freelance_hub_protection_reports_test
+          PGDATABASE=freelance_hub_protection_reports_test psql -v ON_ERROR_STOP=1 -f tests/sql/protection-reports-moderation-appeals-test.sql

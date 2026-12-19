@@ -46,12 +46,61 @@ fun listJobs(limit: Int = 20, cursor: String? = null): List<RemoteJob> {
             .put("category", input.category)
             .put("experience_level", input.experienceLevel)
             .put("duration_days", input.durationDays)
+            .put("deadline_at", input.deadlineAt)
             .put("freelancers_needed", input.freelancersNeeded)
             .toString().toByteArray(StandardCharsets.UTF_8)
         val response = client.readJsonResponse(
             client.openJsonPost("/jobs", payload, accessTokenProvider(), SecureApiClient.newIdempotencyKey())
         )
         return parseJob(JSONObject(String(response, StandardCharsets.UTF_8)))
+    }
+
+    fun updateJobStatus(jobId: String, status: String) {
+        require(jobId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Invalid job id" }
+        val normalized = status.trim().lowercase()
+        require(normalized in setOf("open", "paused", "closed")) { "Invalid job status" }
+        val token = accessTokenProvider()?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Please sign in again.")
+        val payload = JSONObject().put("status", normalized)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        val response = client.readJsonResponse(
+            client.openJsonPatch(
+                "/rest/v1/jobs?id=eq.$jobId&select=id,status",
+                payload,
+                token,
+                SecureApiClient.newIdempotencyKey(),
+                preferRepresentation = true
+            )
+        )
+        val rows = JSONArray(String(response, StandardCharsets.UTF_8))
+        if (rows.length() != 1 || rows.getJSONObject(0).optString("status") != normalized) {
+            throw IllegalStateException("The server did not confirm the job status update.")
+        }
+    }
+
+    fun updateJobDeadline(jobId: String, deadlineAt: String) {
+        require(jobId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Invalid job id" }
+        val parsed = java.time.Instant.parse(deadlineAt)
+        require(parsed.isAfter(java.time.Instant.now())) { "Choose a future deadline." }
+        val token = accessTokenProvider()?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Please sign in again.")
+        val payload = JSONObject().put("deadline_at", parsed.toString())
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        val response = client.readJsonResponse(
+            client.openJsonPatch(
+                "/rest/v1/jobs?id=eq.$jobId&select=id,deadline_at",
+                payload,
+                token,
+                SecureApiClient.newIdempotencyKey(),
+                preferRepresentation = true
+            )
+        )
+        val rows = JSONArray(String(response, StandardCharsets.UTF_8))
+        val savedDeadline = rows.optJSONObject(0)?.optString("deadline_at").orEmpty()
+        val savedInstant = runCatching { java.time.Instant.parse(savedDeadline) }.getOrNull()
+        if (rows.length() != 1 || savedInstant != parsed) {
+            throw IllegalStateException("The server did not confirm the job deadline update.")
+        }
     }
 
     fun hasSubmittedProposal(jobId: String, freelancerId: String): Boolean {
@@ -391,7 +440,8 @@ fun listJobs(limit: Int = 20, cursor: String? = null): List<RemoteJob> {
         currency = x.optString("currency", "USD"),
         status = x.optString("status", JobStatus.OPEN),
         ownerId = x.optString("owner_id", ""),
-        skills = parseStringList(x.optJSONArray("skills"))
+        skills = parseStringList(x.optJSONArray("skills")),
+        deadlineAt = x.optString("deadline_at").takeIf { it.isNotBlank() }
     )
 
     private fun parseStringList(array: JSONArray?): List<String> = if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optString(it, null)?.trim() }.filter { it.isNotBlank() }
@@ -411,7 +461,8 @@ data class RemoteJob(
     val currency: String,
     val status: String,
     val ownerId: String,
-    val skills: List<String> = emptyList()
+    val skills: List<String> = emptyList(),
+    val deadlineAt: String? = null
 )
 
 data class RemoteJobCreate(
@@ -423,7 +474,8 @@ data class RemoteJobCreate(
     val category: String = "Other",
     val experienceLevel: String = "Beginner",
     val durationDays: Int = 7,
-    val freelancersNeeded: Int = 1
+    val freelancersNeeded: Int = 1,
+    val deadlineAt: String
 )
 
 data class RemoteProposal(
