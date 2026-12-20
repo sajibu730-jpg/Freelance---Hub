@@ -11,17 +11,22 @@ internal object MessageEmojiPreserver {
         val emojiRuns = emojiRunRegex.findAll(source).toList()
         if (emojiRuns.isEmpty()) return translateText(source).trim()
 
+        fun appendTextSegment(result: StringBuilder, segment: String) {
+            if (segment.isBlank()) result.append(segment)
+            else result.append(translateText(segment))
+        }
+
         val result = StringBuilder(source.length)
         var cursor = 0
         for (emoji in emojiRuns) {
             if (emoji.range.first > cursor) {
-                result.append(translateText(source.substring(cursor, emoji.range.first)))
+                appendTextSegment(result, source.substring(cursor, emoji.range.first))
             }
             result.append(emoji.value)
             cursor = emoji.range.last + 1
         }
         if (cursor < source.length) {
-            result.append(translateText(source.substring(cursor)))
+            appendTextSegment(result, source.substring(cursor))
         }
         return result.toString().trim()
     }
