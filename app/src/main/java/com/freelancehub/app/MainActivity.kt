@@ -2071,7 +2071,7 @@ Surface(
         }
     }
 
-BackHandler {
+BackHandler(enabled = hasValidatedInternet) {
     when {
         showExitDialog -> showExitDialog = false
         showPostJob -> showPostJob = false
@@ -2114,7 +2114,7 @@ if (showExitDialog) {
 }
 
 Scaffold(bottomBar={
-    if (!(tab == 3 && messageChatOpen)) NavigationBar(
+    if (hasValidatedInternet && !(tab == 3 && messageChatOpen)) NavigationBar(
     containerColor = androidx.compose.ui.graphics.Color.White,
     contentColor = androidx.compose.ui.graphics.Color(0xFF243B64),
     tonalElevation = 8.dp
