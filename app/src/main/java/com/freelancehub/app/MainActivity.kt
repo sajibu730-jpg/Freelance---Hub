@@ -2295,11 +2295,11 @@ fun RemoteHomeScreen(
 
     val navy = androidx.compose.ui.graphics.Color(0xFF082653)
     val blue = androidx.compose.ui.graphics.Color(0xFF1769F5)
-    val paleBlue = androidx.compose.ui.graphics.Color(0xFFEAF3FF)
-    val green = androidx.compose.ui.graphics.Color(0xFFE8F7F0)
-    val purple = androidx.compose.ui.graphics.Color(0xFFF0EDFF)
-    val ink = androidx.compose.ui.graphics.Color(0xFF14294A)
-    val muted = androidx.compose.ui.graphics.Color(0xFF637590)
+    val paleBlue = androidx.compose.ui.graphics.Color(0xFF123765)
+    val green = androidx.compose.ui.graphics.Color(0xFF123D43)
+    val purple = androidx.compose.ui.graphics.Color(0xFF282B58)
+    val ink = androidx.compose.ui.graphics.Color(0xFFF2F7FF)
+    val muted = androidx.compose.ui.graphics.Color(0xFFAFC4E3)
     val white = androidx.compose.ui.graphics.Color.White
 
     LazyColumn(
@@ -2308,9 +2308,9 @@ fun RemoteHomeScreen(
             .background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(
                     listOf(
-                        androidx.compose.ui.graphics.Color(0xFFF2F6FD),
-                        androidx.compose.ui.graphics.Color(0xFFFFFFFF),
-                        androidx.compose.ui.graphics.Color(0xFFF0F5FE)
+                        androidx.compose.ui.graphics.Color(0xFF06152D),
+                        androidx.compose.ui.graphics.Color(0xFF0A2042),
+                        androidx.compose.ui.graphics.Color(0xFF06152D)
                     )
                 )
             ),
@@ -2427,8 +2427,8 @@ fun RemoteHomeScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
-                    color = androidx.compose.ui.graphics.Color(0xFFEAF3FF),
-                    shadowElevation = 7.dp
+                    color = androidx.compose.ui.graphics.Color(0xFF102D55),
+                    shadowElevation = 10.dp
                 ) {
                     Row(
                         modifier = Modifier
@@ -2436,8 +2436,8 @@ fun RemoteHomeScreen(
                             .background(
                                 androidx.compose.ui.graphics.Brush.linearGradient(
                                     listOf(
-                                        androidx.compose.ui.graphics.Color(0xFFF0F7FF),
-                                        androidx.compose.ui.graphics.Color(0xFFDCEBFF)
+                                        androidx.compose.ui.graphics.Color(0xFF17477A),
+                                        androidx.compose.ui.graphics.Color(0xFF0C2A50)
                                     )
                                 )
                             )
@@ -2551,12 +2551,12 @@ fun RemoteHomeScreen(
                     }
                     Surface(
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-                        color = androidx.compose.ui.graphics.Color(0xFFE4F7EE)
+                        color = androidx.compose.ui.graphics.Color(0xFF164C48)
                     ) {
                         Text(
                             "LIVE",
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            color = androidx.compose.ui.graphics.Color(0xFF14734B),
+                            color = androidx.compose.ui.graphics.Color(0xFF8EF0C5),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
                             letterSpacing = 1.sp
@@ -2584,7 +2584,7 @@ fun RemoteHomeScreen(
                             if (role == UserRole.CLIENT) "$myJobs"
                             else "$openJobs",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = navy,
+                            color = androidx.compose.ui.graphics.Color(0xFF8CCBFF),
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
                         )
                         Text(
@@ -2608,7 +2608,7 @@ fun RemoteHomeScreen(
                         Text(
                             mine?.displayName ?: if (loading) "…" else "Account",
                             style = MaterialTheme.typography.titleMedium,
-                            color = androidx.compose.ui.graphics.Color(0xFF176B49),
+                            color = androidx.compose.ui.graphics.Color(0xFF9BE8C5),
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                             maxLines = 2
                         )
@@ -2646,8 +2646,8 @@ fun RemoteHomeScreen(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
-                color = white,
-                shadowElevation = 5.dp
+                color = androidx.compose.ui.graphics.Color(0xFF10294B),
+                shadowElevation = 10.dp
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -2736,8 +2736,8 @@ fun RemoteHomeScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-                    color = white,
-                    shadowElevation = 4.dp
+                    color = androidx.compose.ui.graphics.Color(0xFF10294B),
+                    shadowElevation = 8.dp
                 ) {
                     Column(
                         modifier = Modifier.padding(24.dp),
@@ -2764,8 +2764,8 @@ fun RemoteHomeScreen(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(23.dp),
-                color = white,
-                shadowElevation = 5.dp
+                color = androidx.compose.ui.graphics.Color(0xFF10294B),
+                shadowElevation = 10.dp
             ) {
                 Column(Modifier.padding(19.dp)) {
                     Text(
@@ -2777,7 +2777,7 @@ fun RemoteHomeScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "Budget: ${job.budgetMinor / 100.0} ${job.currency}",
-                        color = ink,
+                        color = androidx.compose.ui.graphics.Color(0xFFE0ECFF),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(Modifier.height(8.dp))
