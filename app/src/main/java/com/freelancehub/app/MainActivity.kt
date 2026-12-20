@@ -2293,13 +2293,13 @@ fun RemoteHomeScreen(
         it.status.equals(JobStatus.OPEN, true)
     }
 
-    val navy = androidx.compose.ui.graphics.Color(0xFF082653)
-    val blue = androidx.compose.ui.graphics.Color(0xFF1769F5)
-    val paleBlue = androidx.compose.ui.graphics.Color(0xFF123765)
-    val green = androidx.compose.ui.graphics.Color(0xFF123D43)
-    val purple = androidx.compose.ui.graphics.Color(0xFF282B58)
-    val ink = androidx.compose.ui.graphics.Color(0xFF14243A)
-    val muted = androidx.compose.ui.graphics.Color(0xFF65758B)
+    val navy = androidx.compose.ui.graphics.Color(0xFF102A56)
+    val blue = androidx.compose.ui.graphics.Color(0xFF246BFD)
+    val paleBlue = androidx.compose.ui.graphics.Color(0xFFEAF1FF)
+    val green = androidx.compose.ui.graphics.Color(0xFFE6F7EF)
+    val purple = androidx.compose.ui.graphics.Color(0xFFF0EBFF)
+    val ink = androidx.compose.ui.graphics.Color(0xFF1C2B42)
+    val muted = androidx.compose.ui.graphics.Color(0xFF65748B)
     val white = androidx.compose.ui.graphics.Color.White
 
     LazyColumn(
@@ -2712,6 +2712,161 @@ fun RemoteHomeScreen(
         }
 
         item {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                    "Live Dashboard",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = ink,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                )
+                Text(
+                    "Your marketplace overview",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = muted
+                )
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                    color = paleBlue
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("📂", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            if (role == UserRole.CLIENT) "$myJobs"
+                            else "$openJobs",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = navy,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                        )
+                        Text(
+                            if (role == UserRole.CLIENT) "My posted jobs"
+                            else "Open jobs",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ink
+                        )
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                    color = green
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("👤", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            mine?.displayName ?: if (loading) "…" else "Account",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = androidx.compose.ui.graphics.Color(0xFF176B49),
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            maxLines = 2
+                        )
+                        Text(
+                            "Your account",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ink
+                        )
+                    }
+                }
+            }
+        }
+
+        if (error.isNotBlank()) {
+            item {
+                Text(
+                    error,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+
+        item {
+            Text(
+                "Quick Actions",
+                style = MaterialTheme.typography.titleLarge,
+                color = ink,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+            )
+        }
+
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                color = white
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (role == UserRole.CLIENT) {
+                        Button(
+                            onClick = onPostJob,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = blue
+                            ),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                        ) {
+                            Text("＋  Post a Job")
+                        }
+                        OutlinedButton(
+                            onClick = onProjectAnalysis,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                        ) {
+                            Text("Analyze My Project")
+                        }
+                    } else {
+                        Button(
+                            onClick = onWorkCheck,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = blue
+                            ),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                        ) {
+                            Text("✓  Check My Work")
+                        }
+                        OutlinedButton(
+                            onClick = onFreelancerAnalysis,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                        ) {
+                            Text("Analyze My Freelancer Profile")
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onMatching,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.outlinedButtonColors()
+                    ) {
+                        Text(
+                            if (role == UserRole.CLIENT)
+                                "Explore Marketplace"
+                            else
+                                "Find Jobs For Me"
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -2733,12 +2888,11 @@ fun RemoteHomeScreen(
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-                    color = androidx.compose.ui.graphics.Color(0xFF10294B),
-                    shadowElevation = 8.dp
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                    color = white
                 ) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
+                        modifier = Modifier.padding(22.dp),
                         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
                     ) {
                         Text("🌍", style = MaterialTheme.typography.headlineMedium)
@@ -2761,11 +2915,11 @@ fun RemoteHomeScreen(
         items(jobs.take(5)) { job ->
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(23.dp),
-                color = androidx.compose.ui.graphics.Color(0xFF10294B),
-                shadowElevation = 10.dp
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                color = white,
+                shadowElevation = 2.dp
             ) {
-                Column(Modifier.padding(19.dp)) {
+                Column(Modifier.padding(17.dp)) {
                     Text(
                         job.title,
                         style = MaterialTheme.typography.titleMedium,
@@ -2775,12 +2929,12 @@ fun RemoteHomeScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "Budget: ${job.budgetMinor / 100.0} ${job.currency}",
-                        color = androidx.compose.ui.graphics.Color(0xFFE0ECFF),
+                        color = ink,
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(Modifier.height(8.dp))
                     Surface(
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
                         color = purple
                     ) {
                         Text(
