@@ -2422,9 +2422,9 @@ fun RemoteHomeScreen(
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
                     color = androidx.compose.ui.graphics.Color(0xFF102D55),
-                    shadowElevation = 12.dp
+                    shadowElevation = 8.dp
                 ) {
                     Row(
                         modifier = Modifier
@@ -2439,7 +2439,7 @@ fun RemoteHomeScreen(
                                     )
                                 )
                             )
-                            .padding(start = 15.dp, top = 13.dp, bottom = 12.dp, end = 10.dp),
+                            .padding(start = 14.dp, top = 11.dp, bottom = 10.dp, end = 9.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
                         Column(
@@ -2461,8 +2461,8 @@ fun RemoteHomeScreen(
                             )
                             Text(
                                 "Connect with opportunities around the world.",
-                                color = muted,
-                                style = MaterialTheme.typography.bodyMedium
+                                color = androidx.compose.ui.graphics.Color(0xFFD7E8FF),
+                                style = MaterialTheme.typography.bodySmall
                             )
                             Button(
                                 onClick = onMatching,
@@ -2474,7 +2474,7 @@ fun RemoteHomeScreen(
                             }
                         }
                         androidx.compose.foundation.Canvas(
-                            modifier = Modifier.width(100.dp).height(100.dp)
+                            modifier = Modifier.width(88.dp).height(88.dp)
                         ) {
                             val cx = size.width * 0.57f
                             val cy = size.height * 0.38f
