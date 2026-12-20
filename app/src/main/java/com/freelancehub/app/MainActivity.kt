@@ -2680,14 +2680,16 @@ fun RemoteHomeScreen(
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = blue
                             ),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(vertical = 13.dp)
                         ) {
                             Text("✓  Check My Work")
                         }
                         OutlinedButton(
                             onClick = onFreelancerAnalysis,
                             modifier = Modifier.fillMaxWidth(),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(vertical = 13.dp)
                         ) {
                             Text("Analyze My Freelancer Profile")
                         }
