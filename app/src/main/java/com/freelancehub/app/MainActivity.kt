@@ -2339,8 +2339,9 @@ fun RemoteHomeScreen(
                             .background(
                                 androidx.compose.ui.graphics.Brush.linearGradient(
                                     colors = listOf(
-                                        androidx.compose.ui.graphics.Color(0xFF061B43),
-                                        androidx.compose.ui.graphics.Color(0xFF0B3E8D),
+                                        androidx.compose.ui.graphics.Color(0xFF06142F),
+                                        androidx.compose.ui.graphics.Color(0xFF0A3475),
+                                        androidx.compose.ui.graphics.Color(0xFF075BB8),
                                         androidx.compose.ui.graphics.Color(0xFF0879D9)
                                     )
                                 )
@@ -2428,7 +2429,7 @@ fun RemoteHomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
                     color = androidx.compose.ui.graphics.Color(0xFF102D55),
-                    shadowElevation = 10.dp
+                    shadowElevation = 12.dp
                 ) {
                     Row(
                         modifier = Modifier
@@ -2436,8 +2437,9 @@ fun RemoteHomeScreen(
                             .background(
                                 androidx.compose.ui.graphics.Brush.linearGradient(
                                     listOf(
-                                        androidx.compose.ui.graphics.Color(0xFF17477A),
-                                        androidx.compose.ui.graphics.Color(0xFF0C2A50)
+                                        androidx.compose.ui.graphics.Color(0xFF123F78),
+                                        androidx.compose.ui.graphics.Color(0xFF0B2D59),
+                                        androidx.compose.ui.graphics.Color(0xFF071F43)
                                     )
                                 )
                             )
@@ -2450,14 +2452,14 @@ fun RemoteHomeScreen(
                         ) {
                             Text(
                                 "GLOBAL OPPORTUNITIES",
-                                color = blue,
+                                color = androidx.compose.ui.graphics.Color(0xFF78DFFF),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
                                 letterSpacing = 1.2.sp
                             )
                             Text(
                                 "Find work.\nBuild your future.",
-                                color = navy,
+                                color = white,
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold
                             )
