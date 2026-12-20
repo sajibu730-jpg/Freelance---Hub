@@ -116,33 +116,15 @@ object MessageTranslator {
     }
 
     /**
-     * Keep emoji grapheme runs outside ML Kit translation. Translation models can
-     * otherwise drop or rewrite emoji, especially when Bengali and emoji share a
-     * message. Text segments are translated independently and emoji are restored
-     * byte-for-byte in their original positions.
+     * Keep emoji sequences outside ML Kit translation. The helper restores each
+     * emoji run unchanged after translating only the surrounding text segments.
      */
-    private val emojiRunRegex = Regex("[\\p{So}\\p{Sk}\\x{FE0F}\\x{200D}\\x{20E3}\\x{1F3FB}-\\x{1F3FF}\\x{1F1E6}-\\x{1F1FF}]+")
-
     fun translateToEnglish(sourceText: String): String {
         val source = sourceText.trim()
         require(source.isNotEmpty()) { "Write a message before sending." }
-
-        val emojiRuns = emojiRunRegex.findAll(source).toList()
-        if (emojiRuns.isEmpty()) return translatePlainTextToEnglish(source)
-
-        val result = StringBuilder(source.length)
-        var cursor = 0
-        for (emoji in emojiRuns) {
-            if (emoji.range.first > cursor) {
-                result.append(translatePlainTextToEnglish(source.substring(cursor, emoji.range.first)))
-            }
-            result.append(emoji.value)
-            cursor = emoji.range.last + 1
+        return MessageEmojiPreserver.translateSegments(source) { segment ->
+            translatePlainTextToEnglish(segment)
         }
-        if (cursor < source.length) {
-            result.append(translatePlainTextToEnglish(source.substring(cursor)))
-        }
-        return result.toString().trim()
     }
 
     private fun translatePlainTextToEnglish(source: String): String {
