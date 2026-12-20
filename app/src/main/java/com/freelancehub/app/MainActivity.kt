@@ -1961,6 +1961,7 @@ Surface(
         refreshConnectionState()
         onDispose { connectivityManager.unregisterNetworkCallback(callback) }
     }
+    BackHandler(enabled = !hasValidatedInternet) { }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val keyboardVisible = WindowInsets.isImeVisible || WindowInsets.ime.getBottom(density) > 0
     val backend = remember { RuntimeBackendConfig.current() }
@@ -2203,25 +2204,38 @@ Scaffold(bottomBar={
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }
         if (!hasValidatedInternet) {
-            Surface(
+            Box(
                 modifier = Modifier
-                    .align(androidx.compose.ui.Alignment.TopCenter)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                color = androidx.compose.ui.graphics.Color(0xFF102A56),
-                shadowElevation = 8.dp
+                    .fillMaxSize()
+                    .background(androidx.compose.ui.graphics.Color(0xFF071B2E))
+                    .clickable { },
+                contentAlignment = androidx.compose.ui.Alignment.Center
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp, vertical = 40.dp),
+                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Text("📡❌", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "No Internet Connection",
+                        text = "📡",
+                        fontSize = 76.sp
+                    )
+                    Spacer(Modifier.height(28.dp))
+                    Text(
+                        text = "NO INTERNET CONNECTION",
                         color = androidx.compose.ui.graphics.Color.White,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = "Please check your internet connection.",
+                        color = androidx.compose.ui.graphics.Color(0xFFB8D5F5),
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
                 }
             }
