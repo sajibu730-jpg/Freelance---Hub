@@ -6462,23 +6462,8 @@ fun RemoteNotificationsScreen(refreshKey: Int = 0) {
     }
 }
 
-private fun formatNotificationTime(createdAt: String): String {
-    return runCatching {
-        val instant = runCatching { java.time.Instant.parse(createdAt) }
-            .getOrElse { java.time.OffsetDateTime.parse(createdAt).toInstant() }
-        val now = java.time.Instant.now()
-        val seconds = java.time.Duration.between(instant, now).seconds.coerceAtLeast(0)
-        when {
-            seconds < 60 -> "এইমাত্র"
-            seconds < 3600 -> "${seconds / 60} minutes"
-            seconds < 86400 -> "${seconds / 3600} hours"
-            else -> instant.atZone(java.time.ZoneId.systemDefault())
-                .format(java.time.format.DateTimeFormatter.ofPattern("dd - MM - yyyy", java.util.Locale.getDefault()))
-        }
-    }.getOrElse {
-        createdAt.takeIf { it.isNotBlank() } ?: "সময় পাওয়া যায়নি"
-    }
-}
+private fun formatNotificationTime(createdAt: String): String =
+    NotificationTimeFormatter.format(createdAt)
 
 @Composable fun ReviewScreen(repo:AppRepository,j:Job,back:()->Unit,onSubmit:(Review)->Unit){
     val p=repo.profile();val accepted=repo.proposals().firstOrNull{it.jobId==j.id && it.status==com.freelancehub.app.data.ProposalStatus.ACCEPTED};
