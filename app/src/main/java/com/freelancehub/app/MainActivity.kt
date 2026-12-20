@@ -2323,7 +2323,7 @@ fun RemoteHomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
                     color = navy,
-                    shadowElevation = 14.dp
+                    shadowElevation = 12.dp
                 ) {
                     Box(
                         modifier = Modifier
@@ -2334,11 +2334,8 @@ fun RemoteHomeScreen(
                                         androidx.compose.ui.graphics.Color(0xFF06142F),
                                         androidx.compose.ui.graphics.Color(0xFF0B3477),
                                         androidx.compose.ui.graphics.Color(0xFF0756B5),
-                                        androidx.compose.ui.graphics.Color(0xFF078BCB),
-                                        androidx.compose.ui.graphics.Color(0xFF12A6D5)
-                                    ),
-                                    start = androidx.compose.ui.geometry.Offset.Zero,
-                                    end = androidx.compose.ui.geometry.Offset.Infinite
+                                        androidx.compose.ui.graphics.Color(0xFF078BCB)
+                                    )
                                 )
                             )
                             .padding(horizontal = 17.dp, vertical = 15.dp)
@@ -2466,8 +2463,8 @@ fun RemoteHomeScreen(
                             )
                             Button(
                                 onClick = onMatching,
-                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(15.dp),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = blue)
                             ) {
                                 Text(if (role == UserRole.CLIENT) "Explore Talent" else "Explore Jobs")
@@ -2526,186 +2523,6 @@ fun RemoteHomeScreen(
                                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())
                             )
                         }
-                    }
-                }
-            }
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            "Live Dashboard",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = ink,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold
-                        )
-                        Text(
-                            "Your marketplace overview",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = muted
-                        )
-                    }
-                    Surface(
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-                        color = androidx.compose.ui.graphics.Color(0xFF164C48)
-                    ) {
-                        Text(
-                            "LIVE",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            color = androidx.compose.ui.graphics.Color(0xFF8EF0C5),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
-                            letterSpacing = 1.sp
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    modifier = Modifier.weight(1f),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(25.dp),
-                    color = paleBlue,
-                    shadowElevation = 5.dp
-                ) {
-                    Column(Modifier.padding(18.dp)) {
-                        Text("📂", style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            if (role == UserRole.CLIENT) "$myJobs"
-                            else "$openJobs",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = androidx.compose.ui.graphics.Color(0xFF8CCBFF),
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                        )
-                        Text(
-                            if (role == UserRole.CLIENT) "My posted jobs"
-                            else "Open jobs",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ink
-                        )
-                    }
-                }
-
-                Surface(
-                    modifier = Modifier.weight(1f),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(25.dp),
-                    color = green,
-                    shadowElevation = 5.dp
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("👤", style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            mine?.displayName ?: if (loading) "…" else "Account",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = androidx.compose.ui.graphics.Color(0xFF9BE8C5),
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                            maxLines = 2
-                        )
-                        Text(
-                            "Your account",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ink
-                        )
-                    }
-                }
-            }
-        }
-
-        if (error.isNotBlank()) {
-            item {
-                Text(
-                    error,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        }
-
-        item {
-            Text(
-                "Quick Actions",
-                style = MaterialTheme.typography.titleLarge,
-                color = ink,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-            )
-        }
-
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
-                color = androidx.compose.ui.graphics.Color(0xFF10294B),
-                shadowElevation = 10.dp
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (role == UserRole.CLIENT) {
-                        Button(
-                            onClick = onPostJob,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = blue
-                            ),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(vertical = 13.dp)
-                        ) {
-                            Text("＋  Post a Job")
-                        }
-                        OutlinedButton(
-                            onClick = onProjectAnalysis,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(vertical = 13.dp)
-                        ) {
-                            Text("Analyze My Project")
-                        }
-                    } else {
-                        Button(
-                            onClick = onWorkCheck,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = blue
-                            ),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(vertical = 13.dp)
-                        ) {
-                            Text("✓  Check My Work")
-                        }
-                        OutlinedButton(
-                            onClick = onFreelancerAnalysis,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(vertical = 13.dp)
-                        ) {
-                            Text("Analyze My Freelancer Profile")
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = onMatching,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(vertical = 13.dp),
-                    colors = ButtonDefaults.outlinedButtonColors()
-                    ) {
-                        Text(
-                            if (role == UserRole.CLIENT)
-                                "Explore Marketplace"
-                            else
-                                "Find Jobs For Me"
-                        )
                     }
                 }
             }
