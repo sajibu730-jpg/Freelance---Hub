@@ -5,6 +5,9 @@ package com.freelancehub.app
 import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -1922,6 +1925,42 @@ Surface(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun MainShell(repo:AppRepository, auth: com.freelancehub.app.auth.AuthService, logout:()->Unit){
     val context = LocalContext.current
+    val connectivityManager = remember {
+        context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    }
+    var hasValidatedInternet by remember {
+        mutableStateOf(
+            connectivityManager.activeNetwork?.let { network ->
+                connectivityManager.getNetworkCapabilities(network)?.let { capabilities ->
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                }
+            } == true
+        )
+    }
+    DisposableEffect(connectivityManager) {
+        fun refreshConnectionState() {
+            val network = connectivityManager.activeNetwork
+            val capabilities = network?.let { connectivityManager.getNetworkCapabilities(it) }
+            hasValidatedInternet = capabilities?.hasCapability(
+                NetworkCapabilities.NET_CAPABILITY_INTERNET
+            ) == true && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                refreshConnectionState()
+            }
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                refreshConnectionState()
+            }
+            override fun onLost(network: Network) {
+                refreshConnectionState()
+            }
+        }
+        connectivityManager.registerDefaultNetworkCallback(callback)
+        refreshConnectionState()
+        onDispose { connectivityManager.unregisterNetworkCallback(callback) }
+    }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val keyboardVisible = WindowInsets.isImeVisible || WindowInsets.ime.getBottom(density) > 0
     val backend = remember { RuntimeBackendConfig.current() }
@@ -2163,6 +2202,30 @@ Scaffold(bottomBar={
             tab==3->RemoteInboxScreen.RemoteCommunicationScreen(role = role, onConversationOpenChange = { messageChatOpen = it }, onOpenParticipantProfile = { id, participantRole, displayName, photo -> chatProfileTargetId = id; chatProfileTargetRole = participantRole; chatProfileInitialName = displayName; chatProfileInitialPhoto = photo })
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }}
+        if (!hasValidatedInternet) {
+            Surface(
+                modifier = Modifier
+                    .align(androidx.compose.ui.Alignment.TopCenter)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                color = androidx.compose.ui.graphics.Color(0xFF102A56),
+                shadowElevation = 8.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Text("📡❌", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "No Internet Connection",
+                        color = androidx.compose.ui.graphics.Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                    )
+                }
+            }
+        }
     }
 }
 
