@@ -2201,7 +2201,7 @@ Scaffold(bottomBar={
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
             tab==3->RemoteInboxScreen.RemoteCommunicationScreen(role = role, onConversationOpenChange = { messageChatOpen = it }, onOpenParticipantProfile = { id, participantRole, displayName, photo -> chatProfileTargetId = id; chatProfileTargetRole = participantRole; chatProfileInitialName = displayName; chatProfileInitialPhoto = photo })
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
-        }}
+        }
         if (!hasValidatedInternet) {
             Surface(
                 modifier = Modifier
