@@ -2228,7 +2228,7 @@ Scaffold(bottomBar={
         }
     }
 }
-
+}
 
 @Composable
 fun RemoteHomeScreen(
