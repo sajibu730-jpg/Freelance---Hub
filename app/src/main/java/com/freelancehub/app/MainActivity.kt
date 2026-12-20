@@ -2298,29 +2298,21 @@ fun RemoteHomeScreen(
     val paleBlue = androidx.compose.ui.graphics.Color(0xFF123765)
     val green = androidx.compose.ui.graphics.Color(0xFF123D43)
     val purple = androidx.compose.ui.graphics.Color(0xFF282B58)
-    val ink = androidx.compose.ui.graphics.Color(0xFFF2F7FF)
-    val muted = androidx.compose.ui.graphics.Color(0xFFAFC4E3)
+    val ink = androidx.compose.ui.graphics.Color(0xFF14243A)
+    val muted = androidx.compose.ui.graphics.Color(0xFF65758B)
     val white = androidx.compose.ui.graphics.Color.White
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(
-                        androidx.compose.ui.graphics.Color(0xFF06152D),
-                        androidx.compose.ui.graphics.Color(0xFF0A2042),
-                        androidx.compose.ui.graphics.Color(0xFF06152D)
-                    )
-                )
-            ),
+            .background(androidx.compose.ui.graphics.Color.White),
         contentPadding = PaddingValues(
-            start = 18.dp,
-            end = 18.dp,
-            top = 18.dp,
-            bottom = 34.dp
+            start = 16.dp,
+            end = 16.dp,
+            top = 12.dp,
+            bottom = 28.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(19.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             Column(
@@ -2329,7 +2321,7 @@ fun RemoteHomeScreen(
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(30.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
                     color = navy,
                     shadowElevation = 14.dp
                 ) {
@@ -2349,9 +2341,9 @@ fun RemoteHomeScreen(
                                     end = androidx.compose.ui.geometry.Offset.Infinite
                                 )
                             )
-                            .padding(horizontal = 22.dp, vertical = 22.dp)
+                            .padding(horizontal = 17.dp, vertical = 15.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(17.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
@@ -2404,7 +2396,7 @@ fun RemoteHomeScreen(
                             Text(
                                 "Your work. Your world. Your future.",
                                 color = white,
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.titleLarge,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold
                             )
                             Text(
@@ -2430,7 +2422,7 @@ fun RemoteHomeScreen(
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
                     color = androidx.compose.ui.graphics.Color(0xFF102D55),
                     shadowElevation = 12.dp
                 ) {
@@ -2447,12 +2439,12 @@ fun RemoteHomeScreen(
                                     )
                                 )
                             )
-                            .padding(start = 20.dp, top = 20.dp, bottom = 18.dp, end = 16.dp),
+                            .padding(start = 15.dp, top = 13.dp, bottom = 12.dp, end = 10.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text(
                                 "GLOBAL OPPORTUNITIES",
@@ -2464,7 +2456,7 @@ fun RemoteHomeScreen(
                             Text(
                                 "Find work.\nBuild your future.",
                                 color = white,
-                                style = MaterialTheme.typography.headlineSmall,
+                                style = MaterialTheme.typography.titleLarge,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold
                             )
                             Text(
@@ -2482,7 +2474,7 @@ fun RemoteHomeScreen(
                             }
                         }
                         androidx.compose.foundation.Canvas(
-                            modifier = Modifier.width(136.dp).height(136.dp)
+                            modifier = Modifier.width(100.dp).height(100.dp)
                         ) {
                             val cx = size.width * 0.57f
                             val cy = size.height * 0.38f
