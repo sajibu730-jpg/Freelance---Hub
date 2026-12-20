@@ -18,7 +18,12 @@ internal object NotificationTimeFormatter {
             val instant = runCatching { Instant.parse(createdAt) }
                 .getOrElse { java.time.OffsetDateTime.parse(createdAt).toInstant() }
             val seconds = Duration.between(instant, now).seconds
+            val notificationDate = instant.atZone(zone).toLocalDate()
+            val currentDate = now.atZone(zone).toLocalDate()
             when {
+                notificationDate != currentDate -> instant.atZone(zone).format(
+                    DateTimeFormatter.ofPattern("dd - MM - yyyy", Locale.ROOT)
+                )
                 seconds < 0 -> "Just now"
                 seconds < 60 -> "Just now"
                 seconds < 3600 -> {
