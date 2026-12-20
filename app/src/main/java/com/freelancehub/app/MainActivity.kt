@@ -2340,10 +2340,13 @@ fun RemoteHomeScreen(
                                 androidx.compose.ui.graphics.Brush.linearGradient(
                                     colors = listOf(
                                         androidx.compose.ui.graphics.Color(0xFF06142F),
-                                        androidx.compose.ui.graphics.Color(0xFF0A3475),
-                                        androidx.compose.ui.graphics.Color(0xFF075BB8),
-                                        androidx.compose.ui.graphics.Color(0xFF0879D9)
-                                    )
+                                        androidx.compose.ui.graphics.Color(0xFF0B3477),
+                                        androidx.compose.ui.graphics.Color(0xFF0756B5),
+                                        androidx.compose.ui.graphics.Color(0xFF078BCB),
+                                        androidx.compose.ui.graphics.Color(0xFF12A6D5)
+                                    ),
+                                    start = androidx.compose.ui.geometry.Offset.Zero,
+                                    end = androidx.compose.ui.geometry.Offset.Infinite
                                 )
                             )
                             .padding(horizontal = 22.dp, vertical = 22.dp)
@@ -2437,9 +2440,10 @@ fun RemoteHomeScreen(
                             .background(
                                 androidx.compose.ui.graphics.Brush.linearGradient(
                                     listOf(
-                                        androidx.compose.ui.graphics.Color(0xFF123F78),
-                                        androidx.compose.ui.graphics.Color(0xFF0B2D59),
-                                        androidx.compose.ui.graphics.Color(0xFF071F43)
+                                        androidx.compose.ui.graphics.Color(0xFF07546B),
+                                        androidx.compose.ui.graphics.Color(0xFF103E78),
+                                        androidx.compose.ui.graphics.Color(0xFF101F50),
+                                        androidx.compose.ui.graphics.Color(0xFF071A38)
                                     )
                                 )
                             )
