@@ -2317,129 +2317,78 @@ fun RemoteHomeScreen(
         item {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
                     color = navy,
-                    shadowElevation = 12.dp
+                    shadowElevation = 5.dp
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
-                                androidx.compose.ui.graphics.Brush.linearGradient(
-                                    colors = listOf(
-                                        androidx.compose.ui.graphics.Color(0xFF06142F),
-                                        androidx.compose.ui.graphics.Color(0xFF0B3477),
-                                        androidx.compose.ui.graphics.Color(0xFF0756B5),
-                                        androidx.compose.ui.graphics.Color(0xFF078BCB)
+                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                    listOf(
+                                        androidx.compose.ui.graphics.Color(0xFF102A56),
+                                        androidx.compose.ui.graphics.Color(0xFF174B91)
                                     )
                                 )
                             )
-                            .padding(horizontal = 17.dp, vertical = 15.dp)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(13.dp),
+                            color = androidx.compose.ui.graphics.Color(0xFF2C6DB5)
+                        ) {
+                            Box(
+                                modifier = Modifier.size(43.dp),
+                                contentAlignment = androidx.compose.ui.Alignment.Center
                             ) {
-                                Surface(
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                                    color = androidx.compose.ui.graphics.Color(0xFF65D9FF).copy(alpha = 0.14f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier.size(48.dp),
-                                        contentAlignment = androidx.compose.ui.Alignment.Center
-                                    ) {
-                                        androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(4.dp)) {
-                                            val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
-                                            val radius = size.minDimension * 0.43f
-                                            drawCircle(
-                                                brush = androidx.compose.ui.graphics.Brush.linearGradient(
-                                                    listOf(androidx.compose.ui.graphics.Color(0xFF8DEBFF), androidx.compose.ui.graphics.Color(0xFF246BFD))
-                                                ),
-                                                radius = radius,
-                                                center = center
-                                            )
-                                            drawOval(
-                                                color = white.copy(alpha = 0.88f),
-                                                topLeft = androidx.compose.ui.geometry.Offset(center.x - radius * 0.42f, center.y - radius),
-                                                size = androidx.compose.ui.geometry.Size(radius * 0.84f, radius * 2f),
-                                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
-                                            )
-                                            drawLine(
-                                                white.copy(alpha = 0.82f),
-                                                androidx.compose.ui.geometry.Offset(center.x - radius, center.y),
-                                                androidx.compose.ui.geometry.Offset(center.x + radius, center.y),
-                                                strokeWidth = 1.dp.toPx()
-                                            )
-                                        }
-                                        Text(
-                                            "F",
-                                            color = white,
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                        Text("Freelance", color = white, style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                                        Text(" Hub", color = androidx.compose.ui.graphics.Color(0xFF65D9FF), style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                                    }
-                                    Text(
-                                        "GLOBAL FREELANCE MARKETPLACE",
-                                        color = androidx.compose.ui.graphics.Color(0xFFB9D8FF),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                        letterSpacing = 1.1.sp
+                                androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(4.dp)) {
+                                    val c = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+                                    val r = size.minDimension * 0.43f
+                                    drawCircle(androidx.compose.ui.graphics.Color(0xFF79DFFF), r, c)
+                                    drawOval(
+                                        white.copy(alpha = 0.9f),
+                                        androidx.compose.ui.geometry.Offset(c.x - r * 0.42f, c.y - r),
+                                        androidx.compose.ui.geometry.Size(r * 0.84f, r * 2f),
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
                                     )
+                                    drawLine(white, androidx.compose.ui.geometry.Offset(c.x-r,c.y), androidx.compose.ui.geometry.Offset(c.x+r,c.y), 1.dp.toPx())
                                 }
-                                IconButton(onClick = { menuExpanded = true }) {
-                                    Icon(Icons.Filled.MoreVert, contentDescription = "Main menu", tint = white)
-                                }
-                                DropdownMenu(
-                                    expanded = menuExpanded,
-                                    onDismissRequest = { menuExpanded = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Account settings") },
-                                        leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                                        onClick = { menuExpanded = false; onOpenSettings() }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Refresh home") },
-                                        leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
-                                        onClick = { menuExpanded = false; reload() }
-                                    )
-                                }
+                                Text("F", color = white, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                        Spacer(Modifier.width(11.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text("Freelance", color = white, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                Text(" Hub", color = androidx.compose.ui.graphics.Color(0xFF78DFFF), style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                             }
                             Text(
-                                "Your work. Your world. Your future.",
-                                color = white,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold
+                                "GLOBAL FREELANCE MARKETPLACE",
+                                color = androidx.compose.ui.graphics.Color(0xFFC7DFFF),
+                                style = MaterialTheme.typography.labelSmall,
+                                letterSpacing = 0.7.sp
                             )
-                            Text(
-                                "A global space to connect, collaborate and grow.",
-                                color = androidx.compose.ui.graphics.Color(0xFFD7E8FF),
-                                style = MaterialTheme.typography.bodyLarge
+                        }
+                        IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Main menu", tint = white)
+                        }
+                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Account settings") },
+                                leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                                onClick = { menuExpanded = false; onOpenSettings() }
                             )
-                            Surface(
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-                                color = white.copy(alpha = 0.15f)
-                            ) {
-                                Text(
-                                    if (role == UserRole.CLIENT) "CLIENT WORKSPACE" else "FREELANCER WORKSPACE",
-                                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
-                                    color = white,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                                )
-                            }
+                            DropdownMenuItem(
+                                text = { Text("Refresh home") },
+                                leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
+                                onClick = { menuExpanded = false; reload() }
+                            )
                         }
                     }
                 }
@@ -2447,23 +2396,13 @@ fun RemoteHomeScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
-                    color = androidx.compose.ui.graphics.Color(0xFF102D55),
-                    shadowElevation = 8.dp
+                    color = androidx.compose.ui.graphics.Color(0xFFF0F5FC),
+                    shadowElevation = 2.dp
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                androidx.compose.ui.graphics.Brush.linearGradient(
-                                    listOf(
-                                        androidx.compose.ui.graphics.Color(0xFF07546B),
-                                        androidx.compose.ui.graphics.Color(0xFF103E78),
-                                        androidx.compose.ui.graphics.Color(0xFF101F50),
-                                        androidx.compose.ui.graphics.Color(0xFF071A38)
-                                    )
-                                )
-                            )
-                            .padding(start = 14.dp, top = 11.dp, bottom = 10.dp, end = 9.dp),
+                            .padding(start = 15.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
                         Column(
@@ -2471,84 +2410,59 @@ fun RemoteHomeScreen(
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text(
-                                "GLOBAL OPPORTUNITIES",
-                                color = androidx.compose.ui.graphics.Color(0xFF78DFFF),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
-                                letterSpacing = 1.2.sp
+                                "WORK WITHOUT BORDERS",
+                                color = androidx.compose.ui.graphics.Color(0xFF246BFD),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                letterSpacing = 0.8.sp
                             )
                             Text(
-                                "Find work.\nBuild your future.",
-                                color = white,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold
+                                "Your next opportunity starts here.",
+                                color = ink,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
                             )
                             Text(
-                                "Connect with opportunities around the world.",
-                                color = androidx.compose.ui.graphics.Color(0xFFD7E8FF),
+                                "Connect with clients and talent worldwide.",
+                                color = muted,
                                 style = MaterialTheme.typography.bodySmall
                             )
                             Button(
                                 onClick = onMatching,
-                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 15.dp, vertical = 6.dp),
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(11.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = blue)
                             ) {
-                                Text(if (role == UserRole.CLIENT) "Explore Talent" else "Explore Jobs")
+                                Text(if (role == UserRole.CLIENT) "Explore Talent" else "Explore Jobs", style = MaterialTheme.typography.labelLarge)
                             }
                         }
-                        androidx.compose.foundation.Canvas(
-                            modifier = Modifier.width(132.dp).height(132.dp)
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .size(92.dp),
+                            contentAlignment = androidx.compose.ui.Alignment.Center
                         ) {
-                            val cx = size.width * 0.57f
-                            val cy = size.height * 0.38f
-                            val globeRadius = size.minDimension * 0.25f
-                            drawCircle(
-                                brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                                    listOf(androidx.compose.ui.graphics.Color(0xFF8DEBFF), androidx.compose.ui.graphics.Color(0xFF2D78E8)),
-                                    center = androidx.compose.ui.geometry.Offset(cx, cy),
-                                    radius = globeRadius * 1.6f
-                                ),
-                                radius = globeRadius,
-                                center = androidx.compose.ui.geometry.Offset(cx, cy)
-                            )
-                            drawCircle(
-                                color = white.copy(alpha = 0.85f),
-                                radius = globeRadius,
-                                center = androidx.compose.ui.geometry.Offset(cx, cy),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2.dp.toPx())
-                            )
-                            drawOval(
-                                color = white.copy(alpha = 0.7f),
-                                topLeft = androidx.compose.ui.geometry.Offset(cx - globeRadius * 0.42f, cy - globeRadius),
-                                size = androidx.compose.ui.geometry.Size(globeRadius * 0.84f, globeRadius * 2),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
-                            )
-                            drawLine(
-                                white.copy(alpha = 0.7f),
-                                androidx.compose.ui.geometry.Offset(cx - globeRadius, cy),
-                                androidx.compose.ui.geometry.Offset(cx + globeRadius, cy),
-                                strokeWidth = 1.dp.toPx()
-                            )
-                            val laptopTop = size.height * 0.58f
-                            drawRoundRect(
-                                color = androidx.compose.ui.graphics.Color(0xFF183B68),
-                                topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.08f, laptopTop),
-                                size = androidx.compose.ui.geometry.Size(size.width * 0.82f, size.height * 0.29f),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(7.dp.toPx())
-                            )
-                            drawRoundRect(
-                                color = androidx.compose.ui.graphics.Color(0xFF9BDFFF),
-                                topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.13f, laptopTop + 4.dp.toPx()),
-                                size = androidx.compose.ui.geometry.Size(size.width * 0.72f, size.height * 0.21f),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
-                            )
-                            drawRoundRect(
-                                color = androidx.compose.ui.graphics.Color(0xFF47749F),
-                                topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.02f, size.height * 0.88f),
-                                size = androidx.compose.ui.geometry.Size(size.width * 0.94f, size.height * 0.055f),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())
-                            )
+                            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                                val c = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.43f)
+                                val r = size.minDimension * 0.36f
+                                drawCircle(
+                                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                                        listOf(androidx.compose.ui.graphics.Color(0xFF8BE5FF), androidx.compose.ui.graphics.Color(0xFF367BEA)),
+                                        center = c,
+                                        radius = r * 1.5f
+                                    ),
+                                    radius = r,
+                                    center = c
+                                )
+                                drawOval(
+                                    white.copy(alpha = 0.95f),
+                                    androidx.compose.ui.geometry.Offset(c.x - r * 0.43f, c.y - r),
+                                    androidx.compose.ui.geometry.Size(r * 0.86f, r * 2f),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx())
+                                )
+                                drawLine(white.copy(alpha = 0.9f), androidx.compose.ui.geometry.Offset(c.x-r,c.y), androidx.compose.ui.geometry.Offset(c.x+r,c.y), 1.dp.toPx())
+                                drawArc(white.copy(alpha = 0.8f), 200f, 140f, false, androidx.compose.ui.geometry.Offset(c.x-r,c.y-r*0.45f).let { androidx.compose.ui.geometry.Rect(it, androidx.compose.ui.geometry.Size(r*2,r*0.9f)) }, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                            }
                         }
                     }
                 }
