@@ -2395,139 +2395,186 @@ fun RemoteHomeScreen(
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-                    color = androidx.compose.ui.graphics.Color(0xFFEAF3FF),
-                    shadowElevation = 7.dp,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFF9CCBFF))
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+                    color = androidx.compose.ui.graphics.Color(0xFF082B59),
+                    shadowElevation = 8.dp,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFB8D9FF))
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
                                 androidx.compose.ui.graphics.Brush.linearGradient(
-                                    listOf(
-                                        androidx.compose.ui.graphics.Color(0xFFF8FBFF),
-                                        androidx.compose.ui.graphics.Color(0xFFE7F2FF),
-                                        androidx.compose.ui.graphics.Color(0xFFD5E9FF)
+                                    colors = listOf(
+                                        androidx.compose.ui.graphics.Color(0xFFF8FCFF),
+                                        androidx.compose.ui.graphics.Color(0xFFE8F4FF),
+                                        androidx.compose.ui.graphics.Color(0xFFD6EAFF)
                                     )
                                 )
                             )
-                            .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            .padding(horizontal = 18.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                         ) {
-                            Text(
-                                "GLOBAL WORK. NO BORDERS.",
-                                color = androidx.compose.ui.graphics.Color(0xFF246BFD),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                letterSpacing = 0.8.sp
-                            )
-                            Text(
-                                "Your next opportunity starts here.",
-                                color = ink,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                            )
-                            Text(
-                                "Connect with clients and talent around the world.",
-                                color = muted,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Button(
-                                onClick = onMatching,
-                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 4.dp),
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(11.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = blue)
-                            ) {
-                                Text(if (role == UserRole.CLIENT) "Explore Talent" else "Explore Jobs", style = MaterialTheme.typography.labelLarge)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Surface(
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                                    color = androidx.compose.ui.graphics.Color(0xFFD7EAFE)
+                                ) {
+                                    Text(
+                                        "✦  GLOBAL OPPORTUNITIES",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        color = androidx.compose.ui.graphics.Color(0xFF1557A6),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        letterSpacing = 0.65.sp
+                                    )
+                                }
+                                Text(
+                                    "Your talent.
+A world of opportunity.",
+                                    color = androidx.compose.ui.graphics.Color(0xFF102B50),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+                                    lineHeight = 29.sp
+                                )
+                                Text(
+                                    "Work with clients and talent across borders.",
+                                    color = androidx.compose.ui.graphics.Color(0xFF526985),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    lineHeight = 18.sp
+                                )
                             }
                         }
                         Box(
                             modifier = Modifier
-                                .padding(start = 6.dp)
-                                .size(width = 136.dp, height = 124.dp),
+                                .fillMaxWidth()
+                                .height(156.dp)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                        listOf(
+                                            androidx.compose.ui.graphics.Color(0xFF0C3975),
+                                            androidx.compose.ui.graphics.Color(0xFF1769B4),
+                                            androidx.compose.ui.graphics.Color(0xFF0A3978)
+                                        )
+                                    )
+                                ),
                             contentAlignment = androidx.compose.ui.Alignment.Center
                         ) {
                             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                                val sx = size.width
-                                val sy = size.height
-                                val globeCenter = androidx.compose.ui.geometry.Offset(sx * 0.52f, sy * 0.29f)
-                                val globeRadius = sy * 0.225f
+                                val w = size.width
+                                val h = size.height
+                                val cx = w * 0.51f
+                                val cy = h * 0.38f
+                                val r = h * 0.29f
+                                // Soft atmospheric glow and orbital paths.
                                 drawCircle(
                                     brush = androidx.compose.ui.graphics.Brush.radialGradient(
                                         listOf(
-                                            androidx.compose.ui.graphics.Color(0xFFBDF6FF),
-                                            androidx.compose.ui.graphics.Color(0xFF4CB8F0),
-                                            androidx.compose.ui.graphics.Color(0xFF1554B8)
+                                            androidx.compose.ui.graphics.Color(0x887CEBFF),
+                                            androidx.compose.ui.graphics.Color(0x2275CFFF),
+                                            androidx.compose.ui.graphics.Color.Transparent
                                         ),
-                                        center = androidx.compose.ui.geometry.Offset(globeCenter.x - globeRadius*.28f, globeCenter.y - globeRadius*.35f),
-                                        radius = globeRadius*1.8f
+                                        center = androidx.compose.ui.geometry.Offset(cx, cy),
+                                        radius = r * 2.35f
                                     ),
-                                    radius = globeRadius,
-                                    center = globeCenter
+                                    radius = r * 2.35f,
+                                    center = androidx.compose.ui.geometry.Offset(cx, cy)
                                 )
-                                // Recognizable simplified continents on the globe.
-                                val land = androidx.compose.ui.graphics.Color(0xFFB8F4DC)
-                                val continent = androidx.compose.ui.graphics.Path().apply {
-                                    moveTo(globeCenter.x-globeRadius*.72f, globeCenter.y-globeRadius*.24f)
-                                    lineTo(globeCenter.x-globeRadius*.43f, globeCenter.y-globeRadius*.62f)
-                                    lineTo(globeCenter.x-globeRadius*.05f, globeCenter.y-globeRadius*.48f)
-                                    lineTo(globeCenter.x-globeRadius*.18f, globeCenter.y-globeRadius*.08f)
-                                    lineTo(globeCenter.x-globeRadius*.48f, globeCenter.y+globeRadius*.08f)
-                                    lineTo(globeCenter.x-globeRadius*.56f, globeCenter.y+globeRadius*.52f)
-                                    lineTo(globeCenter.x-globeRadius*.78f, globeCenter.y+globeRadius*.18f)
-                                    close()
-                                }
-                                drawPath(continent, land)
-                                val asia = androidx.compose.ui.graphics.Path().apply {
-                                    moveTo(globeCenter.x+globeRadius*.05f, globeCenter.y-globeRadius*.48f)
-                                    lineTo(globeCenter.x+globeRadius*.62f, globeCenter.y-globeRadius*.38f)
-                                    lineTo(globeCenter.x+globeRadius*.78f, globeCenter.y-globeRadius*.02f)
-                                    lineTo(globeCenter.x+globeRadius*.42f, globeCenter.y+globeRadius*.12f)
-                                    lineTo(globeCenter.x+globeRadius*.12f, globeCenter.y-globeRadius*.10f)
-                                    close()
-                                }
-                                drawPath(asia, land)
                                 drawOval(
-                                    white.copy(alpha = 0.9f),
-                                    androidx.compose.ui.geometry.Offset(globeCenter.x - globeRadius * 0.42f, globeCenter.y - globeRadius),
-                                    androidx.compose.ui.geometry.Size(globeRadius * 0.84f, globeRadius * 2f),
-                                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
+                                    color = androidx.compose.ui.graphics.Color(0x8879DFFF),
+                                    topLeft = androidx.compose.ui.geometry.Offset(cx - r * 1.72f, cy - r * 0.53f),
+                                    size = androidx.compose.ui.geometry.Size(r * 3.44f, r * 1.12f),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2.dp.toPx())
+                                )
+                                drawCircle(
+                                    brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                                        listOf(
+                                            androidx.compose.ui.graphics.Color(0xFFBDF7FF),
+                                            androidx.compose.ui.graphics.Color(0xFF43B9F1),
+                                            androidx.compose.ui.graphics.Color(0xFF1554A9)
+                                        )
+                                    ),
+                                    radius = r,
+                                    center = androidx.compose.ui.geometry.Offset(cx, cy)
+                                )
+                                val land = androidx.compose.ui.graphics.Color(0xFFB9F1D9)
+                                val americas = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(cx-r*.73f,cy-r*.34f); lineTo(cx-r*.39f,cy-r*.69f)
+                                    lineTo(cx-r*.08f,cy-r*.48f); lineTo(cx-r*.21f,cy-r*.10f)
+                                    lineTo(cx-r*.48f,cy+r*.08f); lineTo(cx-r*.53f,cy+r*.58f)
+                                    lineTo(cx-r*.77f,cy+r*.22f); close()
+                                }
+                                val eurasia = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(cx+r*.05f,cy-r*.57f); lineTo(cx+r*.48f,cy-r*.66f)
+                                    lineTo(cx+r*.82f,cy-r*.26f); lineTo(cx+r*.66f,cy+r*.05f)
+                                    lineTo(cx+r*.31f,cy+r*.17f); lineTo(cx+r*.08f,cy-r*.10f); close()
+                                }
+                                drawPath(americas,land); drawPath(eurasia,land)
+                                drawOval(
+                                    color = androidx.compose.ui.graphics.Color.White.copy(alpha=.7f),
+                                    topLeft = androidx.compose.ui.geometry.Offset(cx-r*.36f,cy-r),
+                                    size = androidx.compose.ui.geometry.Size(r*.72f,r*2),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width=1.dp.toPx())
                                 )
                                 drawLine(
-                                    white.copy(alpha = 0.85f),
-                                    androidx.compose.ui.geometry.Offset(globeCenter.x - globeRadius, globeCenter.y),
-                                    androidx.compose.ui.geometry.Offset(globeCenter.x + globeRadius, globeCenter.y),
+                                    androidx.compose.ui.graphics.Color.White.copy(alpha=.65f),
+                                    androidx.compose.ui.geometry.Offset(cx-r,cy),
+                                    androidx.compose.ui.geometry.Offset(cx+r,cy),
                                     1.dp.toPx()
                                 )
-                                val screenLeft = sx * 0.12f
-                                val screenTop = sy * 0.54f
-                                val screenWidth = sx * 0.76f
-                                val screenHeight = sy * 0.31f
+                                // Laptop silhouette in the foreground.
+                                val lx=w*.30f; val ly=h*.67f; val lw=w*.40f; val lh=h*.22f
                                 drawRoundRect(
-                                    color = androidx.compose.ui.graphics.Color(0xFF17345E),
-                                    topLeft = androidx.compose.ui.geometry.Offset(screenLeft, screenTop),
-                                    size = androidx.compose.ui.geometry.Size(screenWidth, screenHeight),
-                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())
+                                    color=androidx.compose.ui.graphics.Color(0xFF071B35),
+                                    topLeft=androidx.compose.ui.geometry.Offset(lx,ly),
+                                    size=androidx.compose.ui.geometry.Size(lw,lh),
+                                    cornerRadius=androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())
                                 )
                                 drawRoundRect(
-                                    brush = androidx.compose.ui.graphics.Brush.linearGradient(
-                                        listOf(androidx.compose.ui.graphics.Color(0xFF8BE7FF), androidx.compose.ui.graphics.Color(0xFF4A9DEB))
+                                    brush=androidx.compose.ui.graphics.Brush.linearGradient(
+                                        listOf(androidx.compose.ui.graphics.Color(0xFF8DEBFF),androidx.compose.ui.graphics.Color(0xFF398CE0))
                                     ),
-                                    topLeft = androidx.compose.ui.geometry.Offset(screenLeft + 3.dp.toPx(), screenTop + 3.dp.toPx()),
-                                    size = androidx.compose.ui.geometry.Size(screenWidth - 6.dp.toPx(), screenHeight - 7.dp.toPx()),
-                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
+                                    topLeft=androidx.compose.ui.geometry.Offset(lx+3.dp.toPx(),ly+3.dp.toPx()),
+                                    size=androidx.compose.ui.geometry.Size(lw-6.dp.toPx(),lh-6.dp.toPx()),
+                                    cornerRadius=androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())
                                 )
-                                drawRoundRect(
-                                    color = androidx.compose.ui.graphics.Color(0xFF526F98),
-                                    topLeft = androidx.compose.ui.geometry.Offset(sx * 0.04f, sy * 0.87f),
-                                    size = androidx.compose.ui.geometry.Size(sx * 0.92f, sy * 0.075f),
-                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
+                                drawPath(
+                                    androidx.compose.ui.graphics.Path().apply {
+                                        moveTo(w*.25f,h*.91f); lineTo(w*.75f,h*.91f)
+                                        lineTo(w*.70f,h*.95f); lineTo(w*.30f,h*.95f); close()
+                                    },
+                                    color=androidx.compose.ui.graphics.Color(0xFFB8D8F5)
                                 )
+                                // Small connected-world lights.
+                                listOf(.12f to .27f,.85f to .25f,.17f to .68f,.83f to .64f).forEach { p ->
+                                    drawCircle(androidx.compose.ui.graphics.Color(0xFF8AF1FF),3.dp.toPx(),androidx.compose.ui.geometry.Offset(w*p.first,h*p.second))
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "One platform. Worldwide possibilities.",
+                                color = androidx.compose.ui.graphics.Color(0xFF526985),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            Button(
+                                onClick = onMatching,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = blue)
+                            ) {
+                                Text(if (role == UserRole.CLIENT) "Explore Talent" else "Explore Jobs")
+                                Spacer(Modifier.width(4.dp))
+                                Icon(Icons.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
