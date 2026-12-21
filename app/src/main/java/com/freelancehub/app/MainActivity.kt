@@ -2102,7 +2102,7 @@ Scaffold(bottomBar={
             showWorkChecker->WorkCheckerScreen({showWorkChecker=false})
             showProjectAnalysis->ProjectAnalysisScreen({showProjectAnalysis=false})
             showMatching->RemoteJobMatchingScreen(remoteMarketplace,remoteAccount,{showMatching=false})
-            showFreelancerAnalysis->RemoteFreelancerAnalysisScreen(remoteAccount,{showFreelancerAnalysis=false})
+            showFreelancerAnalysis->RemoteFreelancerAnalysisScreen(remoteAccount,role,{showFreelancerAnalysis=false},{showFreelancerAnalysis=false;editing=true})
             showSettings->RemoteSettingsScreen(remoteAccount,auth,{showSettings=false})
             editing->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{editing=false},{logout()},cacheRepo=repo)
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
@@ -2520,6 +2520,13 @@ fun RemoteHomeScreen(
                         ) {
                             Text("Analyze My Project")
                         }
+                        OutlinedButton(
+                            onClick = onFreelancerAnalysis,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                        ) {
+                            Text("Analyze My Profile")
+                        }
                     } else {
                         Button(
                             onClick = onWorkCheck,
@@ -2536,7 +2543,7 @@ fun RemoteHomeScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
                         ) {
-                            Text("Analyze My Freelancer Profile")
+                            Text("Analyze My Profile")
                         }
                     }
 
@@ -6295,20 +6302,118 @@ private fun rankRemoteJobs(profile:RemoteAccount, jobs:List<RemoteJob>):List<Rem
     }.sortedWith(compareByDescending<RemoteJobMatch>{it.score}.thenBy{it.job.title}).take(10)
 }
 
-@Composable fun RemoteFreelancerAnalysisScreen(account:RemoteAccountRepository,back:()->Unit){
-    var profile by remember{mutableStateOf<RemoteAccount?>(null)}
-    var error by remember{mutableStateOf("")}
-    val scope=rememberCoroutineScope()
-    LaunchedEffect(Unit){
-        scope.launch(Dispatchers.IO){
-            val result=runCatching{account.currentUser()}
-            withContext(Dispatchers.Main){
-                result.onSuccess{profile=it}.onFailure{error=it.message?:"Unable to load profile."}
+@Composable
+fun RemoteFreelancerAnalysisScreen(
+    account: RemoteAccountRepository,
+    role: UserRole,
+    back: () -> Unit,
+    editProfile: () -> Unit
+) {
+    var profile by remember { mutableStateOf<RemoteAccount?>(null) }
+    var error by remember { mutableStateOf("") }
+    var refreshing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun analyze() {
+        refreshing = true
+        error = ""
+        scope.launch(Dispatchers.IO) {
+            val result = runCatching { account.currentUser() }
+            withContext(Dispatchers.Main) {
+                result.onSuccess { profile = it }
+                    .onFailure { error = it.message ?: "Unable to load profile." }
+                refreshing = false
             }
         }
     }
-    LazyColumn(Modifier.fillMaxSize().padding(20.dp)){
-        item{Text("Freelancer Profile Analysis",style=MaterialTheme.typography.headlineSmall);if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error);val p=profile;if(p==null){CircularProgressIndicator()}else{val skills=parseTokens(p.skills);val caps=parseTokens(p.capabilities);Text("Account: ${p.displayName}");Text("Skills: ${if(skills.isEmpty())"Not configured" else skills.joinToString(", ")}");Text("Capabilities: ${if(caps.isEmpty())"Not configured" else caps.joinToString(", ")}");if(skills.isEmpty()||caps.isEmpty())Text("Complete your profile with specific skills and capabilities.",color=MaterialTheme.colorScheme.error) else Text("Profile has ${skills.size} declared skill(s) and ${caps.size} capability item(s). Keep these current for better matching.")};Spacer(Modifier.height(12.dp));TextButton(onClick=back){Text("Back")}}
+
+    LaunchedEffect(role) { analyze() }
+    val p = profile
+    val freelancer = role == UserRole.FREELANCER
+    val checks = if (p == null) emptyList() else buildList {
+        add("Full name" to (p.displayName.trim().length >= 2))
+        add("Profile photo" to !p.photoPath.isNullOrBlank())
+        add("Cover photo" to !p.coverPhotoUrl.isNullOrBlank())
+        add("About / introduction" to (p.bio.trim().length >= 40))
+        add((if (freelancer) "Services you offer" else "Services or project needs") to p.capabilities.isNotBlank())
+        add((if (freelancer) "Skills" else "Relevant skills or project area") to p.skills.isNotBlank())
+    }
+    val completed = checks.count { it.second }
+    val score = if (checks.isEmpty()) 0 else completed * 100 / checks.size
+
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Text(
+                if (freelancer) "Freelancer Profile Analysis" else "Client Profile Analysis",
+                style = MaterialTheme.typography.headlineSmall,
+                color = androidx.compose.ui.graphics.Color(0xFF102A56),
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+            )
+            Text(
+                "A checklist based on your saved profile information. No AI is used.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (error.isNotBlank()) item { Text(error, color = MaterialTheme.colorScheme.error) }
+        if (p == null) {
+            item {
+                if (refreshing) CircularProgressIndicator()
+                else Text("Profile information is not available yet.")
+            }
+        } else {
+            item {
+                ElevatedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(p.displayName.ifBlank { "Your profile" }, style = MaterialTheme.typography.titleLarge)
+                        Text(if (freelancer) "Freelancer" else "Client", color = MaterialTheme.colorScheme.primary)
+                        Text("$completed of ${checks.size} profile checks completed")
+                        LinearProgressIndicator(progress = { score / 100f }, modifier = Modifier.fillMaxWidth())
+                        Text("Profile completeness: $score%", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+            item { Text("Profile checklist", style = MaterialTheme.typography.titleLarge) }
+            items(checks) { check ->
+                Surface(
+                    Modifier.fillMaxWidth(),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                    color = if (check.second) androidx.compose.ui.graphics.Color(0xFFE8F6EF) else androidx.compose.ui.graphics.Color(0xFFFFF4E5)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Icon(
+                            if (check.second) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
+                            contentDescription = null,
+                            tint = if (check.second) androidx.compose.ui.graphics.Color(0xFF168052) else androidx.compose.ui.graphics.Color(0xFFB66A12)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(check.first, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                            Text(if (check.second) "Completed" else "Needs attention", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            item {
+                Text(
+                    if (checks.all { it.second }) "Your key profile sections are complete. Keep your information accurate and up to date."
+                    else "Complete the items marked Needs attention. A clear introduction and relevant details help others understand your profile.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            item {
+                Button(onClick = editProfile, modifier = Modifier.fillMaxWidth()) { Text("Edit My Profile") }
+                OutlinedButton(onClick = { analyze() }, enabled = !refreshing, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Re-analyze Profile")
+                }
+                TextButton(onClick = back, modifier = Modifier.fillMaxWidth()) { Text("Back") }
+            }
+        }
     }
 }
 
