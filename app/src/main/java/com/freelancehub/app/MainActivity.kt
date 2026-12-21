@@ -2359,7 +2359,15 @@ fun RemoteHomeScreen(
                                     )
                                     drawLine(white, androidx.compose.ui.geometry.Offset(c.x-r,c.y), androidx.compose.ui.geometry.Offset(c.x+r,c.y), 1.dp.toPx())
                                 }
-                                Text("F", color = white, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                                Column(
+                                    modifier = Modifier.padding(start = 1.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    horizontalAlignment = androidx.compose.ui.Alignment.Start
+                                ) {
+                                    Box(Modifier.width(22.dp).height(6.dp).background(white, androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 5.dp, bottomEnd = 2.dp)))
+                                    Box(Modifier.width(17.dp).height(6.dp).background(white, androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 5.dp, bottomEnd = 2.dp)))
+                                    Box(Modifier.width(11.dp).height(6.dp).background(androidx.compose.ui.graphics.Color(0xFF37D5F4), androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 5.dp, bottomEnd = 2.dp)))
+                                }
                             }
                         }
                         Spacer(Modifier.width(11.dp))
@@ -2396,12 +2404,22 @@ fun RemoteHomeScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
-                    color = androidx.compose.ui.graphics.Color(0xFFF0F5FC),
-                    shadowElevation = 2.dp
+                    color = androidx.compose.ui.graphics.Color(0xFFEAF3FF),
+                    shadowElevation = 4.dp,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFBBD7FF))
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .background(
+                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                    listOf(
+                                        androidx.compose.ui.graphics.Color(0xFFF8FBFF),
+                                        androidx.compose.ui.graphics.Color(0xFFE7F2FF),
+                                        androidx.compose.ui.graphics.Color(0xFFD5E9FF)
+                                    )
+                                )
+                            )
                             .padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
@@ -2439,7 +2457,7 @@ fun RemoteHomeScreen(
                         Box(
                             modifier = Modifier
                                 .padding(start = 6.dp)
-                                .size(width = 104.dp, height = 84.dp),
+                                .size(width = 112.dp, height = 90.dp),
                             contentAlignment = androidx.compose.ui.Alignment.Center
                         ) {
                             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
