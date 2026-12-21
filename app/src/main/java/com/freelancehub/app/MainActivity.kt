@@ -2336,7 +2336,7 @@ fun RemoteHomeScreen(
                                     )
                                 )
                             )
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 13.dp, vertical = 10.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
                         Surface(
@@ -2344,7 +2344,7 @@ fun RemoteHomeScreen(
                             color = androidx.compose.ui.graphics.Color(0xFF2C6DB5)
                         ) {
                             Box(
-                                modifier = Modifier.size(43.dp),
+                                modifier = Modifier.size(40.dp),
                                 contentAlignment = androidx.compose.ui.Alignment.Center
                             ) {
                                 androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(4.dp)) {
@@ -2402,12 +2402,12 @@ fun RemoteHomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 15.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                            .padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 "WORK WITHOUT BORDERS",
@@ -2417,7 +2417,7 @@ fun RemoteHomeScreen(
                                 letterSpacing = 0.8.sp
                             )
                             Text(
-                                "Your next opportunity starts here.",
+                                "Your next opportunity.",
                                 color = ink,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
@@ -2429,7 +2429,7 @@ fun RemoteHomeScreen(
                             )
                             Button(
                                 onClick = onMatching,
-                                contentPadding = PaddingValues(horizontal = 15.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 4.dp),
                                 shape = androidx.compose.foundation.shape.RoundedCornerShape(11.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = blue)
                             ) {
@@ -2439,7 +2439,7 @@ fun RemoteHomeScreen(
                         Box(
                             modifier = Modifier
                                 .padding(start = 6.dp)
-                                .size(width = 116.dp, height = 94.dp),
+                                .size(width = 104.dp, height = 84.dp),
                             contentAlignment = androidx.compose.ui.Alignment.Center
                         ) {
                             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
