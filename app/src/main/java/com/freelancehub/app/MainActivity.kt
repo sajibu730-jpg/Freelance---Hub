@@ -2346,16 +2346,43 @@ fun RemoteHomeScreen(
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                             ) {
                                 Surface(
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(15.dp),
-                                    color = androidx.compose.ui.graphics.Color(0xFF65D9FF).copy(alpha = 0.16f)
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                                    color = androidx.compose.ui.graphics.Color(0xFF65D9FF).copy(alpha = 0.14f)
                                 ) {
-                                    Text(
-                                        "F",
-                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp),
-                                        color = androidx.compose.ui.graphics.Color(0xFF65D9FF),
-                                        style = MaterialTheme.typography.headlineLarge,
-                                        fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold
-                                    )
+                                    Box(
+                                        modifier = Modifier.size(48.dp),
+                                        contentAlignment = androidx.compose.ui.Alignment.Center
+                                    ) {
+                                        androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(4.dp)) {
+                                            val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+                                            val radius = size.minDimension * 0.43f
+                                            drawCircle(
+                                                brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                                                    listOf(androidx.compose.ui.graphics.Color(0xFF8DEBFF), androidx.compose.ui.graphics.Color(0xFF246BFD))
+                                                ),
+                                                radius = radius,
+                                                center = center
+                                            )
+                                            drawOval(
+                                                color = white.copy(alpha = 0.88f),
+                                                topLeft = androidx.compose.ui.geometry.Offset(center.x - radius * 0.42f, center.y - radius),
+                                                size = androidx.compose.ui.geometry.Size(radius * 0.84f, radius * 2f),
+                                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+                                            )
+                                            drawLine(
+                                                white.copy(alpha = 0.82f),
+                                                androidx.compose.ui.geometry.Offset(center.x - radius, center.y),
+                                                androidx.compose.ui.geometry.Offset(center.x + radius, center.y),
+                                                strokeWidth = 1.dp.toPx()
+                                            )
+                                        }
+                                        Text(
+                                            "F",
+                                            color = white,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold
+                                        )
+                                    }
                                 }
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -2471,7 +2498,7 @@ fun RemoteHomeScreen(
                             }
                         }
                         androidx.compose.foundation.Canvas(
-                            modifier = Modifier.width(88.dp).height(88.dp)
+                            modifier = Modifier.width(132.dp).height(132.dp)
                         ) {
                             val cx = size.width * 0.57f
                             val cy = size.height * 0.38f
