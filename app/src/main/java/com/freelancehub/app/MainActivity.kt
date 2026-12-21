@@ -2347,26 +2347,18 @@ fun RemoteHomeScreen(
                                 modifier = Modifier.size(40.dp),
                                 contentAlignment = androidx.compose.ui.Alignment.Center
                             ) {
-                                androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(4.dp)) {
+                                androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(5.dp)) {
                                     val c = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
-                                    val r = size.minDimension * 0.43f
-                                    drawCircle(androidx.compose.ui.graphics.Color(0xFF79DFFF), r, c)
-                                    drawOval(
-                                        white.copy(alpha = 0.9f),
-                                        androidx.compose.ui.geometry.Offset(c.x - r * 0.42f, c.y - r),
-                                        androidx.compose.ui.geometry.Size(r * 0.84f, r * 2f),
-                                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
-                                    )
-                                    drawLine(white, androidx.compose.ui.geometry.Offset(c.x-r,c.y), androidx.compose.ui.geometry.Offset(c.x+r,c.y), 1.dp.toPx())
-                                }
-                                Column(
-                                    modifier = Modifier.padding(start = 1.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                    horizontalAlignment = androidx.compose.ui.Alignment.Start
-                                ) {
-                                    Box(Modifier.width(22.dp).height(6.dp).background(white, androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 5.dp, bottomEnd = 2.dp)))
-                                    Box(Modifier.width(17.dp).height(6.dp).background(white, androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 5.dp, bottomEnd = 2.dp)))
-                                    Box(Modifier.width(11.dp).height(6.dp).background(androidx.compose.ui.graphics.Color(0xFF37D5F4), androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 5.dp, bottomEnd = 2.dp)))
+                                    val w = size.width
+                                    val h = size.height
+                                    val bar = androidx.compose.ui.graphics.Color.White
+                                    val cyan = androidx.compose.ui.graphics.Color(0xFF48E0FF)
+                                    val cap = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                                    // A crisp, unmistakable F lettermark; no globe behind the letter.
+                                    drawLine(bar, androidx.compose.ui.geometry.Offset(w*.23f,h*.18f), androidx.compose.ui.geometry.Offset(w*.23f,h*.82f), 5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+                                    drawLine(bar, androidx.compose.ui.geometry.Offset(w*.25f,h*.20f), androidx.compose.ui.geometry.Offset(w*.78f,h*.20f), 5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+                                    drawLine(cyan, androidx.compose.ui.geometry.Offset(w*.25f,h*.49f), androidx.compose.ui.geometry.Offset(w*.65f,h*.49f), 5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+                                    drawCircle(cyan, 1.8.dp.toPx(), androidx.compose.ui.geometry.Offset(w*.79f,h*.78f))
                                 }
                             }
                         }
@@ -2457,27 +2449,49 @@ fun RemoteHomeScreen(
                         Box(
                             modifier = Modifier
                                 .padding(start = 6.dp)
-                                .size(width = 112.dp, height = 90.dp),
+                                .size(width = 124.dp, height = 100.dp),
                             contentAlignment = androidx.compose.ui.Alignment.Center
                         ) {
                             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
                                 val sx = size.width
                                 val sy = size.height
                                 val globeCenter = androidx.compose.ui.geometry.Offset(sx * 0.52f, sy * 0.29f)
-                                val globeRadius = sy * 0.245f
+                                val globeRadius = sy * 0.225f
                                 drawCircle(
-                                    brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
                                         listOf(
-                                            androidx.compose.ui.graphics.Color(0xFFB8F1FF),
-                                            androidx.compose.ui.graphics.Color(0xFF43A7E8),
-                                            androidx.compose.ui.graphics.Color(0xFF2463C9)
+                                            androidx.compose.ui.graphics.Color(0xFFBDF6FF),
+                                            androidx.compose.ui.graphics.Color(0xFF4CB8F0),
+                                            androidx.compose.ui.graphics.Color(0xFF1554B8)
                                         ),
-                                        start = androidx.compose.ui.geometry.Offset(globeCenter.x - globeRadius, globeCenter.y - globeRadius),
-                                        end = androidx.compose.ui.geometry.Offset(globeCenter.x + globeRadius, globeCenter.y + globeRadius)
+                                        center = androidx.compose.ui.geometry.Offset(globeCenter.x - globeRadius*.28f, globeCenter.y - globeRadius*.35f),
+                                        radius = globeRadius*1.8f
                                     ),
                                     radius = globeRadius,
                                     center = globeCenter
                                 )
+                                // Recognizable simplified continents on the globe.
+                                val land = androidx.compose.ui.graphics.Color(0xFFB8F4DC)
+                                val continent = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(globeCenter.x-globeRadius*.72f, globeCenter.y-globeRadius*.24f)
+                                    lineTo(globeCenter.x-globeRadius*.43f, globeCenter.y-globeRadius*.62f)
+                                    lineTo(globeCenter.x-globeRadius*.05f, globeCenter.y-globeRadius*.48f)
+                                    lineTo(globeCenter.x-globeRadius*.18f, globeCenter.y-globeRadius*.08f)
+                                    lineTo(globeCenter.x-globeRadius*.48f, globeCenter.y+globeRadius*.08f)
+                                    lineTo(globeCenter.x-globeRadius*.56f, globeCenter.y+globeRadius*.52f)
+                                    lineTo(globeCenter.x-globeRadius*.78f, globeCenter.y+globeRadius*.18f)
+                                    close()
+                                }
+                                drawPath(continent, land)
+                                val asia = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(globeCenter.x+globeRadius*.05f, globeCenter.y-globeRadius*.48f)
+                                    lineTo(globeCenter.x+globeRadius*.62f, globeCenter.y-globeRadius*.38f)
+                                    lineTo(globeCenter.x+globeRadius*.78f, globeCenter.y-globeRadius*.02f)
+                                    lineTo(globeCenter.x+globeRadius*.42f, globeCenter.y+globeRadius*.12f)
+                                    lineTo(globeCenter.x+globeRadius*.12f, globeCenter.y-globeRadius*.10f)
+                                    close()
+                                }
+                                drawPath(asia, land)
                                 drawOval(
                                     white.copy(alpha = 0.9f),
                                     androidx.compose.ui.geometry.Offset(globeCenter.x - globeRadius * 0.42f, globeCenter.y - globeRadius),
