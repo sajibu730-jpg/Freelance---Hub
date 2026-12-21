@@ -2461,7 +2461,6 @@ fun RemoteHomeScreen(
                                     style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx())
                                 )
                                 drawLine(white.copy(alpha = 0.9f), androidx.compose.ui.geometry.Offset(c.x-r,c.y), androidx.compose.ui.geometry.Offset(c.x+r,c.y), 1.dp.toPx())
-                                drawArc(white.copy(alpha = 0.8f), 200f, 140f, false, androidx.compose.ui.geometry.Offset(c.x-r,c.y-r*0.45f).let { androidx.compose.ui.geometry.Rect(it, androidx.compose.ui.geometry.Size(r*2,r*0.9f)) }, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
                             }
                         }
                     }
