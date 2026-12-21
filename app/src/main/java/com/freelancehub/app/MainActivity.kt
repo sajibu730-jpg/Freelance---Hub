@@ -2434,8 +2434,7 @@ fun RemoteHomeScreen(
                                     )
                                 }
                                 Text(
-                                    "Your talent.
-A world of opportunity.",
+                                    "Your talent.\nA world of opportunity.",
                                     color = androidx.compose.ui.graphics.Color(0xFF102B50),
                                     style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
