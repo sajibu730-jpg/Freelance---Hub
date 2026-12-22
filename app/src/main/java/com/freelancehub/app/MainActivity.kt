@@ -3636,6 +3636,16 @@ fun RemoteCommunicationScreen(
     var inboxPreferenceBusy by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var selectedContract by remember { mutableStateOf<RemoteContract?>(null) }
+    data class ChatTimelineEntry(
+        val sortTime: Long,
+        val message: RemoteMessage? = null,
+        val call: InAppCallRepository.CallSession? = null
+    )
+    fun timelineTimestamp(value: String): Long = runCatching {
+        java.time.OffsetDateTime.parse(value).toInstant().toEpochMilli()
+    }.getOrElse {
+        runCatching { java.time.Instant.parse(value).toEpochMilli() }.getOrDefault(0L)
+    }
     var callSessions by remember { mutableStateOf<List<InAppCallRepository.CallSession>>(emptyList()) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     val messageLanguagePreferences = remember {
@@ -4367,13 +4377,24 @@ fun RemoteCommunicationScreen(
                 }
             }
             val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
+            val timelineEntries = remember(messages, callSessions) {
+                (messages.map { message ->
+                    ChatTimelineEntry(timelineTimestamp(message.createdAt), message = message)
+                } + callSessions.map { call ->
+                    ChatTimelineEntry(timelineTimestamp(call.createdAt), call = call)
+                }).sortedWith(compareBy<ChatTimelineEntry> { it.sortTime }.thenBy {
+                    it.message?.id ?: it.call?.id.orEmpty()
+                })
+            }
             LazyColumn(
                 state = messageListState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(messages, key = { it.id }) { message ->
+                items(timelineEntries, key = { entry -> entry.message?.id ?: "call-" + entry.call!!.id }) { entry ->
+                    if (entry.message != null) {
+                    val message = entry.message
                     val messageIndex = messages.indexOfFirst { it.id == message.id }
                     val showTime = messageIndex == 0 || (
                         messageIndex > 0 && runCatching {
@@ -4504,8 +4525,9 @@ fun RemoteCommunicationScreen(
                         }
                     }
                     }
-                }
-                items(callSessions, key = { "call-" + it.id }) { call ->
+                    } else {
+                        val call = entry.call!!
+
                     val outgoing = call.callerId == myUserId
                     val mediaLabel = if (call.mediaType == "video") "Video call" else "Audio call"
                     val statusLabel = when (call.status.lowercase()) {
@@ -4561,6 +4583,7 @@ fun RemoteCommunicationScreen(
                             }
                         }
                         }
+                    }
                     }
                 }
             }
