@@ -1,0 +1,54 @@
+name: ARMv7 APK Build
+
+on:
+  push:
+    branches:
+      - build/armv7-call-icons-2026-12-22
+
+permissions:
+  contents: read
+
+jobs:
+  build-armv7:
+    name: Build and verify ARMv7 APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build ARMv7-only APK
+        env:
+          FREELANCE_HUB_API_URL: https://imffbmwdlenhmhxopwoq.supabase.co
+          FREELANCE_HUB_PROJECT_ID: imffbmwdlenhmhxopwoq
+          FREELANCE_HUB_SUPABASE_ANON_KEY: ${{ secrets.FREELANCE_HUB_SUPABASE_ANON_KEY }}
+        run: gradle assembleDebug -Parmv7Only=true --stacktrace
+
+      - name: Verify APK integrity and ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          unzip -t "$APK"
+          ABIS="$(unzip -Z1 "$APK" | awk -F/ '$1 == "lib" && NF >= 3 {print $2}' | sort -u)"
+          echo "Detected ABIs:"
+          printf '%s\\n' "$ABIS"
+          test "$ABIS" = "armeabi-v7a"
+          echo "APK bytes: $(stat -c%s "$APK")"
+
+      - name: Upload ARMv7 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Freelance-Hub-ARMv7-call-icons-2026-12-22
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 90
