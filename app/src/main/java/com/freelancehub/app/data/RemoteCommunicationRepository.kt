@@ -178,13 +178,23 @@ class RemoteCommunicationRepository(
         requireUuid(conversationId)
         require(limit in 1..50)
         val token = requireAccessToken()
-        val path = "/rest/v1/messages?select=id,conversation_id,sender_id,body,read_at,created_at,edited_at,deleted_at,reply_to_message_id,message_reactions(emoji,user_id),message_attachments(id,file_name,mime_type,size_bytes,storage_path,created_at)" +
-            "&conversation_id=eq.$conversationId&order=created_at.desc,id.desc&limit=$limit"
-        val rows = JSONArray(String(
-            client.readJsonResponse(client.openGet(path, token)),
-            StandardCharsets.UTF_8
-        ))
-        return (0 until rows.length()).map { parseMessage(rows.getJSONObject(it)) }.asReversed()
+        val basePath = "/rest/v1/messages?select=id,conversation_id,sender_id,body,read_at,created_at,edited_at,deleted_at,reply_to_message_id,message_reactions(emoji,user_id),message_attachments(id,file_name,mime_type,size_bytes,storage_path,created_at)" +
+            "&conversation_id=eq.$conversationId&order=created_at.desc,id.desc"
+        val newestFirst = mutableListOf<RemoteMessage>()
+        var offset = 0
+        while (true) {
+            val path = "$basePath&limit=$limit&offset=$offset"
+            val rows = JSONArray(String(
+                client.readJsonResponse(client.openGet(path, token)),
+                StandardCharsets.UTF_8
+            ))
+            for (index in 0 until rows.length()) {
+                newestFirst += parseMessage(rows.getJSONObject(index))
+            }
+            if (rows.length() < limit) break
+            offset += rows.length()
+        }
+        return newestFirst.asReversed()
     }
 
     fun listConversationAttachments(conversationId: String): List<RemoteMessageAttachment> {
