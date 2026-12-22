@@ -4499,7 +4499,6 @@ fun RemoteCommunicationScreen(
                     }
                     }
                 }
-            }
                 items(callSessions, key = { "call-" + it.id }) { call ->
                     val outgoing = call.callerId == myUserId
                     val mediaLabel = if (call.mediaType == "video") "Video call" else "Audio call"
@@ -4547,6 +4546,7 @@ fun RemoteCommunicationScreen(
                         }
                     }
                 }
+            }
             val canReply = role != UserRole.FREELANCER || clientFirstMessageSent
             if (!canReply) {
                 Text(
