@@ -2142,16 +2142,9 @@ Scaffold(bottomBar={
 
 @Composable
 fun RemoteHomeScreen(
-    marketplace: RemoteMarketplaceRepository,
-    account: RemoteAccountRepository,
-    role: UserRole,
-    onWorkCheck: () -> Unit,
-    onProjectAnalysis: () -> Unit,
-    onMatching: () -> Unit,
-    onFreelancerAnalysis: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onLogout: () -> Unit,
-    onPostJob: () -> Unit
+    marketplace: RemoteMarketplaceRepository, account: RemoteAccountRepository, role: UserRole,
+    onWorkCheck: () -> Unit, onProjectAnalysis: () -> Unit, onMatching: () -> Unit,
+    onFreelancerAnalysis: () -> Unit, onOpenSettings: () -> Unit, onLogout: () -> Unit, onPostJob: () -> Unit
 ) {
     var me by remember { mutableStateOf<RemoteAccount?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -2159,491 +2152,204 @@ fun RemoteHomeScreen(
     var error by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
-
     fun reload() {
-        loading = true
-        error = ""
+        loading = true; error = ""
         scope.launch(Dispatchers.IO) {
             val accountResult = runCatching { account.currentUser() }
             val jobsResult = runCatching { marketplace.listJobs(50) }
             withContext(Dispatchers.Main) {
-                accountResult.onSuccess { me = it }
-                    .onFailure {
-                        error = it.message ?: "Unable to load account."
-                    }
-                jobsResult.onSuccess { jobs = it }
-                    .onFailure {
-                        error = it.message ?: "Unable to load jobs."
-                    }
+                accountResult.onSuccess { me = it }.onFailure { error = it.message ?: "Unable to load account." }
+                jobsResult.onSuccess { jobs = it }.onFailure { error = it.message ?: "Unable to load jobs." }
                 loading = false
             }
         }
     }
-
     LaunchedEffect(Unit) { reload() }
-
-    val mine = me
-    val myJobs = if (mine == null) 0
-        else jobs.count { it.ownerId == mine.id }
-    val openJobs = jobs.count {
-        it.status.equals(JobStatus.OPEN, true)
-    }
-
-    val navy = androidx.compose.ui.graphics.Color(0xFF102A56)
-    val blue = androidx.compose.ui.graphics.Color(0xFF246BFD)
-    val paleBlue = androidx.compose.ui.graphics.Color(0xFFEAF1FF)
-    val green = androidx.compose.ui.graphics.Color(0xFFE6F7EF)
-    val purple = androidx.compose.ui.graphics.Color(0xFFF0EBFF)
-    val ink = androidx.compose.ui.graphics.Color(0xFF1C2B42)
-    val muted = androidx.compose.ui.graphics.Color(0xFF65748B)
+    val myJobs = me?.let { u -> jobs.count { it.ownerId == u.id } } ?: 0
+    val openJobs = jobs.count { it.status.equals(JobStatus.OPEN, true) }
+    val navy = androidx.compose.ui.graphics.Color(0xFF091D3B)
+    val blue = androidx.compose.ui.graphics.Color(0xFF2868F5)
+    val ink = androidx.compose.ui.graphics.Color(0xFF17263E)
+    val muted = androidx.compose.ui.graphics.Color(0xFF718096)
+    val border = androidx.compose.ui.graphics.Color(0xFFE4EAF3)
     val white = androidx.compose.ui.graphics.Color.White
-
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(androidx.compose.ui.graphics.Color(0xFFF4F7FC)),
-        contentPadding = PaddingValues(
-            start = 18.dp,
-            end = 18.dp,
-            top = 18.dp,
-            bottom = 28.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF4F7FB)),
+        contentPadding = PaddingValues(start=16.dp,end=16.dp,top=10.dp,bottom=28.dp),
+        verticalArrangement = Arrangement.spacedBy(17.dp)
     ) {
         item {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-                    color = navy,
-                    shadowElevation = 7.dp
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                androidx.compose.ui.graphics.Brush.linearGradient(
-                                    colors = listOf(
-                                        androidx.compose.ui.graphics.Color(0xFF061A3D),
-                                        androidx.compose.ui.graphics.Color(0xFF103D82),
-                                        androidx.compose.ui.graphics.Color(0xFF1766C8)
-                                    )
-                                )
-                            )
-                            .padding(horizontal = 18.dp, vertical = 16.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "F",
-                                    color = androidx.compose.ui.graphics.Color(0xFF65D9FF),
-                                    style = MaterialTheme.typography.headlineLarge,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold
-                                )
-                                Spacer(Modifier.width(9.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                        Text("Freelance", color = white, style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                                        Text(" Hub", color = androidx.compose.ui.graphics.Color(0xFF65D9FF), style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                                    }
-                                    Text(
-                                        "GLOBAL FREELANCE MARKETPLACE",
-                                        color = androidx.compose.ui.graphics.Color(0xFFB9D8FF),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                                    )
-                                }
-                                IconButton(onClick = { menuExpanded = true }) {
-                                    Icon(Icons.Filled.MoreVert, contentDescription = "Main menu", tint = white)
-                                }
-                                DropdownMenu(
-                                    expanded = menuExpanded,
-                                    onDismissRequest = { menuExpanded = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Account settings") },
-                                        leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                                        onClick = { menuExpanded = false; onOpenSettings() }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Refresh home") },
-                                        leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
-                                        onClick = { menuExpanded = false; reload() }
-                                    )
-                                }
-                            }
-                            Text(
-                                "Your work. Your world. Your future.",
-                                color = white,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                            )
-                            Text(
-                                "A global space to connect, collaborate and grow.",
-                                color = androidx.compose.ui.graphics.Color(0xFFD7E8FF),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Surface(
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-                                color = white.copy(alpha = 0.13f)
-                            ) {
-                                Text(
-                                    if (role == UserRole.CLIENT) "CLIENT WORKSPACE" else "FREELANCER WORKSPACE",
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                    color = white,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                                )
+            Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(13.dp),color=navy) {
+                    Box(Modifier.size(44.dp),contentAlignment=androidx.compose.ui.Alignment.Center) {
+                        Text("F",color=androidx.compose.ui.graphics.Color(0xFF77DFFF),
+                            style=MaterialTheme.typography.headlineMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.Black)
+                    }
+                }
+                Spacer(Modifier.width(11.dp))
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(1.dp)) {
+                    Text("Freelance Hub",color=navy,style=MaterialTheme.typography.titleLarge,
+                        fontWeight=androidx.compose.ui.text.font.FontWeight.ExtraBold)
+                    Text("YOUR WORK. YOUR WORLD. YOUR FUTURE.",color=muted,
+                        style=MaterialTheme.typography.labelSmall,letterSpacing=.3.sp)
+                }
+                Box {
+                    IconButton(onClick={menuExpanded=true}) { Icon(Icons.Filled.MoreVert,contentDescription="Main menu",tint=navy) }
+                    DropdownMenu(expanded=menuExpanded,onDismissRequest={menuExpanded=false}) {
+                        DropdownMenuItem(text={Text("Account settings")},leadingIcon={Icon(Icons.Filled.Settings,contentDescription=null)},
+                            onClick={menuExpanded=false;onOpenSettings()})
+                        DropdownMenuItem(text={Text("Refresh home")},leadingIcon={Icon(Icons.Filled.Refresh,contentDescription=null)},
+                            onClick={menuExpanded=false;reload()})
+                    }
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Text(if(me?.displayName.isNullOrBlank()) "Welcome back" else "Welcome back, " + me!!.displayName,
+                    color=ink,style=MaterialTheme.typography.titleLarge,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold,
+                    maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(if(role==UserRole.CLIENT) "Your next great hire starts here." else "Your next opportunity is within reach.",
+                    color=muted,style=MaterialTheme.typography.bodyMedium)
+            }
+        }
+        item {
+            Surface(Modifier.fillMaxWidth(),shape=androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                color=navy,shadowElevation=8.dp) {
+                Box {
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(230.dp)) {
+                        val c=androidx.compose.ui.geometry.Offset(size.width*.88f,size.height*.4f)
+                        for(i in 1..5) drawCircle(androidx.compose.ui.graphics.Color(0xFF6DBBFF).copy(alpha=.10f),
+                            size.height*(.12f+i*.10f),c,style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                        drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(
+                            androidx.compose.ui.graphics.Color(0xFF368BFF).copy(alpha=.38f),
+                            androidx.compose.ui.graphics.Color.Transparent),c,size.height*.48f),size.height*.48f,c)
+                        listOf(.72f to .22f,.92f to .18f,.83f to .58f,.98f to .7f).forEach {
+                            drawCircle(androidx.compose.ui.graphics.Color(0xFF85E9FF),3.dp.toPx(),
+                                androidx.compose.ui.geometry.Offset(size.width*it.first,size.height*it.second))
+                        }
+                    }
+                    Column(Modifier.fillMaxWidth().padding(22.dp),verticalArrangement=Arrangement.spacedBy(13.dp)) {
+                        Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(30.dp),color=androidx.compose.ui.graphics.Color(0xFF20477D)) {
+                            Row(Modifier.padding(horizontal=11.dp,vertical=7.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                                Icon(Icons.Filled.Public,contentDescription=null,tint=androidx.compose.ui.graphics.Color(0xFF85E9FF),modifier=Modifier.size(15.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("A WORLD OF POSSIBILITIES",color=androidx.compose.ui.graphics.Color(0xFFD7E9FF),
+                                    style=MaterialTheme.typography.labelSmall,letterSpacing=.6.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold)
                             }
                         }
-                    }
-                }
-
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
-                    color = androidx.compose.ui.graphics.Color(0xFFEAF3FF)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 17.dp, top = 16.dp, bottom = 12.dp, end = 10.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                "GLOBAL FREELANCE",
-                                color = blue,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                            )
-                            Text(
-                                "Find work.\nBuild your future.",
-                                color = navy,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold
-                            )
-                            Text(
-                                "Connect with opportunities around the world.",
-                                color = muted,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Button(
-                                onClick = onMatching,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = blue)
-                            ) {
-                                Text(if (role == UserRole.CLIENT) "Explore Talent" else "Explore Jobs")
-                            }
-                        }
-                        androidx.compose.foundation.Canvas(
-                            modifier = Modifier.width(128.dp).height(128.dp)
-                        ) {
-                            val cx = size.width * 0.57f
-                            val cy = size.height * 0.38f
-                            val globeRadius = size.minDimension * 0.25f
-                            drawCircle(
-                                brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                                    listOf(androidx.compose.ui.graphics.Color(0xFF8DEBFF), androidx.compose.ui.graphics.Color(0xFF2D78E8)),
-                                    center = androidx.compose.ui.geometry.Offset(cx, cy),
-                                    radius = globeRadius * 1.6f
-                                ),
-                                radius = globeRadius,
-                                center = androidx.compose.ui.geometry.Offset(cx, cy)
-                            )
-                            drawCircle(
-                                color = white.copy(alpha = 0.85f),
-                                radius = globeRadius,
-                                center = androidx.compose.ui.geometry.Offset(cx, cy),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2.dp.toPx())
-                            )
-                            drawOval(
-                                color = white.copy(alpha = 0.7f),
-                                topLeft = androidx.compose.ui.geometry.Offset(cx - globeRadius * 0.42f, cy - globeRadius),
-                                size = androidx.compose.ui.geometry.Size(globeRadius * 0.84f, globeRadius * 2),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
-                            )
-                            drawLine(
-                                white.copy(alpha = 0.7f),
-                                androidx.compose.ui.geometry.Offset(cx - globeRadius, cy),
-                                androidx.compose.ui.geometry.Offset(cx + globeRadius, cy),
-                                strokeWidth = 1.dp.toPx()
-                            )
-                            val laptopTop = size.height * 0.58f
-                            drawRoundRect(
-                                color = androidx.compose.ui.graphics.Color(0xFF183B68),
-                                topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.08f, laptopTop),
-                                size = androidx.compose.ui.geometry.Size(size.width * 0.82f, size.height * 0.29f),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(7.dp.toPx())
-                            )
-                            drawRoundRect(
-                                color = androidx.compose.ui.graphics.Color(0xFF9BDFFF),
-                                topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.13f, laptopTop + 4.dp.toPx()),
-                                size = androidx.compose.ui.geometry.Size(size.width * 0.72f, size.height * 0.21f),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
-                            )
-                            drawRoundRect(
-                                color = androidx.compose.ui.graphics.Color(0xFF47749F),
-                                topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.02f, size.height * 0.88f),
-                                size = androidx.compose.ui.geometry.Size(size.width * 0.94f, size.height * 0.055f),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())
-                            )
+                        Text(if(role==UserRole.CLIENT) "Find the talent.\nBuild what’s next." else "Your skills.\nA global stage.",
+                            color=white,style=MaterialTheme.typography.headlineLarge,
+                            fontWeight=androidx.compose.ui.text.font.FontWeight.ExtraBold,lineHeight=37.sp)
+                        Text(if(role==UserRole.CLIENT) "Connect with skilled professionals and move your projects forward."
+                            else "Discover meaningful projects and work with clients around the world.",
+                            color=androidx.compose.ui.graphics.Color(0xFFCAD9EF),style=MaterialTheme.typography.bodyMedium,lineHeight=21.sp)
+                        Button(onClick=onMatching,shape=androidx.compose.foundation.shape.RoundedCornerShape(13.dp),
+                            colors=ButtonDefaults.buttonColors(containerColor=androidx.compose.ui.graphics.Color(0xFF77DFFF))) {
+                            Text(if(role==UserRole.CLIENT) "Explore Talent" else "Explore Jobs",color=navy,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold)
+                            Spacer(Modifier.width(7.dp));Icon(Icons.Filled.ArrowForward,contentDescription=null,tint=navy)
                         }
                     }
                 }
             }
         }
-
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(
-                    "Live Dashboard",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = ink,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                )
-                Text(
-                    "Your marketplace overview",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = muted
-                )
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    modifier = Modifier.weight(1f),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-                    color = paleBlue
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("📂", style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            if (role == UserRole.CLIENT) "$myJobs"
-                            else "$openJobs",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = navy,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                        )
-                        Text(
-                            if (role == UserRole.CLIENT) "My posted jobs"
-                            else "Open jobs",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ink
-                        )
-                    }
-                }
-
-                Surface(
-                    modifier = Modifier.weight(1f),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-                    color = green
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("👤", style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            mine?.displayName ?: if (loading) "…" else "Account",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = androidx.compose.ui.graphics.Color(0xFF176B49),
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                            maxLines = 2
-                        )
-                        Text(
-                            "Your account",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ink
-                        )
-                    }
-                }
-            }
-        }
-
-        if (error.isNotBlank()) {
-            item {
-                Text(
-                    error,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        }
-
-        item {
-            Text(
-                "Quick Actions",
-                style = MaterialTheme.typography.titleLarge,
-                color = ink,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-            )
-        }
-
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-                color = white
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (role == UserRole.CLIENT) {
-                        Button(
-                            onClick = onPostJob,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = blue
-                            ),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
-                        ) {
-                            Text("＋  Post a Job")
-                        }
-                        OutlinedButton(
-                            onClick = onProjectAnalysis,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
-                        ) {
-                            Text("Analyze My Project")
-                        }
-                        OutlinedButton(
-                            onClick = onFreelancerAnalysis,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
-                        ) {
-                            Text("Analyze My Profile")
-                        }
-                    } else {
-                        Button(
-                            onClick = onWorkCheck,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = blue
-                            ),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
-                        ) {
-                            Text("✓  Check My Work")
-                        }
-                        OutlinedButton(
-                            onClick = onFreelancerAnalysis,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
-                        ) {
-                            Text("Analyze My Profile")
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = onMatching,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.outlinedButtonColors()
-                    ) {
-                        Text(
-                            if (role == UserRole.CLIENT)
-                                "Explore Marketplace"
-                            else
-                                "Find Jobs For Me"
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        "Recent Jobs",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = ink,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                    )
-                    Text(
-                        "Latest available opportunities",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = muted
-                    )
+                    Text("Your overview",color=ink,style=MaterialTheme.typography.titleLarge,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold)
+                    Text("A quick look at your marketplace",color=muted,style=MaterialTheme.typography.bodySmall)
+                }
+                Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(30.dp),color=androidx.compose.ui.graphics.Color(0xFFE7EFFF)) {
+                    Text("LIVE",Modifier.padding(horizontal=10.dp,vertical=5.dp),color=blue,style=MaterialTheme.typography.labelSmall,
+                        fontWeight=androidx.compose.ui.text.font.FontWeight.Bold)
                 }
             }
         }
-
-        if (!loading && jobs.isEmpty() && error.isBlank()) {
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
-                    color = white
-                ) {
-                    Column(
-                        modifier = Modifier.padding(22.dp),
-                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
-                    ) {
-                        Text("🌍", style = MaterialTheme.typography.headlineMedium)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "No jobs available yet",
-                            color = ink,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            "New opportunities will appear here.",
-                            color = muted,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+        item {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Surface(Modifier.weight(1f),shape=androidx.compose.foundation.shape.RoundedCornerShape(19.dp),color=white,
+                    border=androidx.compose.foundation.BorderStroke(1.dp,border)) {
+                    Column(Modifier.padding(15.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                        Icon(Icons.Filled.WorkOutline,contentDescription=null,tint=blue,modifier=Modifier.size(23.dp))
+                        Text(if(role==UserRole.CLIENT) myJobs.toString() else openJobs.toString(),color=navy,
+                            style=MaterialTheme.typography.headlineMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.ExtraBold)
+                        Text(if(role==UserRole.CLIENT) "Your posted jobs" else "Open opportunities",color=muted,style=MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Surface(Modifier.weight(1f),shape=androidx.compose.foundation.shape.RoundedCornerShape(19.dp),color=white,
+                    border=androidx.compose.foundation.BorderStroke(1.dp,border)) {
+                    Column(Modifier.padding(15.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                        Icon(Icons.Filled.AccountCircle,contentDescription=null,tint=androidx.compose.ui.graphics.Color(0xFF16865B),modifier=Modifier.size(23.dp))
+                        Text(me?.displayName?.ifBlank{"Account"} ?: if(loading) "…" else "Account",color=navy,
+                            style=MaterialTheme.typography.titleMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold,
+                            maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text("Your profile",color=muted,style=MaterialTheme.typography.bodySmall)
                     }
                 }
             }
         }
-
+        if(error.isNotBlank()) item { Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodyMedium) }
+        item {
+            Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                Text("Get things done",color=ink,style=MaterialTheme.typography.titleLarge,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold)
+                val shape=androidx.compose.foundation.shape.RoundedCornerShape(15.dp)
+                if(role==UserRole.CLIENT) {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+                        Button(onClick=onPostJob,modifier=Modifier.weight(1f).height(52.dp),shape=shape,
+                            colors=ButtonDefaults.buttonColors(containerColor=blue)) { Icon(Icons.Filled.Add,contentDescription=null);Spacer(Modifier.width(4.dp));Text("Post a Job") }
+                        OutlinedButton(onClick=onProjectAnalysis,modifier=Modifier.weight(1f).height(52.dp),shape=shape) { Text("Analyze Project") }
+                    }
+                    OutlinedButton(onClick=onFreelancerAnalysis,modifier=Modifier.fillMaxWidth().height(48.dp),shape=shape) {
+                        Text("Analyze My Profile")
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+                        Button(onClick=onWorkCheck,modifier=Modifier.weight(1f).height(52.dp),shape=shape,
+                            colors=ButtonDefaults.buttonColors(containerColor=blue)) { Icon(Icons.Filled.FactCheck,contentDescription=null);Spacer(Modifier.width(4.dp));Text("Check My Work") }
+                        OutlinedButton(onClick=onFreelancerAnalysis,modifier=Modifier.weight(1f).height(52.dp),shape=shape) { Text("Profile Analysis") }
+                    }
+                }
+                OutlinedButton(onClick=onMatching,modifier=Modifier.fillMaxWidth().height(50.dp),shape=shape,
+                    border=androidx.compose.foundation.BorderStroke(1.dp,border)) {
+                    Icon(Icons.Filled.Explore,contentDescription=null,tint=blue);Spacer(Modifier.width(8.dp))
+                    Text(if(role==UserRole.CLIENT) "Explore Marketplace" else "Find Jobs For Me",color=navy)
+                    Spacer(Modifier.weight(1f));Icon(Icons.Filled.ArrowForward,contentDescription=null,tint=muted)
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                Text("Latest opportunities",color=ink,style=MaterialTheme.typography.titleLarge,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("Fresh projects from the marketplace",color=muted,style=MaterialTheme.typography.bodySmall)
+            }
+        }
+        if(!loading && jobs.isEmpty() && error.isBlank()) item {
+            Surface(Modifier.fillMaxWidth(),shape=androidx.compose.foundation.shape.RoundedCornerShape(19.dp),color=white,
+                border=androidx.compose.foundation.BorderStroke(1.dp,border)) {
+                Column(Modifier.padding(22.dp),horizontalAlignment=androidx.compose.ui.Alignment.CenterHorizontally) {
+                    Icon(Icons.Filled.Public,contentDescription=null,tint=blue,modifier=Modifier.size(32.dp))
+                    Spacer(Modifier.height(8.dp));Text("No jobs available yet",color=ink,style=MaterialTheme.typography.titleMedium)
+                    Text("New opportunities will appear here.",color=muted,style=MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
         items(jobs.take(5)) { job ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
-                color = white,
-                shadowElevation = 2.dp
-            ) {
-                Column(Modifier.padding(17.dp)) {
-                    Text(
-                        job.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = navy,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Budget: ${job.budgetMinor / 100.0} ${job.currency}",
-                        color = ink,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Surface(
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-                        color = purple
-                    ) {
-                        Text(
-                            "Status: ${job.status}",
-                            modifier = Modifier.padding(
-                                horizontal = 10.dp,
-                                vertical = 5.dp
-                            ),
-                            color = navy,
-                            style = MaterialTheme.typography.labelMedium
-                        )
+            Surface(Modifier.fillMaxWidth(),shape=androidx.compose.foundation.shape.RoundedCornerShape(18.dp),color=white,
+                border=androidx.compose.foundation.BorderStroke(1.dp,border)) {
+                Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment=androidx.compose.ui.Alignment.Top) {
+                        Column(Modifier.weight(1f)) {
+                            Text(job.title,color=navy,style=MaterialTheme.typography.titleMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold)
+                            Text("Budget: " + (job.budgetMinor / 100.0) + " " + job.currency,color=muted,style=MaterialTheme.typography.bodySmall)
+                        }
+                        Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(30.dp),color=androidx.compose.ui.graphics.Color(0xFFEAF1FF)) {
+                            Text(job.status,Modifier.padding(horizontal=9.dp,vertical=5.dp),color=blue,style=MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Divider(color=border)
+                    Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Public,contentDescription=null,tint=muted,modifier=Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp));Text("Global marketplace",color=muted,style=MaterialTheme.typography.labelSmall)
                     }
                 }
             }
