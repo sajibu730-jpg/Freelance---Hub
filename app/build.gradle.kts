@@ -15,6 +15,8 @@ val backendProjectId = providers.environmentVariable("FREELANCE_HUB_PROJECT_ID")
     .orElse("")
     .get()
 
+val armv7Only = providers.gradleProperty("armv7Only").orNull == "true"
+
 val supabaseAnonKey = providers.environmentVariable("FREELANCE_HUB_SUPABASE_ANON_KEY")
     .orElse(providers.gradleProperty("supabaseAnonKey"))
     .orElse("")
