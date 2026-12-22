@@ -50,6 +50,7 @@ import com.freelancehub.app.data.*
 import com.freelancehub.app.auth.AuthService
 import com.freelancehub.app.update.PlayUpdateManager
 import com.freelancehub.app.network.SecureApiClient
+import com.freelancehub.app.calling.InAppCallActivity
 import com.freelancehub.app.security.TokenStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -3602,6 +3603,11 @@ fun RemoteCommunicationScreen(
             tokenStore.readAccessToken()
         } else null
     }
+    val marketplaceRepo = remember(config) {
+        if (config.isConfigured()) RemoteMarketplaceRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
     var participantPresence by remember { mutableStateOf<RemoteUserPresence?>(null) }
     var presenceClock by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) {
@@ -3623,6 +3629,7 @@ fun RemoteCommunicationScreen(
     var showArchivedConversations by remember { mutableStateOf(false) }
     var inboxPreferenceBusy by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
+    var selectedContract by remember { mutableStateOf<RemoteContract?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     val messageLanguagePreferences = remember {
         context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
@@ -3746,6 +3753,23 @@ fun RemoteCommunicationScreen(
         val account = accountRepo ?: return@LaunchedEffect
         runCatching { withContext(Dispatchers.IO) { account.currentUser() } }
             .onSuccess { myUserId = it.id }
+    }
+
+    // Only show call actions for the other participant on an active contract.
+    LaunchedEffect(selected?.id, selected?.jobId, selected?.participantId, myUserId, marketplaceRepo) {
+        selectedContract = null
+        val conversation = selected ?: return@LaunchedEffect
+        if (conversation.jobId.isBlank() || myUserId.isBlank()) return@LaunchedEffect
+        val marketplace = marketplaceRepo ?: return@LaunchedEffect
+        runCatching {
+            withContext(Dispatchers.IO) { marketplace.getContractForJob(conversation.jobId) }
+        }.onSuccess { contract ->
+            selectedContract = contract?.takeIf {
+                it.status == "active" &&
+                    (it.clientId == myUserId || it.freelancerId == myUserId) &&
+                    (it.clientId == conversation.participantId || it.freelancerId == conversation.participantId)
+            }
+        }.onFailure { selectedContract = null }
     }
 
     // Load conversations first so the inbox opens without waiting for profile images.
@@ -3943,6 +3967,30 @@ fun RemoteCommunicationScreen(
                 }
                 IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
                     Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                }
+                if (selectedContract?.status == "active") {
+                    IconButton(onClick = {
+                        context.startActivity(
+                            InAppCallActivity.outgoingIntent(
+                                context, selectedContract!!.id, conversationHeader.participantName,
+                                "audio", conversationHeader.id
+                            )
+                        )
+                    }) {
+                        Icon(Icons.Filled.Call, contentDescription = "Start audio call",
+                            tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                    }
+                    IconButton(onClick = {
+                        context.startActivity(
+                            InAppCallActivity.outgoingIntent(
+                                context, selectedContract!!.id, conversationHeader.participantName,
+                                "video", conversationHeader.id
+                            )
+                        )
+                    }) {
+                        Icon(Icons.Filled.Videocam, contentDescription = "Start video call",
+                            tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                    }
                 }
             }
         }
