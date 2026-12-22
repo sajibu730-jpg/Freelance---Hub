@@ -3889,9 +3889,15 @@ fun RemoteCommunicationScreen(
             runCatching {
                 withContext(Dispatchers.IO) { remote.listMessages(conversation.id) }
             }.onSuccess { loaded ->
-                val latestChanged = loaded.lastOrNull()?.id != messages.lastOrNull()?.id
+                // Merge server refreshes with messages already accepted from the send response.
+                // This prevents a slower/stale polling response from erasing a just-sent message.
+                val mergedById = LinkedHashMap<String, RemoteMessage>()
+                messages.forEach { mergedById[it.id] = it }
+                loaded.forEach { mergedById[it.id] = it }
+                val refreshedTimeline = mergedById.values.sortedBy { it.createdAt }
+                val latestChanged = refreshedTimeline.lastOrNull()?.id != messages.lastOrNull()?.id
                 if (firstLoad || latestChanged) scrollToLatestRequested = true
-                messages = loaded
+                messages = refreshedTimeline
                 firstLoad = false
 
                 // Newly received messages are marked read while the conversation stays open.
@@ -4510,10 +4516,20 @@ fun RemoteCommunicationScreen(
                         else -> "Call started"
                     }
                     val directionLabel = if (outgoing) "Outgoing" else "Incoming"
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start
+                        horizontalAlignment = if (outgoing) androidx.compose.ui.Alignment.End else androidx.compose.ui.Alignment.Start
                     ) {
+                        Text(
+                            formatMessageTimeLabel(call.createdAt),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            color = androidx.compose.ui.graphics.Color(0xFF718096),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start
+                        ) {
                         Surface(
                             color = if (outgoing) androidx.compose.ui.graphics.Color(0xFFEAF1FF)
                                 else androidx.compose.ui.graphics.Color(0xFFF0F4FA),
@@ -4543,6 +4559,7 @@ fun RemoteCommunicationScreen(
                                         style = MaterialTheme.typography.labelSmall)
                                 }
                             }
+                        }
                         }
                     }
                 }
