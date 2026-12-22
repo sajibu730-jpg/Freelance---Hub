@@ -3785,7 +3785,7 @@ fun RemoteCommunicationScreen(
         val calls = callRepo ?: return@LaunchedEffect
         while (true) {
             runCatching { withContext(Dispatchers.IO) { calls.listCallHistory(userId, 50) } }
-                .onSuccess { history -> callSessions = history.filter { it.contractId == contractId } }
+                .onSuccess { history -> callSessions = history.filter { it.contractId == contractId }.sortedBy { it.createdAt } }
             delay(5_000L)
         }
     }
