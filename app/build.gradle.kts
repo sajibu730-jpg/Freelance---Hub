@@ -33,6 +33,12 @@ android {
         versionCode = 2
         versionName = "1.1"
 
+        if (armv7Only) {
+            ndk {
+                abiFilters += setOf("armeabi-v7a")
+            }
+        }
+
         buildConfigField(
             "String",
             "BACKEND_BASE_URL",
