@@ -1,0 +1,53 @@
+name: ARMv7 APK - Full Chat History
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-armv7:
+    name: Build and verify ARMv7 APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build ARMv7 APK
+        env:
+          FREELANCE_HUB_API_URL: https://imffbmwdlenhmhxopwoq.supabase.co
+          FREELANCE_HUB_PROJECT_ID: imffbmwdlenhmhxopwoq
+          FREELANCE_HUB_SUPABASE_ANON_KEY: ${{ secrets.FREELANCE_HUB_SUPABASE_ANON_KEY }}
+        run: gradle assembleDebug -Parmv7Only=true --stacktrace
+
+      - name: Verify APK architecture and integrity
+        run: |
+          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
+          test -n "$APK"
+          unzip -t "$APK"
+          unzip -l "$APK" | grep 'lib/armeabi-v7a/'
+          if unzip -l "$APK" | grep -q 'lib/arm64-v8a/'; then
+            echo "Unexpected ARM64 libraries found"
+            exit 1
+          fi
+          mkdir -p verified
+          cp "$APK" verified/Freelance-Hub-ARMv7-full-chat-history.apk
+          sha256sum verified/Freelance-Hub-ARMv7-full-chat-history.apk
+
+      - name: Upload verified ARMv7 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Freelance-Hub-ARMv7-full-chat-history
+          path: verified/Freelance-Hub-ARMv7-full-chat-history.apk
