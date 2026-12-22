@@ -1919,6 +1919,7 @@ Surface(
     var showFreelancerAnalysis by remember{mutableStateOf(false)}
     var activityVersion by remember{mutableStateOf(0)}
     var showExitDialog by remember { mutableStateOf(false) }
+    var conversationOpen by remember { mutableStateOf(false) }
 
     // Seed the profile screen from private local cache before any network work.
     remember(repo) {
@@ -2037,7 +2038,7 @@ if (showExitDialog) {
 }
 
 Scaffold(bottomBar={
-    if (!keyboardVisible) NavigationBar(
+    if (!keyboardVisible && !(tab == 3 && conversationOpen)) NavigationBar(
     containerColor = androidx.compose.ui.graphics.Color.White,
     contentColor = androidx.compose.ui.graphics.Color(0xFF243B64),
     tonalElevation = 8.dp
@@ -2114,7 +2115,7 @@ Scaffold(bottomBar={
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
-            tab==3->RemoteCommunicationScreen(role = role)
+            tab==3->RemoteCommunicationScreen(role = role, onConversationOpenChange = { conversationOpen = it })
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }
         if (!hasValidatedInternet) {
@@ -3608,6 +3609,11 @@ fun RemoteCommunicationScreen(
             tokenStore.readAccessToken()
         } else null
     }
+    val callRepo = remember(config) {
+        if (config.isConfigured()) InAppCallRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
     var participantPresence by remember { mutableStateOf<RemoteUserPresence?>(null) }
     var presenceClock by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) {
@@ -3630,6 +3636,7 @@ fun RemoteCommunicationScreen(
     var inboxPreferenceBusy by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var selectedContract by remember { mutableStateOf<RemoteContract?>(null) }
+    var callSessions by remember { mutableStateOf<List<InAppCallRepository.CallSession>>(emptyList()) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     val messageLanguagePreferences = remember {
         context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
@@ -3765,11 +3772,22 @@ fun RemoteCommunicationScreen(
             withContext(Dispatchers.IO) { marketplace.getContractForJob(conversation.jobId) }
         }.onSuccess { contract ->
             selectedContract = contract?.takeIf {
-                it.status == "active" &&
-                    (it.clientId == myUserId || it.freelancerId == myUserId) &&
+                (it.clientId == myUserId || it.freelancerId == myUserId) &&
                     (it.clientId == conversation.participantId || it.freelancerId == conversation.participantId)
             }
         }.onFailure { selectedContract = null }
+    }
+
+    // Render call sessions as timeline events for both participants.
+    LaunchedEffect(selectedContract?.id, myUserId, callRepo) {
+        val contractId = selectedContract?.id ?: return@LaunchedEffect
+        val userId = myUserId.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        val calls = callRepo ?: return@LaunchedEffect
+        while (true) {
+            runCatching { withContext(Dispatchers.IO) { calls.listCallHistory(userId, 50) } }
+                .onSuccess { history -> callSessions = history.filter { it.contractId == contractId }.sortedBy { it.createdAt } }
+            delay(5_000L)
+        }
     }
 
     // Load conversations first so the inbox opens without waiting for profile images.
@@ -4335,9 +4353,10 @@ fun RemoteCommunicationScreen(
         } else {
             val conversation = selected!!
             val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
-            LaunchedEffect(messages.size, scrollToLatestRequested) {
-                if (scrollToLatestRequested && messages.isNotEmpty()) {
-                    messageListState.animateScrollToItem(messages.lastIndex)
+            LaunchedEffect(messages.size, callSessions.size, scrollToLatestRequested) {
+                val timelineSize = messages.size + callSessions.size
+                if (scrollToLatestRequested && timelineSize > 0) {
+                    messageListState.animateScrollToItem(timelineSize - 1)
                     scrollToLatestRequested = false
                 }
             }
@@ -4478,6 +4497,53 @@ fun RemoteCommunicationScreen(
                             }
                         }
                     }
+                    }
+                }
+                items(callSessions, key = { "call-" + it.id }) { call ->
+                    val outgoing = call.callerId == myUserId
+                    val mediaLabel = if (call.mediaType == "video") "Video call" else "Audio call"
+                    val statusLabel = when (call.status.lowercase()) {
+                        "rejected" -> "Declined"
+                        "missed", "expired" -> "Missed"
+                        "ended", "completed" -> "Ended"
+                        "accepted", "active" -> "Connected"
+                        else -> "Call started"
+                    }
+                    val directionLabel = if (outgoing) "Outgoing" else "Incoming"
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start
+                    ) {
+                        Surface(
+                            color = if (outgoing) androidx.compose.ui.graphics.Color(0xFFEAF1FF)
+                                else androidx.compose.ui.graphics.Color(0xFFF0F4FA),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp, androidx.compose.ui.graphics.Color(0xFFD5E1F4)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
+                                Icon(
+                                    if (call.mediaType == "video") Icons.Filled.Videocam else Icons.Filled.Call,
+                                    contentDescription = null,
+                                    tint = androidx.compose.ui.graphics.Color(0xFF246BFD),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column {
+                                    Text("$directionLabel $mediaLabel",
+                                        color = androidx.compose.ui.graphics.Color(0xFF172B49),
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.bodyMedium)
+                                    Text(statusLabel,
+                                        color = androidx.compose.ui.graphics.Color(0xFF61738D),
+                                        style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
                     }
                 }
             }
