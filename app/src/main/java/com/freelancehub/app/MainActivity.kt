@@ -1,10 +1,11 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
+package com.freelancehub.app
+
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job as CoroutineJob
 import kotlinx.coroutines.cancel
-
-package com.freelancehub.app
 
 import android.os.Bundle
 import android.content.Intent
