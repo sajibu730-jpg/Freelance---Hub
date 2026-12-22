@@ -2,6 +2,11 @@
 
 package com.freelancehub.app
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job as CoroutineJob
+import kotlinx.coroutines.cancel
+
 import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
@@ -2108,7 +2113,7 @@ Scaffold(bottomBar={
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
-            tab==3->RemoteCommunicationScreen()
+            tab==3->RemoteCommunicationScreen(role = role)
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }
         if (!hasValidatedInternet) {
@@ -3572,7 +3577,13 @@ Button(
 }
 
 @Composable
-fun RemoteCommunicationScreen(){
+fun RemoteCommunicationScreen(
+    role: UserRole,
+    initialConversationId: String? = null,
+    onBack: (() -> Unit)? = null,
+    onConversationOpenChange: ((Boolean) -> Unit)? = null,
+    onOpenParticipantProfile: ((String, UserRole, String, android.graphics.Bitmap?) -> Unit)? = null
+){
     val context = LocalContext.current
     val config = remember { RuntimeBackendConfig.current() }
     val tokenStore = remember { TokenStore(context.applicationContext) }
@@ -3581,104 +3592,1289 @@ fun RemoteCommunicationScreen(){
             SecureApiClient(config)
         ) { tokenStore.readAccessToken() } else null
     }
+    val accountRepo = remember(config) {
+        if (config.isConfigured()) RemoteAccountRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
+    val presenceRepo = remember(config) {
+        if (config.isConfigured()) RemotePresenceRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
+    var participantPresence by remember { mutableStateOf<RemoteUserPresence?>(null) }
+    var presenceClock by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000L)
+            presenceClock = android.os.SystemClock.elapsedRealtime()
+        }
+    }
+    var myUserId by remember { mutableStateOf("") }
+    var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
+    var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
-    var notifications by remember { mutableStateOf<List<RemoteNotification>>(emptyList()) }
+    var inboxSearchQuery by remember { mutableStateOf("") }
+    var inboxMessageSearchResults by remember { mutableStateOf<List<RemoteCommunicationRepository.InboxMessageSearchResult>>(emptyList()) }
+    var inboxMessageSearchBusy by remember { mutableStateOf(false) }
+    var inboxPreferences by remember { mutableStateOf<Map<String, Pair<Boolean, Boolean>>>(emptyMap()) }
+    var archivedConversationIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showArchivedConversations by remember { mutableStateOf(false) }
+    var inboxPreferenceBusy by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
+    val messageLanguagePreferences = remember {
+        context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
+    }
+    var readLanguageCode by remember {
+        val savedCode = messageLanguagePreferences.getString("message_read_language", null)
+        mutableStateOf(
+            savedCode?.takeIf { it in MessageTranslator.supportedLanguageCodes && it != "en" }
+                ?: java.util.Locale.getDefault().language
+                    .takeIf { it in MessageTranslator.supportedLanguageCodes && it != "en" }
+                ?: "bn"
+        )
+    }
+    var translatedMessages by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var translatingMessageIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var clientFirstMessageSent by remember { mutableStateOf(false) }
+    var scrollToLatestRequested by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf("") }
+    var showComposerEmojiPicker by remember { mutableStateOf(false) }
+    var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var showMessageLanguageDialog by remember { mutableStateOf(false) }
+    var editTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var editBody by remember { mutableStateOf("") }
+    var pendingAttachmentBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var showFilesLinks by remember { mutableStateOf(false) }
+    var conversationFiles by remember { mutableStateOf<List<RemoteMessageAttachment>>(emptyList()) }
+    var filesLinksLoading by remember { mutableStateOf(false) }
+    var filesLinksQuery by remember { mutableStateOf("") }
+    var filesLinksType by remember { mutableStateOf("All") }
+    var attachmentConversationId by remember { mutableStateOf<String?>(null) }
+    var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var messageActionBusy by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var reportTarget by remember { mutableStateOf<RemoteConversation?>(null) }
+    var reportCategory by remember { mutableStateOf("other") }
+    var reportCategoryExpanded by remember { mutableStateOf(false) }
+    var reportDescription by remember { mutableStateOf("") }
+    var reporting by remember { mutableStateOf(false) }
+    val protectionRepo = remember(config) {
+        if (config.isConfigured()) RemoteProtectionRepository(SecureApiClient(config)) {
+            tokenStore.readAccessToken()
+        } else null
+    }
     val scope = rememberCoroutineScope()
+    val saveAttachmentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        val bytes = pendingAttachmentBytes
+        if (uri != null && bytes != null) {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            ?: throw IllegalStateException("Unable to save the downloaded file.")
+                    }
+                }.onFailure { error = it.message ?: "Unable to save attachment." }
+                pendingAttachmentBytes = null
+            }
+        } else {
+            pendingAttachmentBytes = null
+        }
+    }
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val conversationId = attachmentConversationId
+        if (uri != null && conversationId != null && !sending) {
+            sending = true
+            error = ""
+            scope.launch {
+                try {
+                    val file = withContext(Dispatchers.IO) {
+                        val mime = context.contentResolver.getType(uri)
+                            ?: throw IllegalArgumentException("The selected file type could not be identified.")
+                        val name = context.contentResolver.query(
+                            uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                            null, null, null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        } ?: "attachment"
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: throw IllegalStateException("Unable to read the selected file.")
+                        val output = java.io.ByteArrayOutputStream()
+                        input.use { stream ->
+                            val buffer = ByteArray(8192)
+                            var total = 0
+                            while (true) {
+                                val count = stream.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                require(total <= 20 * 1024 * 1024) { "Files must be 20 MB or smaller." }
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                        Triple(name, mime, output.toByteArray())
+                    }
+                    val sent = withContext(Dispatchers.IO) {
+                        requireNotNull(repo).sendFileMessage(conversationId, file.first, file.second, file.third)
+                    }
+                    messages = messages + sent
+                    scrollToLatestRequested = true
+                    runCatching {
+                        withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversationId) }
+                    }.onSuccess { messages = it }
+                    runCatching {
+                        withContext(Dispatchers.IO) { requireNotNull(repo).listConversations() }
+                    }.onSuccess { conversations = it }
+                } catch (failure: Throwable) {
+                    error = failure.message ?: "Unable to send attachment."
+                } finally {
+                    sending = false
+                }
+            }
 
-    LaunchedEffect(repo) {
+        }
+    }
+
+    LaunchedEffect(accountRepo) {
+        val account = accountRepo ?: return@LaunchedEffect
+        runCatching { withContext(Dispatchers.IO) { account.currentUser() } }
+            .onSuccess { myUserId = it.id }
+    }
+
+    // Load conversations first so the inbox opens without waiting for profile images.
+    // Photos are fetched quietly in the background; no photo-loading indicator is shown.
+    LaunchedEffect(repo, initialConversationId) {
         if (repo == null) return@LaunchedEffect
-        loading = true
-        error = ""
-        runCatching { withContext(Dispatchers.IO) { repo.listConversations() to repo.listNotifications() } }
-            .onSuccess { (c, n) -> conversations = c; notifications = n }
-            .onFailure { error = it.message ?: "Unable to load communication data." }
+        MessageTranslator.prepareForBengali()
         loading = false
+        error = ""
+        runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
+            .onSuccess { loadedConversations ->
+                conversations = loadedConversations
+                runCatching { withContext(Dispatchers.IO) { repo.listConversationPreferences() } }
+                    .onSuccess { inboxPreferences = it }
+                runCatching { withContext(Dispatchers.IO) { repo.listArchivedConversationIds() } }
+                    .onSuccess { archivedConversationIds = it }
+                if (!initialConversationId.isNullOrBlank()) {
+                    selected = loadedConversations.firstOrNull { it.id == initialConversationId }
+                    if (selected == null) error = "That conversation is not available for this account."
+                }
+                loading = false
+            }
+            .onFailure {
+                error = it.message ?: "Unable to load communication data."
+                loading = false
+            }
+    }
+
+    // Fetch inbox photos separately after the conversation rows are already visible.
+    LaunchedEffect(conversations, accountRepo) {
+        val account = accountRepo ?: return@LaunchedEffect
+        val pending = conversations.filter {
+            !it.participantPhotoPath.isNullOrBlank() && !conversationPhotos.containsKey(it.id)
+        }
+        if (pending.isEmpty()) return@LaunchedEffect
+        val photos = withContext(Dispatchers.IO) {
+            pending.mapNotNull { conversation ->
+                val path = conversation.participantPhotoPath ?: return@mapNotNull null
+                val bitmap = runCatching {
+                    val bytes = account.downloadProfilePhoto(path)
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }.getOrNull()
+                bitmap?.let { conversation.id to it }
+            }.toMap()
+        }
+        if (photos.isNotEmpty()) conversationPhotos = conversationPhotos + photos
     }
 
     LaunchedEffect(selected?.id) {
-        val conversation = selected ?: return@LaunchedEffect
-        val remote = repo ?: return@LaunchedEffect
-        runCatching { withContext(Dispatchers.IO) { remote.listMessages(conversation.id) } }
-            .onSuccess { messages = it }
-            .onFailure { error = it.message ?: "Unable to load messages." }
+        translatedMessages = emptyMap()
+        translatingMessageIds = emptySet()
     }
 
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Messages & Notifications", style = MaterialTheme.typography.headlineSmall)
+    var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(selected?.id, accountRepo) {
+        participantProfile = null
+        participantPhoto = null
+        timeVisibleForMessageId = null
+        val conversation = selected ?: return@LaunchedEffect
+        val path = conversation.participantPhotoPath?.takeIf { it.isNotBlank() }
+            ?: return@LaunchedEffect
+        val account = accountRepo ?: return@LaunchedEffect
+        participantPhoto = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = account.downloadProfilePhoto(path)
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
+    }
+
+    LaunchedEffect(selected?.id) { onConversationOpenChange?.invoke(selected != null) }
+
+    LaunchedEffect(selected?.id, presenceRepo) {
+        val conversation = selected
+        val remotePresence = presenceRepo
+        participantPresence = null
+        if (conversation == null || remotePresence == null) return@LaunchedEffect
+        while (true) {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    remotePresence.getConversationPresence(conversation.id)
+                }
+            }.onSuccess {
+                participantPresence = it
+            }.onFailure {
+                participantPresence = RemoteUserPresence(isOnline = false, lastSeenAt = null, serverNowAt = null, receivedElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime())
+            }
+            delay(5_000L)
+        }
+    }
+
+    // Keep the open conversation live without requiring the user to leave and re-enter.
+    // Poll the latest server state every 2.5 seconds; this also refreshes edits and deletions.
+    LaunchedEffect(selected?.id, repo) {
+        val conversation = selected ?: return@LaunchedEffect
+        val remote = repo ?: return@LaunchedEffect
+        var firstLoad = true
+        while (true) {
+            runCatching {
+                withContext(Dispatchers.IO) { remote.listMessages(conversation.id) }
+            }.onSuccess { loaded ->
+                val latestChanged = loaded.lastOrNull()?.id != messages.lastOrNull()?.id
+                if (firstLoad || latestChanged) scrollToLatestRequested = true
+                messages = loaded
+                firstLoad = false
+
+                // Newly received messages are marked read while the conversation stays open.
+                if (loaded.any { it.senderId != myUserId && !it.read }) {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            remote.markConversationMessagesRead(conversation.id)
+                            remote.listMessages(conversation.id)
+                        }
+                    }.onSuccess { refreshed ->
+                        messages = refreshed
+                        runCatching { withContext(Dispatchers.IO) { remote.listConversations() } }
+                            .onSuccess { conversations = it }
+                    }.onFailure { error = it.message ?: "Unable to update message read status." }
+                }
+            }.onFailure {
+                if (firstLoad) error = it.message ?: "Unable to load messages."
+            }
+            delay(2_500L)
+        }
+    }
+
+    // Check the actual oldest server message; the visible latest-50 page may not include it.
+    LaunchedEffect(selected?.id, role, repo) {
+        val conversation = selected
+        val remote = repo
+        clientFirstMessageSent = false
+        if (conversation != null && remote != null && role == UserRole.FREELANCER) {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    remote.hasClientSentFirstMessage(conversation.id, conversation.participantId)
+                }
+            }.onSuccess { clientFirstMessageSent = it }
+                .onFailure { error = it.message ?: "Unable to verify the client's first message." }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (selected == null) {
+            Spacer(Modifier.height(4.dp))
+        } else {
+            val conversationHeader = selected!!
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                TextButton(onClick = {
+                    if (onBack != null) onBack() else {
+                        selected = null
+                        messages = emptyList()
+                        body = ""
+                        replyTarget = null
+                        showComposerEmojiPicker = false
+                    }
+                }) { Text("‹", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontSize = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
+                Spacer(Modifier.width(6.dp))
+                if (participantPhoto != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = participantPhoto!!.asImageBitmap(),
+                        contentDescription = "Profile photo",
+                        modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            .clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }
+                    )
+                } else {
+                    Surface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            Text(conversationHeader.participantName.firstOrNull()?.uppercase() ?: "U")
+                        }
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }) {
+                    Text(
+                        participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
+                            ?: conversationHeader.participantName.ifBlank { "Freelance Hub member" },
+                        color = androidx.compose.ui.graphics.Color(0xFF102A56),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                    )
+                    Text(
+                        formatPresenceStatus(participantPresence, presenceClock),
+                        color = if (participantPresence?.isOnline == true)
+                            androidx.compose.ui.graphics.Color(0xFF16834A)
+                        else androidx.compose.ui.graphics.Color(0xFF718096),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
+                    Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         if (repo == null) {
             Text("Production backend is not configured. Remote communication is disabled.", color = MaterialTheme.colorScheme.error)
             return@Column
         }
-        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        if (error.isNotBlank()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = androidx.compose.ui.graphics.Color(0xFFFFF1F0),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+            ) {
+                Text(error, modifier = Modifier.padding(12.dp), color = androidx.compose.ui.graphics.Color(0xFFB42318),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
         if (selected == null) {
-            Text(if (loading) "Loading…" else "Conversations", style = MaterialTheme.typography.titleLarge)
-            if (conversations.isEmpty() && !loading) Text("No server conversations yet.")
-            conversations.forEach { conversation ->
-                ElevatedCard(
-    onClick = { selected = conversation; error = "" },
-    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
-) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text(conversation.participantName.ifBlank { conversation.participantId }, style = MaterialTheme.typography.titleMedium)
-                        if (conversation.jobId.isNotBlank()) Text("Job: ${conversation.jobId}")
-                        if (conversation.lastMessage.isNotBlank()) Text(conversation.lastMessage.take(120), style = MaterialTheme.typography.bodySmall)
-                        if (conversation.unreadCount > 0) Text("${conversation.unreadCount} unread", style = MaterialTheme.typography.labelMedium)
+            val navy = androidx.compose.ui.graphics.Color(0xFF102A56)
+            val blue = androidx.compose.ui.graphics.Color(0xFF246BFD)
+            val muted = androidx.compose.ui.graphics.Color(0xFF718096)
+            val pageTint = androidx.compose.ui.graphics.Color(0xFFF5F8FE)
+            Column(
+                modifier = Modifier.fillMaxSize()
+                    .background(pageTint, androidx.compose.foundation.shape.RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .padding(horizontal = 2.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("INBOX", color = blue, style = MaterialTheme.typography.labelSmall,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = 1.8.sp)
+                        Text("Messages", color = navy, style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Text("Your conversations, all in one place", color = muted,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Surface(shape = androidx.compose.foundation.shape.CircleShape, color = androidx.compose.ui.graphics.Color(0xFFE8F0FF)) {
+                        Icon(Icons.Filled.Forum, contentDescription = "Inbox", tint = blue,
+                            modifier = Modifier.padding(13.dp).size(26.dp))
                     }
                 }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text("Notifications", style = MaterialTheme.typography.titleLarge)
-            notifications.take(10).forEach { n ->
-                ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(n.title, style = MaterialTheme.typography.titleMedium)
-                        Text(n.message)
-                        if (!n.read) TextButton(onClick = {
-                            scope.launch { runCatching { withContext(Dispatchers.IO) { repo.markNotificationRead(n.id) } }
-                                .onSuccess { notifications = notifications.map { x -> if (x.id == n.id) x.copy(read = true) else x } }
-                                .onFailure { error = it.message ?: "Unable to mark notification as read." } }
-                        }) { Text("Mark read") }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        color = androidx.compose.ui.graphics.Color.White,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                        shadowElevation = 1.dp
+                    ) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                            Text("CONVERSATIONS", color = muted, style = MaterialTheme.typography.labelSmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            Text("${conversations.count { it.id !in archivedConversationIds }}",
+                                color = navy, style = MaterialTheme.typography.titleLarge,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        color = androidx.compose.ui.graphics.Color.White,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                        shadowElevation = 1.dp
+                    ) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                            Text("UNREAD", color = muted, style = MaterialTheme.typography.labelSmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            Text("${conversations.filter { it.id !in archivedConversationIds }.sumOf { it.unreadCount }}",
+                                color = blue, style = MaterialTheme.typography.titleLarge,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        }
+                    }
+                }
+                androidx.compose.material3.OutlinedTextField(
+                    value = inboxSearchQuery,
+                    onValueChange = {
+                        inboxSearchQuery = it
+                        inboxMessageSearchResults = emptyList()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = muted) },
+                    label = { Text("Search messages") },
+                    placeholder = { Text("Find a person or a message") },
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = blue, unfocusedBorderColor = androidx.compose.ui.graphics.Color(0xFFD9E2F0),
+                        focusedContainerColor = androidx.compose.ui.graphics.Color.White,
+                        unfocusedContainerColor = androidx.compose.ui.graphics.Color.White
+                    )
+                )
+                val normalizedSearch = inboxSearchQuery.trim()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = !showArchivedConversations,
+                        onClick = { showArchivedConversations = false },
+                        label = { Text("Inbox") },
+                        leadingIcon = if (!showArchivedConversations) ({ Icon(Icons.Filled.Inbox, null, modifier = Modifier.size(16.dp)) }) else null
+                    )
+                    FilterChip(
+                        selected = showArchivedConversations,
+                        onClick = { showArchivedConversations = true },
+                        label = { Text("Archived") },
+                        leadingIcon = if (showArchivedConversations) ({ Icon(Icons.Filled.Archive, null, modifier = Modifier.size(16.dp)) }) else null
+                    )
+                    Spacer(Modifier.weight(1f))
+                    TextButton(
+                        enabled = normalizedSearch.length >= 2 && !inboxMessageSearchBusy,
+                        onClick = {
+                            inboxMessageSearchBusy = true
+                            scope.launch {
+                                runCatching { withContext(Dispatchers.IO) { repo.searchInboxMessages(normalizedSearch) } }
+                                    .onSuccess { inboxMessageSearchResults = it }
+                                    .onFailure { error = it.message ?: "Unable to search message history." }
+                                inboxMessageSearchBusy = false
+                            }
+                        }
+                    ) {
+                        if (inboxMessageSearchBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Filled.ManageSearch, contentDescription = "Search all messages", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("All messages")
+                    }
+                }
+                if (inboxMessageSearchResults.isNotEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                        color = androidx.compose.ui.graphics.Color(0xFFEAF1FF),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text("SEARCH RESULTS", color = blue, style = MaterialTheme.typography.labelSmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            inboxMessageSearchResults.forEach { result ->
+                                val matchConversation = conversations.firstOrNull { it.id == result.conversationId } ?: result.conversation
+                                TextButton(
+                                    onClick = { selected = matchConversation; error = "" },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(matchConversation.participantName.ifBlank { "Open conversation" }, color = navy,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                                        Text(result.body, color = muted, maxLines = 2)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                val inboxOrArchived = conversations.filter { (it.id in archivedConversationIds) == showArchivedConversations }
+                val visibleConversations = (if (normalizedSearch.isBlank()) inboxOrArchived else
+                    inboxOrArchived.filter { conversation ->
+                        conversation.participantName.contains(normalizedSearch, ignoreCase = true) ||
+                            conversation.lastMessage.contains(normalizedSearch, ignoreCase = true)
+                    }).sortedWith(compareByDescending<RemoteConversation> { inboxPreferences[it.id]?.first == true }
+                        .thenByDescending { it.unreadCount })
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(if (showArchivedConversations) "ARCHIVED CHATS" else "RECENT CHATS",
+                        color = muted, style = MaterialTheme.typography.labelSmall,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = 1.2.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text("${visibleConversations.size} shown", color = muted, style = MaterialTheme.typography.labelSmall)
+                }
+                if (loading) {
+                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                        CircularProgressIndicator(color = blue)
+                    }
+                } else if (visibleConversations.isEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                        color = androidx.compose.ui.graphics.Color.White,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                            Icon(Icons.Filled.MarkChatUnread, contentDescription = null, tint = blue, modifier = Modifier.size(38.dp))
+                            Spacer(Modifier.height(10.dp))
+                            Text(if (showArchivedConversations) "No archived conversations" else if (conversations.isEmpty()) "Your inbox is ready" else "No matching conversations",
+                                color = navy, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                            Text(if (conversations.isEmpty()) "When someone messages you, the conversation will appear here." else "Try another search or switch inbox filters.",
+                                color = muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                        contentPadding = PaddingValues(bottom = 14.dp)
+                    ) {
+                        items(visibleConversations, key = { it.id }) { conversation ->
+                            val inboxPhoto = conversationPhotos[conversation.id]
+                            val inboxPreference = inboxPreferences[conversation.id]
+                            val isFavorite = inboxPreference?.first == true
+                            val isManuallyUnread = inboxPreference?.second == true
+                            var actionsExpanded by remember(conversation.id) { mutableStateOf(false) }
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clickable { selected = conversation; error = "" },
+                                color = if (conversation.unreadCount > 0 || isManuallyUnread) androidx.compose.ui.graphics.Color(0xFFF0F5FF)
+                                    else androidx.compose.ui.graphics.Color.White,
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (conversation.unreadCount > 0 || isManuallyUnread) androidx.compose.ui.graphics.Color(0xFFD5E3FF)
+                                    else androidx.compose.ui.graphics.Color(0xFFE8EDF5)
+                                ),
+                                shadowElevation = 1.dp
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                ) {
+                                    Box {
+                                        if (inboxPhoto != null) {
+                                            androidx.compose.foundation.Image(
+                                                bitmap = inboxPhoto.asImageBitmap(), contentDescription = "Profile photo",
+                                                modifier = Modifier.size(54.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                            )
+                                        } else {
+                                            Surface(shape = androidx.compose.foundation.shape.CircleShape,
+                                                color = androidx.compose.ui.graphics.Color(0xFFE7EEFA), modifier = Modifier.size(54.dp)) {
+                                                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                                    Text(conversation.participantName.firstOrNull()?.uppercase() ?: "M",
+                                                        color = navy, style = MaterialTheme.typography.titleLarge,
+                                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                                }
+                                            }
+                                        }
+                                        if (conversation.unreadCount > 0 || isManuallyUnread) {
+                                            Surface(shape = androidx.compose.foundation.shape.CircleShape, color = blue,
+                                                modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd).size(12.dp),
+                                                border = androidx.compose.foundation.BorderStroke(2.dp, androidx.compose.ui.graphics.Color.White)) {}
+                                        }
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            Text(conversation.participantName.ifBlank { "Freelance Hub member" },
+                                                modifier = Modifier.weight(1f), maxLines = 1,
+                                                color = navy, style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = if (conversation.unreadCount > 0 || isManuallyUnread)
+                                                    androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.SemiBold)
+                                            if (isFavorite) Icon(Icons.Filled.Star, contentDescription = "Favorite",
+                                                tint = androidx.compose.ui.graphics.Color(0xFFF2B544), modifier = Modifier.size(17.dp))
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(conversation.lastMessage.ifBlank { "Start a conversation" },
+                                            color = muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                        Row(Modifier.padding(top = 7.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            if (conversation.unreadCount > 0) {
+                                                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = blue) {
+                                                    Text("${conversation.unreadCount} new",
+                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                        color = androidx.compose.ui.graphics.Color.White,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                                }
+                                            } else if (isManuallyUnread) {
+                                                Text("Unread", color = blue, style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                            } else {
+                                                Text("Tap to open", color = muted, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+                                    Box {
+                                        IconButton(onClick = { actionsExpanded = true }) {
+                                            Icon(Icons.Filled.MoreVert, contentDescription = "Conversation actions", tint = muted)
+                                        }
+                                        DropdownMenu(expanded = actionsExpanded, onDismissRequest = { actionsExpanded = false }) {
+                                            DropdownMenuItem(
+                                                text = { Text(if (isFavorite) "Remove favorite" else "Add to favorites") },
+                                                leadingIcon = { Icon(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, null) },
+                                                onClick = {
+                                                    actionsExpanded = false
+                                                    error = ""
+                                                    inboxPreferenceBusy = inboxPreferenceBusy + conversation.id
+                                                    scope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                repo.setConversationPreference(conversation.id, isFavorite = !isFavorite)
+                                                                repo.listConversationPreferences()
+                                                            }
+                                                        }.onSuccess { inboxPreferences = it }
+                                                            .onFailure { error = it.message ?: "Unable to update favorite." }
+                                                        inboxPreferenceBusy = inboxPreferenceBusy - conversation.id
+                                                    }
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(if (isManuallyUnread) "Mark as read" else "Mark as unread") },
+                                                leadingIcon = { Icon(Icons.Filled.MarkChatUnread, null) },
+                                                onClick = {
+                                                    actionsExpanded = false
+                                                    inboxPreferenceBusy = inboxPreferenceBusy + conversation.id
+                                                    scope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                repo.setConversationPreference(conversation.id, manuallyUnread = !isManuallyUnread)
+                                                                repo.listConversationPreferences()
+                                                            }
+                                                        }.onSuccess { inboxPreferences = it }
+                                                            .onFailure { error = it.message ?: "Unable to update unread status." }
+                                                        inboxPreferenceBusy = inboxPreferenceBusy - conversation.id
+                                                    }
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(if (showArchivedConversations) "Move to inbox" else "Archive conversation") },
+                                                leadingIcon = { Icon(Icons.Filled.Archive, null) },
+                                                onClick = {
+                                                    actionsExpanded = false
+                                                    inboxPreferenceBusy = inboxPreferenceBusy + conversation.id
+                                                    scope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                repo.setConversationArchived(conversation.id, !showArchivedConversations)
+                                                                repo.listArchivedConversationIds()
+                                                            }
+                                                        }.onSuccess { archivedConversationIds = it }
+                                                            .onFailure { error = "Archive is temporarily unavailable because the server-side archive function is not installed yet. Your messages are safe; please use Inbox for now." }
+                                                        inboxPreferenceBusy = inboxPreferenceBusy - conversation.id
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         } else {
             val conversation = selected!!
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(conversation.participantName.ifBlank { conversation.participantId }, style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = { selected = null; messages = emptyList(); body = "" }) { Text("Back") }
+            val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(messages.size, scrollToLatestRequested) {
+                if (scrollToLatestRequested && messages.isNotEmpty()) {
+                    messageListState.animateScrollToItem(messages.lastIndex)
+                    scrollToLatestRequested = false
+                }
             }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                items(messages) { message ->
-                    ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(message.senderName.ifBlank { message.senderId }, style = MaterialTheme.typography.titleSmall)
-                            Text(message.body)
-                            
+            val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
+            LazyColumn(
+                state = messageListState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(messages, key = { it.id }) { message ->
+                    val messageIndex = messages.indexOfFirst { it.id == message.id }
+                    val showTime = messageIndex == 0 || (
+                        messageIndex > 0 && runCatching {
+                            val current = java.time.Instant.parse(message.createdAt)
+                            val previous = java.time.Instant.parse(messages[messageIndex - 1].createdAt)
+                            java.time.Duration.between(previous, current).toMinutes() >= 30
+                        }.getOrElse {
+                            runCatching {
+                                val current = java.time.OffsetDateTime.parse(message.createdAt).toInstant()
+                                val previous = java.time.OffsetDateTime.parse(messages[messageIndex - 1].createdAt).toInstant()
+                                java.time.Duration.between(previous, current).toMinutes() >= 30
+                            }.getOrDefault(false)
+                        }
+                    )
+                    val mine = message.senderId == myUserId
+                    Column(Modifier.fillMaxWidth()) {
+                    if (showTime || timeVisibleForMessageId == message.id) {
+                        Text(
+                            formatMessageTimeLabel(message.createdAt),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            color = androidx.compose.ui.graphics.Color(0xFF718096),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+                        verticalAlignment = androidx.compose.ui.Alignment.Bottom
+                    ) {
+                        if (!mine) {
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                                topStart = 18.dp, topEnd = 18.dp,
+                                bottomEnd = if (mine) 4.dp else 18.dp,
+                                bottomStart = if (mine) 18.dp else 4.dp
+                            ),
+                            color = if (mine) androidx.compose.ui.graphics.Color(0xFF246BFD) else androidx.compose.ui.graphics.Color(0xFFEAF0F8),
+                            modifier = Modifier.widthIn(max = 280.dp).wrapContentWidth().combinedClickable(
+                                onClick = {
+                                    if (showTime) {
+                                        // The first message / 30-minute break timestamp remains visible.
+                                        timeVisibleForMessageId = null
+                                    } else {
+                                        timeVisibleForMessageId =
+                                            if (timeVisibleForMessageId == message.id) null else message.id
+                                    }
+                                },
+                                onLongClick = { if (!message.deleted) messageActionTarget = message }
+                            )
+                        ) {
+                            Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                                if (message.deleted) {
+                                    Text("This message was deleted", color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .75f) else androidx.compose.ui.graphics.Color(0xFF66758A), fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                                } else {
+                                    message.replyToMessageId?.let { replyId ->
+                                        messages.firstOrNull { it.id == replyId }?.let { original ->
+                                            Text(
+                                                "Replying to: " + if (original.deleted) "Deleted message" else original.body.take(100),
+                                                color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .75f) else androidx.compose.ui.graphics.Color(0xFF52647D),
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    }
+                                    Text(message.body, color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF172B49), fontSize = 18.sp)
+                                    if (!mine) {
+                                        translatedMessages[message.id]?.let {
+                                            Text(
+                                                it,
+                                                color = androidx.compose.ui.graphics.Color(0xFF172B49),
+                                                fontSize = 17.sp
+                                            )
+                                        }
+                                    }
+                                    if (message.editedAt != null) {
+                                        Text("Edited", color = if (mine) androidx.compose.ui.graphics.Color.White.copy(alpha = .72f) else androidx.compose.ui.graphics.Color(0xFF718096), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    message.attachments.forEach { attachment ->
+                                        TextButton(
+                                            enabled = !messageActionBusy,
+                                            onClick = {
+                                                messageActionBusy = true
+                                                scope.launch {
+                                                    runCatching {
+                                                        withContext(Dispatchers.IO) {
+                                                            requireNotNull(repo).downloadMessageAttachment(attachment.storagePath)
+                                                        }
+                                                    }.onSuccess { bytes ->
+                                                        pendingAttachmentBytes = bytes
+                                                        saveAttachmentLauncher.launch(attachment.fileName)
+                                                    }.onFailure { error = it.message ?: "Unable to download attachment." }
+                                                    messageActionBusy = false
+                                                }
+                                            }
+                                        ) {
+                                            Text("📎 ${attachment.fileName}  •  Download", color = if (mine) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF246BFD))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (mine) Spacer(Modifier.width(2.dp))
+                    }
+                    if (mine && message.id == latestOutgoingMessageId && !message.deleted) {
+                        Text(
+                            if (message.read) "Seen" else "Not seen",
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp, end = 6.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                            color = androidx.compose.ui.graphics.Color(0xFF718096),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    if (message.reactions.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
+                        ) {
+                            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), color = androidx.compose.ui.graphics.Color.White, shadowElevation = 1.dp) {
+                                Text(
+                                    message.reactions.entries.joinToString("   ") { "${it.key} ${it.value}" },
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 18.sp),
+                                    color = androidx.compose.ui.graphics.Color(0xFF172B49)
+                                )
+                            }
+                        }
+                    }
+                    }
+                }
+            }
+            val canReply = role != UserRole.FREELANCER || clientFirstMessageSent
+            if (!canReply) {
+                Text(
+                    "The client must send the first message. You can reply after the client messages you.",
+                    color = MaterialTheme.colorScheme.secondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            } else {
+                replyTarget?.let { target ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Replying to: " + target.body.take(70), style = MaterialTheme.typography.labelMedium)
+                        TextButton(onClick = { replyTarget = null }) { Text("Cancel") }
+                    }
+                }
+                if (showComposerEmojiPicker) {
+                    val composerEmojis = listOf(
+                        "😀","😂","😊","😍","🥰","😘","😉","😎","🤔","😢","😭","😡",
+                        "👍","👎","👏","🙌","🙏","🤝","💪","👋","👌","🫶","❤️","💙",
+                        "💚","💜","💯","🔥","✨","⭐","🎉","🚀","💡","✅","❌","🌹"
+                    )
+                    androidx.compose.foundation.lazy.LazyRow(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        items(composerEmojis) { emoji ->
+                            TextButton(onClick = { body += emoji }) { Text(emoji) }
+                        }
+                    }
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                    color = androidx.compose.ui.graphics.Color(0xFFF0F4FA),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFD5DFED))
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        TextButton(
+                            enabled = !sending,
+                            onClick = {
+                                attachmentConversationId = conversation.id
+                                filePickerLauncher.launch(arrayOf("*/*"))
+                            }
+                        ) { Text("📎") }
+                        TextButton(onClick = { showComposerEmojiPicker = !showComposerEmojiPicker }) {
+                            Text("😊")
+                        }
+                        OutlinedTextField(
+                            value = body, onValueChange = { body = it },
+                            placeholder = { Text(if (replyTarget == null) "Write a message…" else "Write a reply…") },
+                            minLines = 1, maxLines = 2, modifier = Modifier.weight(1f).heightIn(min = 42.dp, max = 64.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                                focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                                unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent
+                            )
+                        )
+                        TextButton(onClick = {
+                            val text = body.trim()
+                            if (text.isNotBlank() && !sending) {
+                                sending = true
+                                error = ""
+                                val replyId = replyTarget?.id
+                                body = ""
+                                replyTarget = null
+                                showComposerEmojiPicker = false
+                                scope.launch {
+                                    runCatching {
+                                        val englishText = withContext(Dispatchers.Default) {
+                                            if (text.none { it.isLetter() }) text else MessageTranslator.translateToEnglish(text)
+                                        }
+                                        withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, englishText, replyId) }
+                                    }.onSuccess { sent ->
+                                        // The POST response already contains the persisted server row.
+                                        // Update the UI immediately; history is reloaded when the chat is reopened.
+                                        messages = messages + sent
+                                        conversations = conversations.map { item ->
+                                            if (item.id == conversation.id) item.copy(
+                                                lastMessage = sent.body,
+                                                lastMessageAt = sent.createdAt
+                                            ) else item
+                                        }
+                                        scrollToLatestRequested = true
+                                    }.onFailure {
+                                        error = it.message ?: "Unable to send message."
+                                    }
+                                    sending = false
+                                }
+                            }
+                        }, enabled = body.trim().isNotBlank() && !sending) {
+                            Text("Send", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                         }
                     }
                 }
             }
-            OutlinedTextField(body, { body = it }, label = { Text("Write a message") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = {
-                val text = body.trim()
-                if (text.isBlank()) return@Button
-                sending = true; error = ""
-                scope.launch {
-                    runCatching { withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, text) } }
-                        .onSuccess { sent -> messages = messages + sent; body = "" }
-                        .onFailure { error = it.message ?: "Unable to send message." }
-                    sending = false
-                }
-            }, enabled = !sending && body.trim().isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(if (sending) "Sending…" else "Send") }
         }
+    }
+
+    LaunchedEffect(showFilesLinks, selected?.id, repo) {
+        if (showFilesLinks) {
+            val conversationId = selected?.id ?: return@LaunchedEffect
+            filesLinksLoading = true
+            runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).listConversationAttachments(conversationId) } }
+                .onSuccess { conversationFiles = it }
+                .onFailure { error = it.message ?: "Unable to load shared files." }
+            filesLinksLoading = false
+        }
+    }
+
+    if (showFilesLinks) {
+        val sharedFiles = conversationFiles.filter { attachment ->
+                val matchesQuery = filesLinksQuery.isBlank() || attachment.fileName.contains(filesLinksQuery, ignoreCase = true)
+                val category = when { attachment.mimeType.startsWith("image/") -> "Images"; attachment.mimeType == "application/pdf" -> "PDF"; else -> "Documents" }
+                matchesQuery && (filesLinksType == "All" || filesLinksType == category)
+            }.sortedByDescending { it.createdAt }
+        AlertDialog(onDismissRequest = { if (!messageActionBusy) showFilesLinks = false }, title = { Text("Files & Links") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = filesLinksQuery, onValueChange = { filesLinksQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search files") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("All", "Images", "PDF", "Documents").forEach { type -> FilterChip(selected = filesLinksType == type, onClick = { filesLinksType = type }, label = { Text(type) }) }
+                    }
+                    Text("${sharedFiles.size} file(s) shared in this conversation", style = MaterialTheme.typography.labelSmall)
+                    if (filesLinksLoading) { CircularProgressIndicator() }
+                    else if (sharedFiles.isEmpty()) Text(if (conversationFiles.isNotEmpty()) "No files match this filter." else "No shared files in this conversation yet.")
+                    else LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(sharedFiles, key = { it.id }) { attachment ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(attachment.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                                    Text("${attachment.mimeType} • ${"%.1f".format(attachment.sizeBytes / 1024.0)} KB", style = MaterialTheme.typography.labelSmall, color = androidx.compose.ui.graphics.Color(0xFF718096))
+                                }
+                                TextButton(enabled = !messageActionBusy, onClick = {
+                                    messageActionBusy = true
+                                    scope.launch {
+                                        runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).downloadMessageAttachment(attachment.storagePath) } }
+                                            .onSuccess { bytes -> pendingAttachmentBytes = bytes; saveAttachmentLauncher.launch(attachment.fileName) }
+                                            .onFailure { error = it.message ?: "Unable to download attachment." }
+                                        messageActionBusy = false
+                                    }
+                                }) { Text("Download") }
+                            }
+                            Text("Shared ${formatMessageTimeLabel(attachment.createdAt)}", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }, confirmButton = { TextButton(onClick = { showFilesLinks = false }) { Text("Close") } })
+    }
+    messageActionTarget?.let { target ->
+        val activeConversation = selected
+        AlertDialog(
+            onDismissRequest = { if (!messageActionBusy) messageActionTarget = null },
+            title = { Text("Message options") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (!target.deleted) {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !messageActionBusy,
+                            onClick = { showMessageLanguageDialog = true }
+                        ) { Text("View message language", modifier = Modifier.fillMaxWidth()) }
+                    }
+                    Text(
+                        "React to this message",
+                        modifier = Modifier.padding(start = 12.dp, top = 8.dp),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    val reactionEmojis = listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉", "👏", "🥰", "💯", "🤔")
+                    androidx.compose.foundation.lazy.LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(reactionEmojis) { emoji ->
+                            TextButton(
+                                enabled = !messageActionBusy && !target.deleted,
+                                onClick = {
+                                    messageActionBusy = true
+                                    val previousMessages = messages
+                                    messages = messages.map { item ->
+                                        if (item.id == target.id) item.copy(
+                                            reactions = item.reactions + (emoji to ((item.reactions[emoji] ?: 0) + 1))
+                                        ) else item
+                                    }
+                                    messageActionTarget = null
+                                    scope.launch {
+                                        runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).setMessageReaction(target.id, emoji) } }
+                                            .onSuccess {
+                                                activeConversation?.let { conversation ->
+                                                    runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversation.id) } }
+                                                        .onSuccess { refreshed -> messages = refreshed }
+                                                }
+                                            }
+                                            .onFailure {
+                                                messages = previousMessages
+                                                error = it.message ?: "Unable to add reaction."
+                                            }
+                                        messageActionBusy = false
+                                    }
+                                }
+                            ) { Text(emoji, fontSize = 24.sp) }
+                        }
+                    }
+                    if (!target.deleted) {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !messageActionBusy,
+                            onClick = {
+                                replyTarget = target
+                                messageActionTarget = null
+                            }
+                        ) { Text("Reply to this message", modifier = Modifier.fillMaxWidth()) }
+                    }
+                    if (activeConversation != null && target.senderId != activeConversation.participantId && !target.deleted) {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !messageActionBusy,
+                            onClick = {
+                                editBody = target.body
+                                editTarget = target
+                                messageActionTarget = null
+                            }
+                        ) { Text("Edit", modifier = Modifier.fillMaxWidth()) }
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !messageActionBusy,
+                            onClick = {
+                                messageActionBusy = true
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).deleteMessage(target.id) } }
+                                        .onSuccess {
+                                            messages = messages.map { item -> if (item.id == target.id) item.copy(deleted = true) else item }
+                                            messageActionTarget = null
+                                        }
+                                        .onFailure { error = it.message ?: "Unable to delete message." }
+                                    messageActionBusy = false
+                                }
+                            }
+                        ) { Text("Delete", modifier = Modifier.fillMaxWidth()) }
+                    }
+                    TextButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !messageActionBusy,
+                        onClick = { messageActionTarget = null }
+                    ) { Text("Close", modifier = Modifier.fillMaxWidth()) }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {}
+        )
+        if (showMessageLanguageDialog) {
+            AlertDialog(
+                onDismissRequest = { showMessageLanguageDialog = false },
+                title = { Text("View message language") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !messageActionBusy,
+                            onClick = {
+                                translatedMessages = translatedMessages - target.id
+                                showMessageLanguageDialog = false
+                                messageActionTarget = null
+                            }
+                        ) { Text("English", modifier = Modifier.fillMaxWidth()) }
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !messageActionBusy && target.id !in translatingMessageIds,
+                            onClick = {
+                                showMessageLanguageDialog = false
+                                messageActionTarget = null
+                                if (!translatedMessages.containsKey(target.id)) {
+                                    translatingMessageIds = translatingMessageIds + target.id
+                                    scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                MessageTranslator.translateFromEnglish(target.body, readLanguageCode)
+                                            }
+                                        }.onSuccess { result ->
+                                            translatedMessages = translatedMessages + (target.id to result)
+                                        }.onFailure { failure ->
+                                            error = failure.message ?: "Unable to translate this message."
+                                        }
+                                        translatingMessageIds = translatingMessageIds - target.id
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(
+                                java.util.Locale.forLanguageTag(readLanguageCode)
+                                    .getDisplayLanguage(java.util.Locale.getDefault())
+                                    .ifBlank { "My language" },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showMessageLanguageDialog = false }) { Text("Close") }
+                }
+            )
+        }
+    }
+
+    editTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!messageActionBusy) editTarget = null },
+            title = { Text("Edit message") },
+            text = {
+                OutlinedTextField(
+                    value = editBody,
+                    onValueChange = { editBody = it },
+                    minLines = 2,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !messageActionBusy && editBody.trim().isNotBlank() && editBody != target.body,
+                    onClick = {
+                        messageActionBusy = true
+                        scope.launch {
+                            runCatching {
+                                val revisedText = editBody.trim()
+                                val englishText = withContext(Dispatchers.Default) {
+                                    if (revisedText.none { it.isLetter() }) revisedText
+                                    else MessageTranslator.translateToEnglish(revisedText)
+                                }
+                                withContext(Dispatchers.IO) {
+                                    requireNotNull(repo).editMessage(target.id, englishText)
+                                }
+                            }.onSuccess { updated ->
+                                if (updated) {
+                                    selected?.let { conversation ->
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                requireNotNull(repo).listMessages(conversation.id)
+                                            }
+                                        }.onSuccess { messages = it }
+                                    }
+                                    editTarget = null
+                                } else {
+                                    error = "The message could not be updated. Please refresh and try again."
+                                }
+                            }.onFailure { error = it.message ?: "Unable to edit message." }
+                            messageActionBusy = false
+                        }
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !messageActionBusy,
+                    onClick = { editTarget = null }
+                ) { Text("Cancel") }
+            }
+        )
+    }
+
+    reportTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!reporting) reportTarget = null },
+            title = { Text("Report user") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Your report is private. The other user will receive a neutral notice that a concern is under review; your identity and report details will not be shared.")
+                    Box {
+                        OutlinedButton(onClick = { reportCategoryExpanded = true }) {
+                            Text("Category: " + reportCategory.replace('_', ' '))
+                        }
+                        DropdownMenu(
+                            expanded = reportCategoryExpanded,
+                            onDismissRequest = { reportCategoryExpanded = false }
+                        ) {
+                            listOf(
+                                "fraud", "harassment", "spam", "non_delivery",
+                                "misrepresentation", "policy_violation", "other"
+                            ).forEach { category ->
+                                DropdownMenuItem(
+                                    text = { Text(category.replace('_', ' ')) },
+                                    onClick = {
+                                        reportCategory = category
+                                        reportCategoryExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = reportDescription,
+                        onValueChange = { reportDescription = it.take(5000) },
+                        label = { Text("Describe what happened") },
+                        minLines = 4,
+                        supportingText = { Text("${reportDescription.length}/5000 (minimum 20)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (target.jobId.isBlank() && reportCategory in setOf("fraud", "non_delivery")) {
+                        Text("This category requires a related job. This conversation has no linked job.", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !reporting && reportDescription.trim().length in 20..5000,
+                    onClick = {
+                        val protection = protectionRepo
+                        if (protection == null) {
+                            error = "Protection service is not configured."
+                            return@TextButton
+                        }
+                        reporting = true
+                        error = ""
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    protection.submitReport(
+                                        reportedUserId = target.participantId,
+                                        category = reportCategory,
+                                        description = reportDescription,
+                                        jobId = target.jobId.takeIf { it.isNotBlank() }
+                                    )
+                                }
+                            }.onSuccess {
+                                reportTarget = null
+                                reportDescription = ""
+                                error = "Complaint submitted. The other user received a neutral review notice."
+                            }.onFailure {
+                                error = it.message ?: "Unable to submit complaint."
+                            }
+                            reporting = false
+                        }
+                    }
+                ) { Text(if (reporting) "Submitting…" else "Submit report") }
+            },
+            dismissButton = {
+                TextButton(enabled = !reporting, onClick = { reportTarget = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 
@@ -6231,5 +7427,48 @@ private fun GlobalGlobeMark(
                 cap = androidx.compose.ui.graphics.StrokeCap.Round
             )
         )
+    }
+}
+
+
+private fun parsePresenceInstant(value: String): java.time.Instant? =
+    runCatching { java.time.Instant.parse(value) }
+        .recoverCatching { java.time.OffsetDateTime.parse(value).toInstant() }
+        .recoverCatching { java.time.LocalDateTime.parse(value).toInstant(java.time.ZoneOffset.UTC) }
+        .getOrNull()
+
+private fun formatPresenceStatus(presence: RemoteUserPresence?, nowElapsedRealtimeMs: Long): String {
+    if (presence == null) return "Checking status…"
+    if (presence.isOnline) return "Online"
+    val lastSeen = presence.lastSeenAt ?: return "Offline"
+    val serverNow = presence.serverNowAt ?: return "Last seen time unavailable"
+    val parsedLastSeen = parsePresenceInstant(lastSeen) ?: return "Last seen time unavailable"
+    val parsedServerNow = parsePresenceInstant(serverNow) ?: return "Last seen time unavailable"
+    val elapsed = runCatching {
+        val serverAgeSeconds = java.time.Duration.between(parsedLastSeen, parsedServerNow).seconds
+        val timeSinceFetchSeconds = (nowElapsedRealtimeMs - presence.receivedElapsedRealtimeMs).coerceAtLeast(0L) / 1_000L
+        (serverAgeSeconds + timeSinceFetchSeconds).coerceAtLeast(0L)
+    }.getOrElse { return "Last seen time unavailable" }
+    val minutes = ((elapsed + 59L) / 60L).coerceAtLeast(1L)
+    val hours = (elapsed + 3_599L) / 3_600L
+    val days = (elapsed + 86_399L) / 86_400L
+    return when {
+        elapsed < 3_600L -> "Last seen ${minutes} ${if (minutes == 1L) "minute" else "minutes"} ago"
+        elapsed < 86_400L -> "Last seen ${hours} ${if (hours == 1L) "hour" else "hours"} ago"
+        else -> "Last seen ${days} ${if (days == 1L) "day" else "days"} ago"
+    }
+}
+
+private fun formatMessageTimeLabel(rawTimestamp: String): String {
+    val instant = runCatching { java.time.Instant.parse(rawTimestamp) }
+        .recoverCatching { java.time.OffsetDateTime.parse(rawTimestamp).toInstant() }
+        .getOrNull() ?: return "Time unavailable"
+    val elapsedSeconds = java.time.Duration.between(instant, java.time.Instant.now()).seconds.coerceAtLeast(0L)
+    return when {
+        elapsedSeconds < 60L -> "Just now"
+        elapsedSeconds < 3_600L -> "${elapsedSeconds / 60L} minute${if (elapsedSeconds / 60L == 1L) "" else "s"}"
+        elapsedSeconds < 86_400L -> "${elapsedSeconds / 3_600L} hour${if (elapsedSeconds / 3_600L == 1L) "" else "s"}"
+        else -> java.time.format.DateTimeFormatter.ofPattern("dd - MM - yyyy", java.util.Locale.US)
+            .withZone(java.time.ZoneId.systemDefault()).format(instant)
     }
 }

@@ -15,6 +15,8 @@ val backendProjectId = providers.environmentVariable("FREELANCE_HUB_PROJECT_ID")
     .orElse("")
     .get()
 
+val armv7Only = providers.gradleProperty("armv7Only").orNull == "true"
+
 val supabaseAnonKey = providers.environmentVariable("FREELANCE_HUB_SUPABASE_ANON_KEY")
     .orElse(providers.gradleProperty("supabaseAnonKey"))
     .orElse("")
@@ -30,6 +32,12 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "1.1"
+
+        if (armv7Only) {
+            ndk {
+                abiFilters += setOf("armeabi-v7a")
+            }
+        }
 
         buildConfigField(
             "String",
@@ -68,6 +76,9 @@ android {
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-messaging")
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.activity:activity-compose:1.10.0")
