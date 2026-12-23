@@ -3599,6 +3599,10 @@ fun RemoteCommunicationScreen(
             tokenStore.readAccessToken()
         } else null
     }
+    // Private cache for inbox participant names and small avatar thumbnails.
+    val inboxIdentityCache = remember {
+        context.getSharedPreferences("freelance_hub_inbox_identity_cache", android.content.Context.MODE_PRIVATE)
+    }
     val presenceRepo = remember(config) {
         if (config.isConfigured()) RemotePresenceRepository(SecureApiClient(config)) {
             tokenStore.readAccessToken()
@@ -3838,11 +3842,18 @@ fun RemoteCommunicationScreen(
     // Resolve missing/UUID participant labels through the existing public-profile RPC.
     // Only fetch rows whose RPC label is unusable; do not expose account IDs in the UI.
     LaunchedEffect(conversations, accountRepo) {
-        val account = accountRepo ?: return@LaunchedEffect
         val unresolved = conversations.filter { conversation ->
             val label = conversation.participantName.trim()
             label.isBlank() || label.matches(Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
         }
+        // Show a previously resolved name immediately; refresh it quietly from the server.
+        val cachedNames = unresolved.mapNotNull { conversation ->
+            inboxIdentityCache.getString("name_${conversation.participantId}", null)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { conversation.participantId to it }
+        }.toMap()
+        if (cachedNames.isNotEmpty()) resolvedParticipantNames = resolvedParticipantNames + cachedNames
+        val account = accountRepo ?: return@LaunchedEffect
         if (unresolved.isEmpty()) return@LaunchedEffect
         val resolved = withContext(Dispatchers.IO) {
             coroutineScope {
@@ -3855,16 +3866,35 @@ fun RemoteCommunicationScreen(
                 }.mapNotNull { it.await() }.toMap()
             }
         }
-        if (resolved.isNotEmpty()) resolvedParticipantNames = resolvedParticipantNames + resolved
+        if (resolved.isNotEmpty()) {
+            resolvedParticipantNames = resolvedParticipantNames + resolved
+            resolved.forEach { (participantId, displayName) ->
+                inboxIdentityCache.edit().putString("name_${participantId}", displayName).apply()
+            }
+        }
     }
 
     // Fetch inbox photos separately after the conversation rows are already visible.
     LaunchedEffect(conversations, accountRepo) {
-        val account = accountRepo ?: return@LaunchedEffect
-        val pending = conversations.filter {
-            !it.participantPhotoPath.isNullOrBlank() && !conversationPhotos.containsKey(it.id)
-        }
+        val pending = conversations.filter { !it.participantPhotoPath.isNullOrBlank() }
         if (pending.isEmpty()) return@LaunchedEffect
+
+        // Paint cached avatars first so inbox rows do not wait for storage/network requests.
+        val cachedPhotos = withContext(Dispatchers.IO) {
+            pending.mapNotNull { conversation ->
+                val safeId = conversation.participantId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                val file = java.io.File(context.filesDir, "inbox_avatar_${safeId}.jpg")
+                if (!file.isFile) return@mapNotNull null
+                runCatching {
+                    android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                        ?.let { conversation.id to it }
+                }.getOrNull()
+            }.toMap()
+        }
+        if (cachedPhotos.isNotEmpty()) conversationPhotos = conversationPhotos + cachedPhotos
+
+        val account = accountRepo ?: return@LaunchedEffect
+        // Refresh thumbnails in parallel after cached images are already visible.
         val photos = withContext(Dispatchers.IO) {
             coroutineScope {
                 pending.map { conversation ->
@@ -3873,8 +3903,16 @@ fun RemoteCommunicationScreen(
                         val bitmap = runCatching {
                             val bytes = account.downloadProfilePhoto(path)
                             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }.getOrNull() ?: return@async null
+                        runCatching {
+                            val thumbnail = android.graphics.Bitmap.createScaledBitmap(bitmap, 160, 160, true)
+                            val output = java.io.ByteArrayOutputStream()
+                            if (thumbnail.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, output)) {
+                                val safeId = conversation.participantId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                                java.io.File(context.filesDir, "inbox_avatar_${safeId}.jpg").writeBytes(output.toByteArray())
+                            }
+                            conversation.id to thumbnail
                         }.getOrNull()
-                        bitmap?.let { conversation.id to it }
                     }
                 }.mapNotNull { it.await() }.toMap()
             }
@@ -3883,6 +3921,9 @@ fun RemoteCommunicationScreen(
     }
 
     LaunchedEffect(selected?.id) {
+        // Never show the previous chat while the newly selected conversation is fetching.
+        messages = emptyList()
+        scrollToLatestRequested = selected != null
         translatedMessages = emptyMap()
         translatingMessageIds = emptySet()
     }
