@@ -3822,7 +3822,7 @@ fun RemoteCommunicationScreen(
                 loading = false
             }
             .onFailure {
-                error = it.message ?: "Unable to load communication data."
+                if (it !is kotlinx.coroutines.CancellationException) error = it.message ?: "Unable to load communication data."
                 loading = false
             }
     }
@@ -3907,7 +3907,8 @@ fun RemoteCommunicationScreen(
                 loaded.forEach { mergedById[it.id] = it }
                 val refreshedTimeline = mergedById.values.sortedBy { it.createdAt }
                 val latestChanged = refreshedTimeline.lastOrNull()?.id != messages.lastOrNull()?.id
-                if (firstLoad || latestChanged) scrollToLatestRequested = true
+                // reverseLayout starts at item 0 (newest); avoid a second initial scroll.
+                if (!firstLoad && latestChanged) scrollToLatestRequested = true
                 messages = refreshedTimeline
                 firstLoad = false
 
@@ -3925,7 +3926,7 @@ fun RemoteCommunicationScreen(
                     }.onFailure { error = it.message ?: "Unable to update message read status." }
                 }
             }.onFailure {
-                if (firstLoad) error = it.message ?: "Unable to load messages."
+                if (firstLoad && it !is kotlinx.coroutines.CancellationException) error = it.message ?: "Unable to load messages."
             }
             delay(2_500L)
         }
@@ -3946,7 +3947,7 @@ fun RemoteCommunicationScreen(
                 clientFirstMessageSent = it
                 clientFirstMessageCheckComplete = true
             }.onFailure {
-                error = it.message ?: "Unable to verify the client's first message."
+                if (it !is kotlinx.coroutines.CancellationException) error = it.message ?: "Unable to verify the client's first message."
             }
         }
     }
