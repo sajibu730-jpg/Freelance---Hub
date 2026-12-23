@@ -3781,6 +3781,18 @@ fun RemoteCommunicationScreen(
     }
 
     LaunchedEffect(accountRepo) {
+        // Decode the signed-in user id from the locally stored JWT first. This lets
+        // the account-scoped inbox/chat cache render before the network profile call.
+        val token = tokenStore.readAccessToken()
+        val jwtPayload = token?.split(".")?.getOrNull(1)
+        val cachedUserId = runCatching {
+            val decoded = android.util.Base64.decode(
+                jwtPayload,
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+            )
+            org.json.JSONObject(String(decoded, Charsets.UTF_8)).optString("sub")
+        }.getOrDefault("")
+        if (cachedUserId.isNotBlank()) myUserId = cachedUserId
         val account = accountRepo ?: return@LaunchedEffect
         runCatching { withContext(Dispatchers.IO) { account.currentUser() } }
             .onSuccess { myUserId = it.id }
@@ -3969,12 +3981,45 @@ fun RemoteCommunicationScreen(
         if (photos.isNotEmpty()) conversationPhotos = conversationPhotos + photos
     }
 
-    LaunchedEffect(selected?.id) {
-        // Never show the previous chat while the newly selected conversation is fetching.
+    LaunchedEffect(selected?.id, myUserId) {
+        // Clear the previous chat immediately, then paint this account's cached
+        // messages before requesting the latest server copy.
         messages = emptyList()
         scrollToLatestRequested = selected != null
         translatedMessages = emptyMap()
         translatingMessageIds = emptySet()
+        val conversationId = selected?.id ?: return@LaunchedEffect
+        if (myUserId.isBlank()) return@LaunchedEffect
+        val cache = context.getSharedPreferences(
+            "freelance_hub_chat_messages_$myUserId",
+            android.content.Context.MODE_PRIVATE
+        )
+        runCatching {
+            val raw = cache.getString(conversationId, null)
+            val array = if (raw.isNullOrBlank()) org.json.JSONArray() else org.json.JSONArray(raw)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    add(RemoteMessage(
+                        id = id,
+                        conversationId = conversationId,
+                        senderId = item.optString("senderId"),
+                        senderName = "",
+                        body = item.optString("body"),
+                        createdAt = item.optString("createdAt"),
+                        read = item.optBoolean("read"),
+                        deleted = item.optBoolean("deleted"),
+                        replyToMessageId = item.optString("replyToMessageId").takeIf { it.isNotBlank() }
+                    ))
+                }
+            }
+        }.onSuccess { cachedMessages ->
+            if (selected?.id == conversationId && cachedMessages.isNotEmpty()) {
+                messages = cachedMessages
+                scrollToLatestRequested = true
+            }
+        }
     }
 
     var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
@@ -4036,6 +4081,28 @@ fun RemoteCommunicationScreen(
                 // Request the initial position after the first server response is rendered.
                 if (firstLoad || latestChanged) scrollToLatestRequested = true
                 messages = refreshedTimeline
+                // Persist the newest server-confirmed timeline for instant next open.
+                val userIdForCache = myUserId
+                if (userIdForCache.isNotBlank() && selected?.id == conversation.id) {
+                    runCatching {
+                        val array = org.json.JSONArray()
+                        refreshedTimeline.forEach { item ->
+                            array.put(org.json.JSONObject().apply {
+                                put("id", item.id)
+                                put("senderId", item.senderId)
+                                put("body", item.body)
+                                put("createdAt", item.createdAt)
+                                put("read", item.read)
+                                put("deleted", item.deleted)
+                                put("replyToMessageId", item.replyToMessageId ?: "")
+                            })
+                        }
+                        context.getSharedPreferences(
+                            "freelance_hub_chat_messages_$userIdForCache",
+                            android.content.Context.MODE_PRIVATE
+                        ).edit().putString(conversation.id, array.toString()).apply()
+                    }
+                }
                 firstLoad = false
 
                 // Newly received messages are marked read while the conversation stays open.
