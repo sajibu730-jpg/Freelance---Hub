@@ -3695,11 +3695,18 @@ fun RemoteCommunicationScreen(
         } else null
     }
     val scope = rememberCoroutineScope()
+    // Activity-result callbacks can arrive after this screen has left composition.
+    // Never launch work through a disposed rememberCoroutineScope.
+    val screenActive = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
+    DisposableEffect(Unit) {
+        screenActive.set(true)
+        onDispose { screenActive.set(false) }
+    }
     val saveAttachmentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
         val bytes = pendingAttachmentBytes
-        if (uri != null && bytes != null) {
+        if (screenActive.get() && uri != null && bytes != null) {
             scope.launch {
                 runCatching {
                     withContext(Dispatchers.IO) {
@@ -3717,7 +3724,7 @@ fun RemoteCommunicationScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         val conversationId = attachmentConversationId
-        if (uri != null && conversationId != null && !sending) {
+        if (screenActive.get() && uri != null && conversationId != null && !sending) {
             sending = true
             error = ""
             scope.launch {
@@ -3809,7 +3816,6 @@ fun RemoteCommunicationScreen(
         MessageTranslator.prepareForBengali()
         loading = true
         error = ""
-        conversations = emptyList()
         runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
             .onSuccess { loadedConversations ->
                 conversations = loadedConversations
@@ -4228,9 +4234,7 @@ fun RemoteCommunicationScreen(
                     Spacer(Modifier.weight(1f))
                     Text("${visibleConversations.size} shown", color = muted, style = MaterialTheme.typography.labelSmall)
                 }
-                if (loading) {
-                    Spacer(Modifier.weight(1f))
-                } else if (visibleConversations.isEmpty()) {
+                if (visibleConversations.isEmpty()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                         color = androidx.compose.ui.graphics.Color.White,
@@ -5507,7 +5511,6 @@ fun RemoteProfileScreen(
         Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3F6FC))
             .verticalScroll(rememberScrollState())
     ) {
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
         if (notice.isNotBlank()) Text(notice, color = androidx.compose.ui.graphics.Color(0xFF168675), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         if (savingPhoto) Row(
@@ -5766,7 +5769,6 @@ fun RemotePublicFreelancerProfileScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         TextButton(onClick = back) { Text("Back to work review") }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         profile?.let { p ->
             ElevatedCard(Modifier.fillMaxWidth()) {
