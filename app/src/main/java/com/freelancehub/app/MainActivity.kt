@@ -3845,11 +3845,15 @@ fun RemoteCommunicationScreen(
         }
         if (unresolved.isEmpty()) return@LaunchedEffect
         val resolved = withContext(Dispatchers.IO) {
-            unresolved.mapNotNull { conversation ->
-                runCatching { account.getPublicProfile(conversation.participantId) }
-                    .getOrNull()?.displayName?.trim()?.takeIf { it.isNotBlank() }
-                    ?.let { conversation.participantId to it }
-            }.toMap()
+            coroutineScope {
+                unresolved.map { conversation ->
+                    async {
+                        runCatching { account.getPublicProfile(conversation.participantId) }
+                            .getOrNull()?.displayName?.trim()?.takeIf { it.isNotBlank() }
+                            ?.let { conversation.participantId to it }
+                    }
+                }.mapNotNull { it.await() }.toMap()
+            }
         }
         if (resolved.isNotEmpty()) resolvedParticipantNames = resolvedParticipantNames + resolved
     }
@@ -3862,14 +3866,18 @@ fun RemoteCommunicationScreen(
         }
         if (pending.isEmpty()) return@LaunchedEffect
         val photos = withContext(Dispatchers.IO) {
-            pending.mapNotNull { conversation ->
-                val path = conversation.participantPhotoPath ?: return@mapNotNull null
-                val bitmap = runCatching {
-                    val bytes = account.downloadProfilePhoto(path)
-                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                }.getOrNull()
-                bitmap?.let { conversation.id to it }
-            }.toMap()
+            coroutineScope {
+                pending.map { conversation ->
+                    async {
+                        val path = conversation.participantPhotoPath ?: return@async null
+                        val bitmap = runCatching {
+                            val bytes = account.downloadProfilePhoto(path)
+                            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }.getOrNull()
+                        bitmap?.let { conversation.id to it }
+                    }
+                }.mapNotNull { it.await() }.toMap()
+            }
         }
         if (photos.isNotEmpty()) conversationPhotos = conversationPhotos + photos
     }
@@ -3934,8 +3942,9 @@ fun RemoteCommunicationScreen(
                 loaded.forEach { mergedById[it.id] = it }
                 val refreshedTimeline = mergedById.values.sortedBy { it.createdAt }
                 val latestChanged = refreshedTimeline.lastOrNull()?.id != messages.lastOrNull()?.id
-                // reverseLayout starts at item 0 (newest); avoid a second initial scroll.
-                if (!firstLoad && latestChanged) scrollToLatestRequested = true
+                // reverseLayout with the newest entry at index 0 must open at the latest message.
+                // Request the initial position after the first server response is rendered.
+                if (firstLoad || latestChanged) scrollToLatestRequested = true
                 messages = refreshedTimeline
                 firstLoad = false
 
