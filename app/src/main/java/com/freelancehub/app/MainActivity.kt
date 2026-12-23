@@ -3663,6 +3663,7 @@ fun RemoteCommunicationScreen(
     var translatedMessages by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var translatingMessageIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var clientFirstMessageSent by remember { mutableStateOf(false) }
+    var clientFirstMessageCheckComplete by remember { mutableStateOf(role != UserRole.FREELANCER) }
     var scrollToLatestRequested by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf("") }
     var showComposerEmojiPicker by remember { mutableStateOf(false) }
@@ -3935,13 +3936,18 @@ fun RemoteCommunicationScreen(
         val conversation = selected
         val remote = repo
         clientFirstMessageSent = false
+        clientFirstMessageCheckComplete = role != UserRole.FREELANCER
         if (conversation != null && remote != null && role == UserRole.FREELANCER) {
             runCatching {
                 withContext(Dispatchers.IO) {
                     remote.hasClientSentFirstMessage(conversation.id, conversation.participantId)
                 }
-            }.onSuccess { clientFirstMessageSent = it }
-                .onFailure { error = it.message ?: "Unable to verify the client's first message." }
+            }.onSuccess {
+                clientFirstMessageSent = it
+                clientFirstMessageCheckComplete = true
+            }.onFailure {
+                error = it.message ?: "Unable to verify the client's first message."
+            }
         }
     }
 
@@ -4586,15 +4592,16 @@ fun RemoteCommunicationScreen(
                     }
                 }
             }
-            val canReply = role != UserRole.FREELANCER || clientFirstMessageSent
-            if (!canReply) {
+            val canReply = role != UserRole.FREELANCER ||
+                (clientFirstMessageCheckComplete && clientFirstMessageSent)
+            if (clientFirstMessageCheckComplete && role == UserRole.FREELANCER && !clientFirstMessageSent) {
                 Text(
                     "The client must send the first message. You can reply after the client messages you.",
                     color = MaterialTheme.colorScheme.secondary,
                     style = MaterialTheme.typography.bodyMedium
                 )
-            } else {
-                replyTarget?.let { target ->
+            }
+            replyTarget?.let { target ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Replying to: " + target.body.take(70), style = MaterialTheme.typography.labelMedium)
                         TextButton(onClick = { replyTarget = null }) { Text("Cancel") }
@@ -4624,17 +4631,18 @@ fun RemoteCommunicationScreen(
                     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         TextButton(
-                            enabled = !sending,
+                            enabled = canReply && !sending,
                             onClick = {
                                 attachmentConversationId = conversation.id
                                 filePickerLauncher.launch(arrayOf("*/*"))
                             }
                         ) { Text("📎") }
-                        TextButton(onClick = { showComposerEmojiPicker = !showComposerEmojiPicker }) {
+                        TextButton(enabled = canReply, onClick = { showComposerEmojiPicker = !showComposerEmojiPicker }) {
                             Text("😊")
                         }
                         OutlinedTextField(
-                            value = body, onValueChange = { body = it },
+                            value = body, onValueChange = { if (canReply) body = it },
+                            enabled = canReply,
                             placeholder = { Text(if (replyTarget == null) "Write a message…" else "Write a reply…") },
                             minLines = 1, maxLines = 2, modifier = Modifier.weight(1f).heightIn(min = 42.dp, max = 64.dp),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -4676,12 +4684,11 @@ fun RemoteCommunicationScreen(
                                     sending = false
                                 }
                             }
-                        }, enabled = body.trim().isNotBlank() && !sending) {
+                        }, enabled = canReply && body.trim().isNotBlank() && !sending) {
                             Text("Send", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                         }
                     }
                 }
-            }
         }
     }
 
