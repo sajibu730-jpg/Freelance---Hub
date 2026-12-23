@@ -4188,8 +4188,7 @@ fun RemoteCommunicationScreen(
                             }
                         }
                     ) {
-                        if (inboxMessageSearchBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Filled.ManageSearch, contentDescription = "Search all messages", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.ManageSearch, contentDescription = "Search all messages", modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("All messages")
                     }
