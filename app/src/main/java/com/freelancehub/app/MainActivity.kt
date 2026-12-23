@@ -4652,7 +4652,7 @@ fun RemoteCommunicationScreen(
                                 focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent
                             )
                         )
-                        TextButton(enabled = canReply, onClick = {
+                        TextButton(onClick = {
                             val text = body.trim()
                             if (text.isNotBlank() && !sending) {
                                 sending = true
