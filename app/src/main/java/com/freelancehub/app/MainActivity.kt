@@ -3626,6 +3626,7 @@ fun RemoteCommunicationScreen(
     var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
+    var resolvedParticipantNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
     var inboxSearchQuery by remember { mutableStateOf("") }
     var inboxMessageSearchResults by remember { mutableStateOf<List<RemoteCommunicationRepository.InboxMessageSearchResult>>(emptyList()) }
@@ -3680,7 +3681,7 @@ fun RemoteCommunicationScreen(
     var attachmentConversationId by remember { mutableStateOf<String?>(null) }
     var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var messageActionBusy by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var reportTarget by remember { mutableStateOf<RemoteConversation?>(null) }
@@ -3806,8 +3807,9 @@ fun RemoteCommunicationScreen(
     LaunchedEffect(repo, initialConversationId) {
         if (repo == null) return@LaunchedEffect
         MessageTranslator.prepareForBengali()
-        loading = false
+        loading = true
         error = ""
+        conversations = emptyList()
         runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
             .onSuccess { loadedConversations ->
                 conversations = loadedConversations
@@ -3825,6 +3827,25 @@ fun RemoteCommunicationScreen(
                 if (it !is kotlinx.coroutines.CancellationException) error = it.message ?: "Unable to load communication data."
                 loading = false
             }
+    }
+
+    // Resolve missing/UUID participant labels through the existing public-profile RPC.
+    // Only fetch rows whose RPC label is unusable; do not expose account IDs in the UI.
+    LaunchedEffect(conversations, accountRepo) {
+        val account = accountRepo ?: return@LaunchedEffect
+        val unresolved = conversations.filter { conversation ->
+            val label = conversation.participantName.trim()
+            label.isBlank() || label.matches(Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
+        }
+        if (unresolved.isEmpty()) return@LaunchedEffect
+        val resolved = withContext(Dispatchers.IO) {
+            unresolved.mapNotNull { conversation ->
+                runCatching { account.getPublicProfile(conversation.participantId) }
+                    .getOrNull()?.displayName?.trim()?.takeIf { it.isNotBlank() }
+                    ?.let { conversation.participantId to it }
+            }.toMap()
+        }
+        if (resolved.isNotEmpty()) resolvedParticipantNames = resolvedParticipantNames + resolved
     }
 
     // Fetch inbox photos separately after the conversation rows are already visible.
@@ -3993,7 +4014,9 @@ fun RemoteCommunicationScreen(
                 Column(Modifier.weight(1f).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }) {
                     Text(
                         participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
-                            ?: conversationHeader.participantName.ifBlank { "Freelance Hub member" },
+                            ?: resolvedParticipantNames[conversationHeader.participantId]
+                            ?: conversationHeader.participantName.takeUnless { it.matches(Regex("(?i)^[0-9a-f-]{36}$")) }?.ifBlank { "Freelance Hub member" }
+                            ?: "Freelance Hub member",
                         color = androidx.compose.ui.graphics.Color(0xFF102A56),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
@@ -4260,7 +4283,7 @@ fun RemoteCommunicationScreen(
                                             Surface(shape = androidx.compose.foundation.shape.CircleShape,
                                                 color = androidx.compose.ui.graphics.Color(0xFFE7EEFA), modifier = Modifier.size(54.dp)) {
                                                 Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                                    Text(conversation.participantName.firstOrNull()?.uppercase() ?: "M",
+                                                    Text((resolvedParticipantNames[conversation.participantId] ?: conversation.participantName.takeUnless { it.matches(Regex("(?i)^[0-9a-f-]{36}$")) }).orEmpty().firstOrNull()?.uppercase() ?: "M",
                                                         color = navy, style = MaterialTheme.typography.titleLarge,
                                                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                                                 }
@@ -4275,7 +4298,7 @@ fun RemoteCommunicationScreen(
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                            Text(conversation.participantName.ifBlank { "Freelance Hub member" },
+                                            Text(resolvedParticipantNames[conversation.participantId] ?: conversation.participantName.takeUnless { it.matches(Regex("(?i)^[0-9a-f-]{36}$")) }?.ifBlank { "Freelance Hub member" } ?: "Freelance Hub member",
                                                 modifier = Modifier.weight(1f), maxLines = 1,
                                                 color = navy, style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = if (conversation.unreadCount > 0 || isManuallyUnread)
@@ -4373,7 +4396,7 @@ fun RemoteCommunicationScreen(
             }
         } else {
             val conversation = selected!!
-            val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
+            val messageListState = remember(conversation.id) { androidx.compose.foundation.lazy.LazyListState(0, 0) }
             LaunchedEffect(messages.size, callSessions.size, scrollToLatestRequested) {
                 val timelineSize = messages.size + callSessions.size
                 if (scrollToLatestRequested && timelineSize > 0) {
