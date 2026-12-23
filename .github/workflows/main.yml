@@ -47,6 +47,19 @@ jobs:
           name: Freelance-Hub-debug-apk
           path: app/build/outputs/apk/debug/*.apk
 
+      - name: Build ARMv7-only APK
+        env:
+          FREELANCE_HUB_API_URL: https://imffbmwdlenhmhxopwoq.supabase.co
+          FREELANCE_HUB_PROJECT_ID: imffbmwdlenhmhxopwoq
+          FREELANCE_HUB_SUPABASE_ANON_KEY: ${{ secrets.FREELANCE_HUB_SUPABASE_ANON_KEY }}
+        run: gradle assembleDebug -Parmv7Only=true --stacktrace
+
+      - name: Upload ARMv7-only APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Freelance-Hub-ARMv7-apk
+          path: app/build/outputs/apk/debug/*.apk
+
       - name: Upload Owner Dashboard APK
         uses: actions/upload-artifact@v4
         with:
