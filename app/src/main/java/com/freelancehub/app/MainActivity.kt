@@ -3631,7 +3631,33 @@ fun RemoteCommunicationScreen(
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var resolvedParticipantNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
+    val inboxConversationCache = remember {
+        context.getSharedPreferences("freelance_hub_inbox_conversations", android.content.Context.MODE_PRIVATE)
+    }
+    var conversations by remember {
+        mutableStateOf(runCatching {
+            val cached = inboxConversationCache.getString("items", null)
+            val array = if (cached.isNullOrBlank()) org.json.JSONArray() else org.json.JSONArray(cached)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    add(RemoteConversation(
+                        id = id,
+                        jobId = item.optString("jobId"),
+                        participantId = item.optString("participantId"),
+                        participantName = item.optString("participantName"),
+                        lastMessage = item.optString("lastMessage"),
+                        lastMessageAt = item.optString("lastMessageAt"),
+                        unreadCount = item.optInt("unreadCount"),
+                        messageCount = item.optInt("messageCount"),
+                        participantPhotoPath = item.optString("participantPhotoPath")
+                            .takeIf { it.isNotBlank() && it != "null" }
+                    ))
+                }
+            }
+        }.getOrDefault(emptyList()))
+    }
     var inboxSearchQuery by remember { mutableStateOf("") }
     var inboxMessageSearchResults by remember { mutableStateOf<List<RemoteCommunicationRepository.InboxMessageSearchResult>>(emptyList()) }
     var inboxMessageSearchBusy by remember { mutableStateOf(false) }
@@ -3813,16 +3839,36 @@ fun RemoteCommunicationScreen(
         }
     }
 
-    // Load conversations first so the inbox opens without waiting for profile images.
-    // Photos are fetched quietly in the background; no photo-loading indicator is shown.
+    // Render the last inbox snapshot immediately; refresh quietly from the server.
+    // A first-time empty inbox is not labelled "ready" until the initial request completes.
     LaunchedEffect(repo, initialConversationId) {
-        if (repo == null) return@LaunchedEffect
+        if (repo == null) {
+            loading = false
+            return@LaunchedEffect
+        }
         MessageTranslator.prepareForBengali()
         loading = true
         error = ""
         runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
             .onSuccess { loadedConversations ->
                 conversations = loadedConversations
+                runCatching {
+                    val array = org.json.JSONArray()
+                    loadedConversations.forEach { item ->
+                        array.put(org.json.JSONObject().apply {
+                            put("id", item.id)
+                            put("jobId", item.jobId)
+                            put("participantId", item.participantId)
+                            put("participantName", item.participantName)
+                            put("lastMessage", item.lastMessage)
+                            put("lastMessageAt", item.lastMessageAt)
+                            put("unreadCount", item.unreadCount)
+                            put("messageCount", item.messageCount)
+                            put("participantPhotoPath", item.participantPhotoPath)
+                        })
+                    }
+                    inboxConversationCache.edit().putString("items", array.toString()).apply()
+                }
                 runCatching { withContext(Dispatchers.IO) { repo.listConversationPreferences() } }
                     .onSuccess { inboxPreferences = it }
                 runCatching { withContext(Dispatchers.IO) { repo.listArchivedConversationIds() } }
@@ -4283,7 +4329,10 @@ fun RemoteCommunicationScreen(
                     Spacer(Modifier.weight(1f))
                     Text("${visibleConversations.size} shown", color = muted, style = MaterialTheme.typography.labelSmall)
                 }
-                if (visibleConversations.isEmpty()) {
+                if (visibleConversations.isEmpty() && loading && conversations.isEmpty()) {
+                    // Keep the list area quiet while the first-ever inbox request is in flight.
+                    Spacer(Modifier.height(1.dp))
+                } else if (visibleConversations.isEmpty()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                         color = androidx.compose.ui.graphics.Color.White,
