@@ -4753,8 +4753,7 @@ fun RemoteCommunicationScreen(
                         listOf("All", "Images", "PDF", "Documents").forEach { type -> FilterChip(selected = filesLinksType == type, onClick = { filesLinksType = type }, label = { Text(type) }) }
                     }
                     Text("${sharedFiles.size} file(s) shared in this conversation", style = MaterialTheme.typography.labelSmall)
-                    if (filesLinksLoading) { CircularProgressIndicator() }
-                    else if (sharedFiles.isEmpty()) Text(if (conversationFiles.isNotEmpty()) "No files match this filter." else "No shared files in this conversation yet.")
+                    if (sharedFiles.isEmpty() && !filesLinksLoading) Text(if (conversationFiles.isNotEmpty()) "No files match this filter." else "No shared files in this conversation yet.")
                     else LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(sharedFiles, key = { it.id }) { attachment ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
