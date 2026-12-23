@@ -4601,8 +4601,7 @@ fun RemoteCommunicationScreen(
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
-            run {
-                replyTarget?.let { target ->
+            replyTarget?.let { target ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Replying to: " + target.body.take(70), style = MaterialTheme.typography.labelMedium)
                         TextButton(onClick = { replyTarget = null }) { Text("Cancel") }
@@ -4690,7 +4689,6 @@ fun RemoteCommunicationScreen(
                         }
                     }
                 }
-            }
         }
     }
 
