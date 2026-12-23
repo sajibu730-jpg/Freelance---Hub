@@ -4199,9 +4199,7 @@ fun RemoteCommunicationScreen(
                     Text("${visibleConversations.size} shown", color = muted, style = MaterialTheme.typography.labelSmall)
                 }
                 if (loading) {
-                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                        CircularProgressIndicator(color = blue)
-                    }
+                    Spacer(Modifier.weight(1f))
                 } else if (visibleConversations.isEmpty()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
@@ -4372,7 +4370,7 @@ fun RemoteCommunicationScreen(
             LaunchedEffect(messages.size, callSessions.size, scrollToLatestRequested) {
                 val timelineSize = messages.size + callSessions.size
                 if (scrollToLatestRequested && timelineSize > 0) {
-                    messageListState.animateScrollToItem(timelineSize - 1)
+                    messageListState.scrollToItem(0)
                     scrollToLatestRequested = false
                 }
             }
@@ -4389,10 +4387,11 @@ fun RemoteCommunicationScreen(
             LazyColumn(
                 state = messageListState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
+                reverseLayout = true,
                 contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(timelineEntries, key = { entry -> entry.message?.id ?: "call-" + entry.call!!.id }) { entry ->
+                items(timelineEntries.asReversed(), key = { entry -> entry.message?.id ?: "call-" + entry.call!!.id }) { entry ->
                     if (entry.message != null) {
                     val message = entry.message
                     val messageIndex = messages.indexOfFirst { it.id == message.id }
