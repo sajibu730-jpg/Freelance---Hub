@@ -3958,12 +3958,10 @@ fun RemoteCommunicationScreen(
 
     // Fetch inbox photos separately after the conversation rows are already visible.
     LaunchedEffect(conversations, accountRepo) {
-        val pending = conversations.filter { !it.participantPhotoPath.isNullOrBlank() }
-        if (pending.isEmpty()) return@LaunchedEffect
-
-        // Paint cached avatars first so inbox rows do not wait for storage/network requests.
+        // Read every participant's local avatar cache, even when the latest
+        // conversation response omits a photo path. Cached photos remain usable.
         val cachedPhotos = withContext(Dispatchers.IO) {
-            pending.mapNotNull { conversation ->
+            conversations.mapNotNull { conversation ->
                 val safeId = conversation.participantId.replace(Regex("[^A-Za-z0-9_-]"), "_")
                 val file = java.io.File(context.filesDir, "inbox_avatar_${safeId}.jpg")
                 if (!file.isFile) return@mapNotNull null
@@ -3975,6 +3973,9 @@ fun RemoteCommunicationScreen(
         }
         if (cachedPhotos.isNotEmpty()) conversationPhotos = conversationPhotos + cachedPhotos
 
+        // Only rows with a current storage path need a remote refresh.
+        val pending = conversations.filter { !it.participantPhotoPath.isNullOrBlank() }
+        if (pending.isEmpty()) return@LaunchedEffect
         val account = accountRepo ?: return@LaunchedEffect
         // Refresh thumbnails in parallel after cached images are already visible.
         val photos = withContext(Dispatchers.IO) {
@@ -4074,8 +4075,9 @@ fun RemoteCommunicationScreen(
         }
     }
 
-    // Load the complete history once, then poll only the newest page.
-    // Older messages stay in memory and are merged with every live refresh.
+    // Show the newest page immediately. Load older history in a child
+    // coroutine so a long conversation cannot delay the first visible messages.
+    // The live loop continues polling only the newest page.
     LaunchedEffect(selected?.id, repo) {
         val conversation = selected ?: return@LaunchedEffect
         val remote = repo ?: return@LaunchedEffect
@@ -4094,15 +4096,30 @@ fun RemoteCommunicationScreen(
         while (true) {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    if (firstLoad) remote.listMessages(conversation.id)
-                    else remote.listLatestMessages(conversation.id)
+                    remote.listLatestMessages(conversation.id)
                 }
             }.onSuccess { loaded ->
+                val wasFirstLoad = firstLoad
                 val refreshedTimeline = mergeMessages(messages, loaded)
                 val latestChanged = refreshedTimeline.lastOrNull()?.id != messages.lastOrNull()?.id
-                if (firstLoad || latestChanged) scrollToLatestRequested = true
+                if (wasFirstLoad || latestChanged) scrollToLatestRequested = true
                 messages = refreshedTimeline
                 firstLoad = false
+
+                if (wasFirstLoad) {
+                    // Backfill older messages without blocking the first paint or live polling.
+                    launch {
+                        runCatching {
+                            withContext(Dispatchers.IO) { remote.listMessages(conversation.id) }
+                        }.onSuccess { completeHistory ->
+                            messages = mergeMessages(messages, completeHistory)
+                        }.onFailure { historyFailure ->
+                            if (historyFailure !is kotlinx.coroutines.CancellationException) {
+                                error = historyFailure.message ?: "Unable to load older messages."
+                            }
+                        }
+                    }
+                }
 
                 // Mark newly received messages read, then refresh only the newest
                 // page and merge it so older history is never discarded.
