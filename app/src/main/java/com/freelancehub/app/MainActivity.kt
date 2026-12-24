@@ -4299,7 +4299,7 @@ fun RemoteCommunicationScreen(
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                             Text("UNREAD", color = muted, style = MaterialTheme.typography.labelSmall,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                            Text("${conversations.filter { it.id !in archivedConversationIds }.sumOf { it.unreadCount }}",
+                            Text(if (loading && conversations.isEmpty()) "—" else "${conversations.filter { it.id !in archivedConversationIds }.sumOf { it.unreadCount }}",
                                 color = blue, style = MaterialTheme.typography.titleLarge,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         }
@@ -4397,7 +4397,7 @@ fun RemoteCommunicationScreen(
                         color = muted, style = MaterialTheme.typography.labelSmall,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = 1.2.sp)
                     Spacer(Modifier.weight(1f))
-                    Text("${visibleConversations.size} shown", color = muted, style = MaterialTheme.typography.labelSmall)
+                    Text(if (loading && conversations.isEmpty()) "—" else "${visibleConversations.size} shown", color = muted, style = MaterialTheme.typography.labelSmall)
                 }
                 if (visibleConversations.isEmpty() && loading && conversations.isEmpty()) {
                     // Keep the list area quiet while the first-ever inbox request is in flight.
