@@ -3878,9 +3878,12 @@ fun RemoteCommunicationScreen(
             }.toMap()
             if (cachedNames.isNotEmpty()) resolvedParticipantNames = resolvedParticipantNames + cachedNames
             conversations = cachedConversations
+            // A usable cached inbox is already content, not a loading screen.
+            // Keep the server refresh quiet and reserve loading for a truly empty first visit.
+            loading = cachedConversations.isEmpty()
         }
         MessageTranslator.prepareForBengali()
-        loading = true
+        if (conversations.isEmpty()) loading = true
         error = ""
         runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
             .onSuccess { loadedConversations ->
