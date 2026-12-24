@@ -8013,7 +8013,7 @@ private fun parsePresenceInstant(value: String): java.time.Instant? =
         .getOrNull()
 
 private fun formatPresenceStatus(presence: RemoteUserPresence?, nowElapsedRealtimeMs: Long): String {
-    if (presence == null) return "Checking status…"
+    if (presence == null) return "Offline"
     if (presence.isOnline) return "Online"
     val lastSeen = presence.lastSeenAt ?: return "Offline"
     val serverNow = presence.serverNowAt ?: return "Last seen time unavailable"
