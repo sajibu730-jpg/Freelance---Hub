@@ -3860,7 +3860,25 @@ fun RemoteCommunicationScreen(
                     ))
                 }
             }
-        }.onSuccess { conversations = it }
+        }.onSuccess { cachedConversations ->
+            // Resolve cached names and tiny avatar files before publishing the rows,
+            // so the first visible Inbox frame already has its identity data.
+            val cachedNames = cachedConversations.mapNotNull { conversation ->
+                inboxIdentityCache.getString("name_${conversation.participantId}", null)
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { conversation.participantId to it }
+            }.toMap()
+            if (cachedNames.isNotEmpty()) resolvedParticipantNames = resolvedParticipantNames + cachedNames
+            val cachedPhotos = cachedConversations.mapNotNull { conversation ->
+                val safeId = conversation.participantId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                val file = java.io.File(context.filesDir, "inbox_avatar_${safeId}.jpg")
+                if (!file.isFile) return@mapNotNull null
+                runCatching { android.graphics.BitmapFactory.decodeFile(file.absolutePath) }
+                    .getOrNull()?.let { conversation.id to it }
+            }.toMap()
+            if (cachedPhotos.isNotEmpty()) conversationPhotos = conversationPhotos + cachedPhotos
+            conversations = cachedConversations
+        }
         MessageTranslator.prepareForBengali()
         loading = true
         error = ""
@@ -3982,9 +4000,9 @@ fun RemoteCommunicationScreen(
     }
 
     LaunchedEffect(selected?.id, myUserId) {
-        // Clear the previous chat immediately, then paint this account's cached
-        // messages before requesting the latest server copy.
+        // Reset all conversation-specific timeline state together.
         messages = emptyList()
+        callSessions = emptyList()
         scrollToLatestRequested = selected != null
         translatedMessages = emptyMap()
         translatingMessageIds = emptySet()
@@ -4570,10 +4588,14 @@ fun RemoteCommunicationScreen(
             val conversation = selected!!
             val messageListState = remember(conversation.id) { androidx.compose.foundation.lazy.LazyListState(0, 0) }
             LaunchedEffect(messages.size, callSessions.size, scrollToLatestRequested) {
-                val timelineSize = messages.size + callSessions.size
-                if (scrollToLatestRequested && timelineSize > 0) {
-                    messageListState.scrollToItem(0)
-                    scrollToLatestRequested = false
+                // Do not consume the latest-position request while the new chat is
+                // still empty or before its first message has been composed.
+                if (scrollToLatestRequested && messages.isNotEmpty()) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    if (messageListState.layoutInfo.totalItemsCount > 0) {
+                        messageListState.scrollToItem(0)
+                        scrollToLatestRequested = false
+                    }
                 }
             }
             val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
