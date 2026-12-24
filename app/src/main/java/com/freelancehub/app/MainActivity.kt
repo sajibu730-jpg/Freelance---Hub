@@ -3861,22 +3861,14 @@ fun RemoteCommunicationScreen(
                 }
             }
         }.onSuccess { cachedConversations ->
-            // Resolve cached names and tiny avatar files before publishing the rows,
-            // so the first visible Inbox frame already has its identity data.
+            // Publish cached rows and names immediately. Avatar file decoding is
+            // handled by the photo effect on Dispatchers.IO, never on the UI thread.
             val cachedNames = cachedConversations.mapNotNull { conversation ->
                 inboxIdentityCache.getString("name_${conversation.participantId}", null)
                     ?.takeIf { it.isNotBlank() }
                     ?.let { conversation.participantId to it }
             }.toMap()
             if (cachedNames.isNotEmpty()) resolvedParticipantNames = resolvedParticipantNames + cachedNames
-            val cachedPhotos = cachedConversations.mapNotNull { conversation ->
-                val safeId = conversation.participantId.replace(Regex("[^A-Za-z0-9_-]"), "_")
-                val file = java.io.File(context.filesDir, "inbox_avatar_${safeId}.jpg")
-                if (!file.isFile) return@mapNotNull null
-                runCatching { android.graphics.BitmapFactory.decodeFile(file.absolutePath) }
-                    .getOrNull()?.let { conversation.id to it }
-            }.toMap()
-            if (cachedPhotos.isNotEmpty()) conversationPhotos = conversationPhotos + cachedPhotos
             conversations = cachedConversations
         }
         MessageTranslator.prepareForBengali()
@@ -4000,44 +3992,14 @@ fun RemoteCommunicationScreen(
     }
 
     LaunchedEffect(selected?.id, myUserId) {
-        // Reset all conversation-specific timeline state together.
+        // Do not paint a stale cached timeline and then jump when the server's
+        // newest messages arrive. Keep the composer available while the first
+        // server snapshot loads; the first visible message list is authoritative.
         messages = emptyList()
         callSessions = emptyList()
         scrollToLatestRequested = selected != null
         translatedMessages = emptyMap()
         translatingMessageIds = emptySet()
-        val conversationId = selected?.id ?: return@LaunchedEffect
-        if (myUserId.isBlank()) return@LaunchedEffect
-        val cache = context.getSharedPreferences(
-            "freelance_hub_chat_messages_$myUserId",
-            android.content.Context.MODE_PRIVATE
-        )
-        runCatching {
-            val raw = cache.getString(conversationId, null)
-            val array = if (raw.isNullOrBlank()) org.json.JSONArray() else org.json.JSONArray(raw)
-            buildList {
-                for (index in 0 until array.length()) {
-                    val item = array.optJSONObject(index) ?: continue
-                    val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
-                    add(RemoteMessage(
-                        id = id,
-                        conversationId = conversationId,
-                        senderId = item.optString("senderId"),
-                        senderName = "",
-                        body = item.optString("body"),
-                        createdAt = item.optString("createdAt"),
-                        read = item.optBoolean("read"),
-                        deleted = item.optBoolean("deleted"),
-                        replyToMessageId = item.optString("replyToMessageId").takeIf { it.isNotBlank() }
-                    ))
-                }
-            }
-        }.onSuccess { cachedMessages ->
-            if (selected?.id == conversationId && cachedMessages.isNotEmpty()) {
-                messages = cachedMessages
-                scrollToLatestRequested = true
-            }
-        }
     }
 
     var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
