@@ -3893,7 +3893,11 @@ fun RemoteCommunicationScreen(
                     }.onSuccess { messages = it }
                     runCatching {
                         withContext(Dispatchers.IO) { requireNotNull(repo).listConversations() }
-                    }.onSuccess { conversations = it }
+                    }.onSuccess { refreshedConversations ->
+                        if (refreshedConversations.isNotEmpty() || conversations.isEmpty()) {
+                            conversations = refreshedConversations
+                        }
+                    }
                 } catch (failure: Throwable) {
                     error = failure.message ?: "Unable to send attachment."
                 } finally {
@@ -4277,7 +4281,11 @@ fun RemoteCommunicationScreen(
                         }
                         runCatching {
                             withContext(Dispatchers.IO) { remote.listConversations() }
-                        }.onSuccess { conversations = it }
+                        }.onSuccess { refreshedConversations ->
+                        if (refreshedConversations.isNotEmpty() || conversations.isEmpty()) {
+                            conversations = refreshedConversations
+                        }
+                    }
                     }.onFailure {
                         error = it.message ?: "Unable to update message read status."
                     }
