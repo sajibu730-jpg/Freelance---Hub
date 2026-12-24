@@ -4063,66 +4063,61 @@ fun RemoteCommunicationScreen(
         }
     }
 
-    // Keep the open conversation live without requiring the user to leave and re-enter.
-    // Poll the latest server state every 2.5 seconds; this also refreshes edits and deletions.
+    // Load the complete history once, then poll only the newest page.
+    // Older messages stay in memory and are merged with every live refresh.
     LaunchedEffect(selected?.id, repo) {
         val conversation = selected ?: return@LaunchedEffect
         val remote = repo ?: return@LaunchedEffect
         var firstLoad = true
+
+        fun mergeMessages(
+            existing: List<RemoteMessage>,
+            updates: List<RemoteMessage>
+        ): List<RemoteMessage> {
+            val byId = LinkedHashMap<String, RemoteMessage>()
+            existing.forEach { byId[it.id] = it }
+            updates.forEach { byId[it.id] = it }
+            return byId.values.sortedBy { it.createdAt }
+        }
+
         while (true) {
             runCatching {
-                withContext(Dispatchers.IO) { remote.listMessages(conversation.id) }
+                withContext(Dispatchers.IO) {
+                    if (firstLoad) remote.listMessages(conversation.id)
+                    else remote.listLatestMessages(conversation.id)
+                }
             }.onSuccess { loaded ->
-                // Merge server refreshes with messages already accepted from the send response.
-                // This prevents a slower/stale polling response from erasing a just-sent message.
-                val mergedById = LinkedHashMap<String, RemoteMessage>()
-                messages.forEach { mergedById[it.id] = it }
-                loaded.forEach { mergedById[it.id] = it }
-                val refreshedTimeline = mergedById.values.sortedBy { it.createdAt }
+                val refreshedTimeline = mergeMessages(messages, loaded)
                 val latestChanged = refreshedTimeline.lastOrNull()?.id != messages.lastOrNull()?.id
-                // reverseLayout with the newest entry at index 0 must open at the latest message.
-                // Request the initial position after the first server response is rendered.
                 if (firstLoad || latestChanged) scrollToLatestRequested = true
                 messages = refreshedTimeline
-                // Persist the newest server-confirmed timeline for instant next open.
-                val userIdForCache = myUserId
-                if (userIdForCache.isNotBlank() && selected?.id == conversation.id) {
-                    runCatching {
-                        val array = org.json.JSONArray()
-                        refreshedTimeline.forEach { item ->
-                            array.put(org.json.JSONObject().apply {
-                                put("id", item.id)
-                                put("senderId", item.senderId)
-                                put("body", item.body)
-                                put("createdAt", item.createdAt)
-                                put("read", item.read)
-                                put("deleted", item.deleted)
-                                put("replyToMessageId", item.replyToMessageId ?: "")
-                            })
-                        }
-                        context.getSharedPreferences(
-                            "freelance_hub_chat_messages_$userIdForCache",
-                            android.content.Context.MODE_PRIVATE
-                        ).edit().putString(conversation.id, array.toString()).apply()
-                    }
-                }
                 firstLoad = false
 
-                // Newly received messages are marked read while the conversation stays open.
+                // Mark newly received messages read, then refresh only the newest
+                // page and merge it so older history is never discarded.
                 if (loaded.any { it.senderId != myUserId && !it.read }) {
                     runCatching {
                         withContext(Dispatchers.IO) {
                             remote.markConversationMessagesRead(conversation.id)
-                            remote.listMessages(conversation.id)
+                            remote.listLatestMessages(conversation.id)
                         }
-                    }.onSuccess { refreshed ->
-                        messages = refreshed
-                        runCatching { withContext(Dispatchers.IO) { remote.listConversations() } }
-                            .onSuccess { conversations = it }
-                    }.onFailure { error = it.message ?: "Unable to update message read status." }
+                    }.onSuccess { latest ->
+                        val afterRead = mergeMessages(refreshedTimeline, latest)
+                        messages = afterRead
+                        if (afterRead.lastOrNull()?.id != refreshedTimeline.lastOrNull()?.id) {
+                            scrollToLatestRequested = true
+                        }
+                        runCatching {
+                            withContext(Dispatchers.IO) { remote.listConversations() }
+                        }.onSuccess { conversations = it }
+                    }.onFailure {
+                        error = it.message ?: "Unable to update message read status."
+                    }
                 }
             }.onFailure {
-                if (firstLoad && it !is kotlinx.coroutines.CancellationException) error = it.message ?: "Unable to load messages."
+                if (firstLoad && it !is kotlinx.coroutines.CancellationException) {
+                    error = it.message ?: "Unable to load messages."
+                }
             }
             delay(2_500L)
         }
