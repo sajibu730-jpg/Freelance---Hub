@@ -4008,7 +4008,23 @@ fun RemoteCommunicationScreen(
         MessageTranslator.prepareForBengali()
         if (conversations.isEmpty()) loading = true
         error = ""
-        runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
+        runCatching {
+            var firstResponse = withContext(Dispatchers.IO) { repo.listConversations() }
+            // The RPC can briefly return an empty snapshot while the account's
+            // conversation rows are becoming available. Confirm an empty result
+            // before publishing an empty inbox to a first-time cache.
+            if (firstResponse.isEmpty() && conversations.isEmpty()) {
+                repeat(2) {
+                    delay(700L)
+                    val retry = withContext(Dispatchers.IO) { repo.listConversations() }
+                    if (retry.isNotEmpty()) {
+                        firstResponse = retry
+                        return@repeat
+                    }
+                }
+            }
+            firstResponse
+        }
             .onSuccess { loadedConversations ->
                 // An empty RPC response is not enough evidence to erase a previously
                 // cached inbox. Keep the last known rows visible; only replace the
@@ -4744,10 +4760,14 @@ fun RemoteCommunicationScreen(
             val conversation = selected!!
             val messageListState = remember(conversation.id) { androidx.compose.foundation.lazy.LazyListState(0, 0) }
             LaunchedEffect(messages.size, callSessions.size, scrollToLatestRequested) {
-                // Do not consume the latest-position request while the new chat is
-                // still empty or before its first message has been composed.
+                // Wait for the reverse-layout timeline to actually compose before
+                // consuming the request; a single frame can still have zero items.
                 if (scrollToLatestRequested && messages.isNotEmpty()) {
-                    androidx.compose.runtime.withFrameNanos { }
+                    var layoutAttempts = 0
+                    while (messageListState.layoutInfo.totalItemsCount == 0 && layoutAttempts < 30) {
+                        androidx.compose.runtime.withFrameNanos { }
+                        layoutAttempts++
+                    }
                     if (messageListState.layoutInfo.totalItemsCount > 0) {
                         messageListState.scrollToItem(0)
                         scrollToLatestRequested = false
