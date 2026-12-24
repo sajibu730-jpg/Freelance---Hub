@@ -3821,7 +3821,15 @@ fun RemoteCommunicationScreen(
         val calls = callRepo ?: return@LaunchedEffect
         while (true) {
             runCatching { withContext(Dispatchers.IO) { calls.listCallHistory(userId, 50) } }
-                .onSuccess { history -> callSessions = history.filter { it.contractId == contractId }.sortedBy { it.createdAt } }
+                .onSuccess { history ->
+                    val refreshedCalls = history.filter { it.contractId == contractId }.sortedBy { it.createdAt }
+                    // A call event can arrive after the message list's initial scroll.
+                    // Request the latest timeline position when a new call is added.
+                    if (refreshedCalls.lastOrNull()?.id != callSessions.lastOrNull()?.id) {
+                        scrollToLatestRequested = true
+                    }
+                    callSessions = refreshedCalls
+                }
             delay(5_000L)
         }
     }
