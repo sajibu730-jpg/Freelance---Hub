@@ -3626,13 +3626,53 @@ fun RemoteCommunicationScreen(
             presenceClock = android.os.SystemClock.elapsedRealtime()
         }
     }
-    var myUserId by remember { mutableStateOf("") }
+    var myUserId by remember {
+        mutableStateOf(runCatching {
+            val token = tokenStore.readAccessToken()
+            val payload = token?.split(".")?.getOrNull(1)
+            val decoded = android.util.Base64.decode(
+                payload,
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+            )
+            org.json.JSONObject(String(decoded, Charsets.UTF_8)).optString("sub")
+        }.getOrDefault(""))
+    }
     var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var resolvedParticipantNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    // Conversation snapshots are loaded only after the authenticated account is known.
-    var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
+    // Read the signed-in account's last inbox snapshot during composition so the
+    // first rendered frame already contains the previous conversation rows.
+    val accountConversationCache = remember(myUserId) {
+        context.getSharedPreferences(
+            "freelance_hub_inbox_conversations_$myUserId",
+            android.content.Context.MODE_PRIVATE
+        )
+    }
+    var conversations by remember(myUserId) {
+        mutableStateOf(runCatching {
+            val cached = accountConversationCache.getString("items", null)
+            val array = if (cached.isNullOrBlank()) org.json.JSONArray() else org.json.JSONArray(cached)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    add(RemoteConversation(
+                        id = id,
+                        jobId = item.optString("jobId"),
+                        participantId = item.optString("participantId"),
+                        participantName = item.optString("participantName"),
+                        lastMessage = item.optString("lastMessage"),
+                        lastMessageAt = item.optString("lastMessageAt"),
+                        unreadCount = item.optInt("unreadCount"),
+                        messageCount = item.optInt("messageCount"),
+                        participantPhotoPath = item.optString("participantPhotoPath")
+                            .takeIf { it.isNotBlank() && it != "null" }
+                    ))
+                }
+            }
+        }.getOrDefault(emptyList()))
+    }
     var inboxSearchQuery by remember { mutableStateOf("") }
     var inboxMessageSearchResults by remember { mutableStateOf<List<RemoteCommunicationRepository.InboxMessageSearchResult>>(emptyList()) }
     var inboxMessageSearchBusy by remember { mutableStateOf(false) }
@@ -3837,16 +3877,11 @@ fun RemoteCommunicationScreen(
     // Render the last inbox snapshot immediately; refresh quietly from the server.
     // A first-time empty inbox is not labelled "ready" until the initial request completes.
     LaunchedEffect(repo, initialConversationId, myUserId) {
-        // Never retain another account's conversation rows during an account switch.
-        conversations = emptyList()
+        // The account-scoped cached rows are already rendered; refresh them quietly.
         if (repo == null || myUserId.isBlank()) {
             loading = repo != null
             return@LaunchedEffect
         }
-        val accountConversationCache = context.getSharedPreferences(
-            "freelance_hub_inbox_conversations_$myUserId",
-            android.content.Context.MODE_PRIVATE
-        )
         runCatching {
             val cached = accountConversationCache.getString("items", null)
             val array = if (cached.isNullOrBlank()) org.json.JSONArray() else org.json.JSONArray(cached)
