@@ -4106,6 +4106,28 @@ fun RemoteCommunicationScreen(
         }
     }
 
+    // Warm a small recent-chat cache while the Inbox is open. This prevents
+    // a first chat open from depending entirely on the network response.
+    // Keep the work sequential and bounded; cancel it as soon as a chat is selected.
+    LaunchedEffect(conversations, selected?.id, repo) {
+        val remote = repo ?: return@LaunchedEffect
+        if (selected != null) return@LaunchedEffect
+        conversations.take(10).forEach { conversation ->
+            if (selected != null) return@LaunchedEffect
+            if (readCachedChatMessages(conversation.id).isNotEmpty()) return@forEach
+            val fetched = runCatching {
+                withContext(Dispatchers.IO) {
+                    remote.listLatestMessages(conversation.id, 50)
+                }
+            }.getOrNull() ?: return@forEach
+            if (fetched.isNotEmpty() && selected == null &&
+                readCachedChatMessages(conversation.id).isEmpty()
+            ) {
+                writeCachedChatMessages(conversation.id, fetched)
+            }
+        }
+    }
+
     // Fetch inbox photos separately after the conversation rows are already visible.
     LaunchedEffect(conversations, accountRepo) {
         // Read every participant's local avatar cache, even when the latest
