@@ -4405,13 +4405,15 @@ fun RemoteCommunicationScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                     )
-                    Text(
-                        formatPresenceStatus(participantPresence, presenceClock),
-                        color = if (participantPresence?.isOnline == true)
-                            androidx.compose.ui.graphics.Color(0xFF16834A)
-                        else androidx.compose.ui.graphics.Color(0xFF718096),
-                        style = MaterialTheme.typography.labelSmall
-                    )
+                    if (participantPresence != null) {
+                        Text(
+                            formatPresenceStatus(participantPresence, presenceClock),
+                            color = if (participantPresence?.isOnline == true)
+                                androidx.compose.ui.graphics.Color(0xFF16834A)
+                            else androidx.compose.ui.graphics.Color(0xFF718096),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
                 IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
                     Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
