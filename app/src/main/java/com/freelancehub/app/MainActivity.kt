@@ -3693,6 +3693,86 @@ fun RemoteCommunicationScreen(
         runCatching { java.time.Instant.parse(value).toEpochMilli() }.getOrDefault(0L)
     }
     var callSessions by remember { mutableStateOf<List<InAppCallRepository.CallSession>>(emptyList()) }
+    val chatMessageCache = remember {
+        context.getSharedPreferences("freelance_hub_chat_message_cache", android.content.Context.MODE_PRIVATE)
+    }
+    fun readCachedChatMessages(conversationId: String): List<RemoteMessage> = runCatching {
+        val raw = chatMessageCache.getString(conversationId, null) ?: return@runCatching emptyList()
+        val array = org.json.JSONArray(raw)
+        buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val attachments = buildList {
+                    val values = item.optJSONArray("attachments") ?: org.json.JSONArray()
+                    for (attachmentIndex in 0 until values.length()) {
+                        val attachment = values.optJSONObject(attachmentIndex) ?: continue
+                        add(RemoteMessageAttachment(
+                            id = attachment.optString("id"),
+                            fileName = attachment.optString("fileName", "Attachment"),
+                            mimeType = attachment.optString("mimeType", "application/octet-stream"),
+                            sizeBytes = attachment.optLong("sizeBytes"),
+                            storagePath = attachment.optString("storagePath"),
+                            createdAt = attachment.optString("createdAt")
+                        ))
+                    }
+                }
+                val reactions = buildMap {
+                    val values = item.optJSONObject("reactions") ?: org.json.JSONObject()
+                    values.keys().forEach { key -> put(key, values.optInt(key)) }
+                }
+                add(RemoteMessage(
+                    id = id,
+                    conversationId = item.optString("conversationId", conversationId),
+                    senderId = item.optString("senderId"),
+                    senderName = item.optString("senderName"),
+                    body = item.optString("body"),
+                    createdAt = item.optString("createdAt"),
+                    read = item.optBoolean("read"),
+                    deleted = item.optBoolean("deleted"),
+                    replyToMessageId = item.optString("replyToMessageId").takeIf { it.isNotBlank() },
+                    reactions = reactions,
+                    editedAt = item.optString("editedAt").takeIf { it.isNotBlank() },
+                    attachments = attachments
+                ))
+            }
+        }.sortedBy { it.createdAt }
+    }.getOrDefault(emptyList())
+    fun writeCachedChatMessages(conversationId: String, items: List<RemoteMessage>) {
+        runCatching {
+            val array = org.json.JSONArray()
+            items.takeLast(100).forEach { item ->
+                array.put(org.json.JSONObject().apply {
+                    put("id", item.id)
+                    put("conversationId", item.conversationId)
+                    put("senderId", item.senderId)
+                    put("senderName", item.senderName)
+                    put("body", item.body)
+                    put("createdAt", item.createdAt)
+                    put("read", item.read)
+                    put("deleted", item.deleted)
+                    put("replyToMessageId", item.replyToMessageId ?: "")
+                    put("editedAt", item.editedAt ?: "")
+                    put("reactions", org.json.JSONObject().apply {
+                        item.reactions.forEach { (emoji, count) -> put(emoji, count) }
+                    })
+                    put("attachments", org.json.JSONArray().apply {
+                        item.attachments.forEach { attachment ->
+                            put(org.json.JSONObject().apply {
+                                put("id", attachment.id)
+                                put("fileName", attachment.fileName)
+                                put("mimeType", attachment.mimeType)
+                                put("sizeBytes", attachment.sizeBytes)
+                                put("storagePath", attachment.storagePath)
+                                put("createdAt", attachment.createdAt)
+                            })
+                        }
+                    })
+                })
+            }
+            chatMessageCache.edit().putString(conversationId, array.toString()).apply()
+        }
+    }
     var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     val messageLanguagePreferences = remember {
         context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
@@ -4039,14 +4119,19 @@ fun RemoteCommunicationScreen(
     }
 
     LaunchedEffect(selected?.id, myUserId) {
-        // Do not paint a stale cached timeline and then jump when the server's
-        // newest messages arrive. Keep the composer available while the first
-        // server snapshot loads; the first visible message list is authoritative.
-        messages = emptyList()
+        // Paint the last locally saved timeline immediately; the newest server
+        // page refreshes it in the background without a blank chat transition.
+        val conversationId = selected?.id
+        messages = if (conversationId == null) emptyList() else readCachedChatMessages(conversationId)
         callSessions = emptyList()
-        scrollToLatestRequested = selected != null
+        scrollToLatestRequested = conversationId != null && messages.isNotEmpty()
         translatedMessages = emptyMap()
         translatingMessageIds = emptySet()
+    }
+
+    LaunchedEffect(selected?.id, messages) {
+        val conversationId = selected?.id ?: return@LaunchedEffect
+        if (messages.isNotEmpty()) writeCachedChatMessages(conversationId, messages)
     }
 
     var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
