@@ -4112,7 +4112,8 @@ fun RemoteCommunicationScreen(
                         runCatching {
                             withContext(Dispatchers.IO) { remote.listMessages(conversation.id) }
                         }.onSuccess { completeHistory ->
-                            messages = mergeMessages(messages, completeHistory)
+                            // Keep newer read/reaction/edit state already received by polling.
+                            messages = mergeMessages(completeHistory, messages)
                         }.onFailure { historyFailure ->
                             if (historyFailure !is kotlinx.coroutines.CancellationException) {
                                 error = historyFailure.message ?: "Unable to load older messages."
