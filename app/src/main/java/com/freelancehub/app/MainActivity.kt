@@ -4131,7 +4131,11 @@ fun RemoteCommunicationScreen(
 
     LaunchedEffect(selected?.id, messages) {
         val conversationId = selected?.id ?: return@LaunchedEffect
-        if (messages.isNotEmpty()) writeCachedChatMessages(conversationId, messages)
+        // A conversation switch can briefly retain the previous list in this
+        // effect's captured snapshot; only persist rows belonging to this chat.
+        if (messages.isNotEmpty() && messages.all { it.conversationId == conversationId }) {
+            writeCachedChatMessages(conversationId, messages)
+        }
     }
 
     var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
