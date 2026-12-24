@@ -4008,14 +4008,37 @@ fun RemoteCommunicationScreen(
         participantPhoto = null
         timeVisibleForMessageId = null
         val conversation = selected ?: return@LaunchedEffect
+
+        // Reuse the inbox thumbnail immediately in the chat header; network photo
+        // refresh happens afterwards so the header never waits on storage download.
+        val safeParticipantId = conversation.participantId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val cachedAvatarFile = java.io.File(context.filesDir, "inbox_avatar_\u0024{safeParticipantId}.jpg")
+        participantPhoto = withContext(Dispatchers.IO) {
+            if (cachedAvatarFile.isFile) {
+                runCatching { android.graphics.BitmapFactory.decodeFile(cachedAvatarFile.absolutePath) }.getOrNull()
+            } else null
+        }
+
         val path = conversation.participantPhotoPath?.takeIf { it.isNotBlank() }
             ?: return@LaunchedEffect
         val account = accountRepo ?: return@LaunchedEffect
-        participantPhoto = withContext(Dispatchers.IO) {
+        val refreshedPhoto = withContext(Dispatchers.IO) {
             runCatching {
                 val bytes = account.downloadProfilePhoto(path)
                 android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }.getOrNull()
+        }
+        if (refreshedPhoto != null) {
+            participantPhoto = refreshedPhoto
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val thumbnail = android.graphics.Bitmap.createScaledBitmap(refreshedPhoto, 160, 160, true)
+                    val output = java.io.ByteArrayOutputStream()
+                    if (thumbnail.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, output)) {
+                        cachedAvatarFile.writeBytes(output.toByteArray())
+                    }
+                }
+            }
         }
     }
 
