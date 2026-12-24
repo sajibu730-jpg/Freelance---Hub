@@ -3773,7 +3773,11 @@ fun RemoteCommunicationScreen(
             chatMessageCache.edit().putString(conversationId, array.toString()).apply()
         }
     }
-    var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
+    // Resolve the selected conversation's local timeline synchronously during composition.
+    // A LaunchedEffect-only cache read happens after the first frame and causes a blank chat.
+    var messages by remember(selected?.id, myUserId) {
+        mutableStateOf(selected?.id?.let { readCachedChatMessages(it) } ?: emptyList())
+    }
     val messageLanguagePreferences = remember {
         context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
     }
