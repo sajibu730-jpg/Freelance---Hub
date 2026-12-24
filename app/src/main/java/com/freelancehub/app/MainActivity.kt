@@ -4014,12 +4014,12 @@ fun RemoteCommunicationScreen(
             // conversation rows are becoming available. Confirm an empty result
             // before publishing an empty inbox to a first-time cache.
             if (firstResponse.isEmpty() && conversations.isEmpty()) {
-                repeat(2) {
+                for (attempt in 0 until 2) {
                     delay(700L)
                     val retry = withContext(Dispatchers.IO) { repo.listConversations() }
                     if (retry.isNotEmpty()) {
                         firstResponse = retry
-                        return@repeat
+                        break
                     }
                 }
             }
