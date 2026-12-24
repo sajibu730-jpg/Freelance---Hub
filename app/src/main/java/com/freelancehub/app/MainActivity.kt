@@ -4006,10 +4006,21 @@ fun RemoteCommunicationScreen(
         error = ""
         runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
             .onSuccess { loadedConversations ->
-                conversations = loadedConversations
+                // An empty RPC response is not enough evidence to erase a previously
+                // cached inbox. Keep the last known rows visible; only replace the
+                // snapshot when the server returns actual conversation records.
+                val hasCachedInbox = conversations.isNotEmpty()
+                if (loadedConversations.isNotEmpty() || !hasCachedInbox) {
+                    conversations = loadedConversations
+                }
+                val snapshotToPersist = if (loadedConversations.isNotEmpty() || !hasCachedInbox) {
+                    loadedConversations
+                } else {
+                    conversations
+                }
                 runCatching {
                     val array = org.json.JSONArray()
-                    loadedConversations.forEach { item ->
+                    snapshotToPersist.forEach { item ->
                         array.put(org.json.JSONObject().apply {
                             put("id", item.id)
                             put("jobId", item.jobId)
