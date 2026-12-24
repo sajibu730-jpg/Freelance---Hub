@@ -4285,7 +4285,7 @@ fun RemoteCommunicationScreen(
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                             Text("CONVERSATIONS", color = muted, style = MaterialTheme.typography.labelSmall,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                            Text("${conversations.count { it.id !in archivedConversationIds }}",
+                            Text(if (loading && conversations.isEmpty()) "—" else "${conversations.count { it.id !in archivedConversationIds }}",
                                 color = navy, style = MaterialTheme.typography.titleLarge,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         }
