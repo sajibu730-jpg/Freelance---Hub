@@ -3946,7 +3946,7 @@ fun RemoteCommunicationScreen(
         val contractDeferred = async(Dispatchers.IO) {
             marketplace.getContractForJob(conversation.jobId)
         }
-        val historyDeferred = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext()).async(Dispatchers.IO) {
+        val historyDeferred = async(Dispatchers.IO) {
             calls.listCallHistory(userId, 50)
         }
         val contract = runCatching { contractDeferred.await() }.getOrNull()?.takeIf {
