@@ -1999,6 +1999,7 @@ Surface(
 
 BackHandler {
     when {
+        chatProfileTarget != null -> chatProfileTarget = null
         showExitDialog -> showExitDialog = false
         showPostJob -> showPostJob = false
         showWorkChecker -> showWorkChecker = false
