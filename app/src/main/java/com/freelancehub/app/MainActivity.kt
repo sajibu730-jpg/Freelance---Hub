@@ -4807,8 +4807,14 @@ fun RemoteCommunicationScreen(
                     val expectedItemCount = timelineEntries.size
                     androidx.compose.runtime.snapshotFlow {
                         messageListState.layoutInfo.totalItemsCount
-                    }.first { it >= expectedItemCount }
-                    messageListState.scrollToItem(0)
+                    }.first { it == expectedItemCount }
+                    // Let Compose commit the matching list layout before scrolling.
+                    // A stale, larger item count from the previous frame must not
+                    // satisfy the wait and leave the viewport on older messages.
+                    androidx.compose.runtime.withFrameNanos { }
+                    if (messageListState.layoutInfo.totalItemsCount == expectedItemCount) {
+                        messageListState.scrollToItem(0)
+                    }
                     scrollToLatestRequested = false
                 }
             }
