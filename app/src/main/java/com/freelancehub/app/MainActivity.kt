@@ -3737,7 +3737,7 @@ fun RemoteCommunicationScreen(
                     attachments = attachments
                 ))
             }
-        }.sortedBy { it.createdAt }
+        }.sortedWith(compareBy<RemoteMessage> { timelineTimestamp(it.createdAt) }.thenBy { it.id })
     }.getOrDefault(emptyList())
     fun writeCachedChatMessages(conversationId: String, items: List<RemoteMessage>) {
         runCatching {
@@ -4272,7 +4272,7 @@ fun RemoteCommunicationScreen(
             val byId = LinkedHashMap<String, RemoteMessage>()
             existing.forEach { byId[it.id] = it }
             updates.forEach { byId[it.id] = it }
-            return byId.values.sortedBy { it.createdAt }
+            return byId.values.sortedWith(compareBy<RemoteMessage> { timelineTimestamp(it.createdAt) }.thenBy { it.id })
         }
 
         while (true) {
@@ -4797,7 +4797,7 @@ fun RemoteCommunicationScreen(
             LaunchedEffect(
                 conversation.id,
                 timelineEntries.size,
-                timelineEntries.firstOrNull()?.message?.id ?: timelineEntries.firstOrNull()?.call?.id,
+                timelineEntries.lastOrNull()?.message?.id ?: timelineEntries.lastOrNull()?.call?.id,
                 scrollToLatestRequested
             ) {
                 // In reverseLayout, index 0 is the newest item. Wait until the
