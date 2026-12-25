@@ -4297,6 +4297,8 @@ fun RemoteCommunicationScreen(
                         }.onSuccess { completeHistory ->
                             // Keep newer read/reaction/edit state already received by polling.
                             messages = mergeMessages(completeHistory, messages)
+                            // Re-align after older history is appended to the first page.
+                            scrollToLatestRequested = true
                         }.onFailure { historyFailure ->
                             if (historyFailure !is kotlinx.coroutines.CancellationException) {
                                 error = historyFailure.message ?: "Unable to load older messages."
