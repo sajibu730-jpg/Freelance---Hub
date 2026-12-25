@@ -4784,6 +4784,16 @@ fun RemoteCommunicationScreen(
         } else {
             val conversation = selected!!
             val messageListState = remember(conversation.id) { androidx.compose.foundation.lazy.LazyListState(0, 0) }
+            val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
+            val timelineEntries = remember(messages, callSessions) {
+                (messages.map { message ->
+                    ChatTimelineEntry(timelineTimestamp(message.createdAt), message = message)
+                } + callSessions.map { call ->
+                    ChatTimelineEntry(timelineTimestamp(call.createdAt), call = call)
+                }).sortedWith(compareBy<ChatTimelineEntry> { it.sortTime }.thenBy {
+                    it.message?.id ?: it.call?.id.orEmpty()
+                })
+            }
             LaunchedEffect(
                 conversation.id,
                 timelineEntries.size,
@@ -4801,16 +4811,6 @@ fun RemoteCommunicationScreen(
                     messageListState.scrollToItem(0)
                     scrollToLatestRequested = false
                 }
-            }
-            val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
-            val timelineEntries = remember(messages, callSessions) {
-                (messages.map { message ->
-                    ChatTimelineEntry(timelineTimestamp(message.createdAt), message = message)
-                } + callSessions.map { call ->
-                    ChatTimelineEntry(timelineTimestamp(call.createdAt), call = call)
-                }).sortedWith(compareBy<ChatTimelineEntry> { it.sortTime }.thenBy {
-                    it.message?.id ?: it.call?.id.orEmpty()
-                })
             }
             LazyColumn(
                 state = messageListState,
