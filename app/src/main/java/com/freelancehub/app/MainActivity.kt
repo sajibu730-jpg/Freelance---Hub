@@ -1921,6 +1921,7 @@ Surface(
     var activityVersion by remember{mutableStateOf(0)}
     var showExitDialog by remember { mutableStateOf(false) }
     var conversationOpen by remember { mutableStateOf(false) }
+    var chatProfileTarget by remember { mutableStateOf<Pair<String, UserRole>?>(null) }
 
     // Seed the profile screen from private local cache before any network work.
     remember(repo) {
@@ -2106,6 +2107,7 @@ Scaffold(bottomBar={
                 .background(pageBackground)
         ) { when {
 
+            chatProfileTarget != null -> RemotePublicProfileScreen(chatProfileTarget!!.first, remoteAccount) { chatProfileTarget = null }
             showPostJob->RemotePostJobScreen(role,remoteMarketplace,{showPostJob=false}){activityVersion++;showPostJob=false}
             showWorkChecker->WorkCheckerScreen({showWorkChecker=false})
             showProjectAnalysis->ProjectAnalysisScreen({showProjectAnalysis=false})
@@ -2116,7 +2118,7 @@ Scaffold(bottomBar={
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
-            tab==3->RemoteCommunicationScreen(role = role, onConversationOpenChange = { conversationOpen = it })
+            tab==3->RemoteCommunicationScreen(role = role, onConversationOpenChange = { conversationOpen = it }, onOpenParticipantProfile = { id, targetRole, _, _ -> chatProfileTarget = id to targetRole; conversationOpen = false })
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }
         if (!hasValidatedInternet) {
@@ -5062,19 +5064,7 @@ fun RemoteCommunicationScreen(
                     }
                 }
                 if (showComposerEmojiPicker) {
-                    val composerEmojis = listOf(
-                        "😀","😂","😊","😍","🥰","😘","😉","😎","🤔","😢","😭","😡",
-                        "👍","👎","👏","🙌","🙏","🤝","💪","👋","👌","🫶","❤️","💙",
-                        "💚","💜","💯","🔥","✨","⭐","🎉","🚀","💡","✅","❌","🌹"
-                    )
-                    androidx.compose.foundation.lazy.LazyRow(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        items(composerEmojis) { emoji ->
-                            TextButton(onClick = { body += emoji }) { Text(emoji) }
-                        }
-                    }
+                    Text("Use your phone keyboard’s emoji panel to insert any supported emoji.", color = androidx.compose.ui.graphics.Color(0xFF718096), style = MaterialTheme.typography.labelSmall, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))
                 }
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -6165,6 +6155,58 @@ private fun loadRemoteCoverBitmap(rawUrl: String): android.graphics.Bitmap? {
         null
     } finally {
         (connection as? java.net.HttpURLConnection)?.disconnect()
+    }
+}
+
+@Composable
+fun RemotePublicProfileScreen(profileId: String, account: RemoteAccountRepository, back: () -> Unit) {
+    var profile by remember(profileId) { mutableStateOf<RemotePublicProfile?>(null) }
+    var photo by remember(profileId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var cover by remember(profileId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var loading by remember(profileId) { mutableStateOf(true) }
+    var error by remember(profileId) { mutableStateOf("") }
+    LaunchedEffect(profileId) {
+        val result = withContext(Dispatchers.IO) { runCatching { account.getPublicProfile(profileId) } }
+        result.onSuccess { profile = it }.onFailure { error = it.message ?: "Unable to load profile." }
+        loading = false
+    }
+    LaunchedEffect(profile?.photoPath, profile?.coverPhotoUrl) {
+        val p = profile ?: return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            val photoBitmap = p.photoPath?.let { path -> runCatching {
+                val bytes = account.downloadProfilePhoto(path)
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull() }
+            val coverBitmap = p.coverPhotoUrl?.let { url -> runCatching { loadRemoteCoverBitmap(url) }.getOrNull() }
+            withContext(Dispatchers.Main) { photo = photoBitmap; cover = coverBitmap }
+        }
+    }
+    Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3F6FC)).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TextButton(onClick = back) { Text("‹ Back to messages") }
+        if (loading) CircularProgressIndicator()
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        profile?.let { p ->
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Column {
+                    Box(Modifier.fillMaxWidth().height(170.dp).background(androidx.compose.ui.graphics.Color(0xFF3157D5))) {
+                        if (cover != null) androidx.compose.foundation.Image(cover!!.asImageBitmap(), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    }
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(76.dp).clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.graphics.Color(0xFFE5EBF7)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            if (photo != null) androidx.compose.foundation.Image(photo!!.asImageBitmap(), "Profile photo", contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.CircleShape))
+                            else Icon(Icons.Filled.Person, null, modifier = Modifier.size(42.dp))
+                        }
+                        Column {
+                            Text(p.displayName.ifBlank { "Freelance Hub member" }, style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            if (p.country.isNotBlank()) Text(p.country, color = androidx.compose.ui.graphics.Color(0xFF65748B))
+                        }
+                    }
+                }
+            }
+            if (p.bio.isNotBlank()) ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { Text("About", style = MaterialTheme.typography.titleMedium); Text(p.bio) } }
+            if (p.capabilities.isNotBlank()) ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { Text("Capabilities", style = MaterialTheme.typography.titleMedium); Text(p.capabilities) } }
+            if (p.skills.isNotBlank()) ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { Text("Skills", style = MaterialTheme.typography.titleMedium); Text(p.skills) } }
+        }
     }
 }
 
