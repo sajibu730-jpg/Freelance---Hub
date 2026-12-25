@@ -3799,6 +3799,7 @@ fun RemoteCommunicationScreen(
     var body by remember { mutableStateOf("") }
     var showComposerEmojiPicker by remember { mutableStateOf(false) }
     var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var confirmDeleteTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var showMessageLanguageDialog by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var editBody by remember { mutableStateOf("") }
@@ -4381,6 +4382,7 @@ fun RemoteCommunicationScreen(
                     androidx.compose.foundation.Image(
                         bitmap = participantPhoto!!.asImageBitmap(),
                         contentDescription = "Profile photo",
+                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
                             .clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }
                     )
@@ -4663,12 +4665,30 @@ fun RemoteCommunicationScreen(
                                     Box {
                                         if (inboxPhoto != null) {
                                             androidx.compose.foundation.Image(
-                                                bitmap = inboxPhoto.asImageBitmap(), contentDescription = "Profile photo",
-                                                modifier = Modifier.size(54.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                            )
+                                                 bitmap = inboxPhoto.asImageBitmap(),
+                                                 contentDescription = "Open profile",
+                                                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                                 modifier = Modifier.size(54.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                                     .clickable {
+                                                         onOpenParticipantProfile?.invoke(
+                                                             conversation.participantId,
+                                                             if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
+                                                             resolvedParticipantNames[conversation.participantId] ?: conversation.participantName,
+                                                             inboxPhoto
+                                                         )
+                                                     }
+                                             )
                                         } else {
                                             Surface(shape = androidx.compose.foundation.shape.CircleShape,
-                                                color = androidx.compose.ui.graphics.Color(0xFFE7EEFA), modifier = Modifier.size(54.dp)) {
+                                                 color = androidx.compose.ui.graphics.Color(0xFFE7EEFA),
+                                                 modifier = Modifier.size(54.dp).clickable {
+                                                     onOpenParticipantProfile?.invoke(
+                                                         conversation.participantId,
+                                                         if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
+                                                         resolvedParticipantNames[conversation.participantId] ?: conversation.participantName,
+                                                         null
+                                                     )
+                                                 }) {
                                                 Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
                                                     Text((resolvedParticipantNames[conversation.participantId] ?: conversation.participantName.takeUnless { it.matches(Regex("(?i)^[0-9a-f-]{36}$")) }).orEmpty().firstOrNull()?.uppercase() ?: "M",
                                                         color = navy, style = MaterialTheme.typography.titleLarge,
@@ -4686,7 +4706,7 @@ fun RemoteCommunicationScreen(
                                     Column(Modifier.weight(1f)) {
                                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                             Text(resolvedParticipantNames[conversation.participantId] ?: conversation.participantName.takeUnless { it.matches(Regex("(?i)^[0-9a-f-]{36}$")) }?.ifBlank { "Freelance Hub member" } ?: "Freelance Hub member",
-                                                modifier = Modifier.weight(1f), maxLines = 1,
+                                                modifier = Modifier.weight(1f).clickable { onOpenParticipantProfile?.invoke(conversation.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, resolvedParticipantNames[conversation.participantId] ?: conversation.participantName, inboxPhoto) }, maxLines = 1,
                                                 color = navy, style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = if (conversation.unreadCount > 0 || isManuallyUnread)
                                                     androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.SemiBold)
@@ -5228,7 +5248,7 @@ fun RemoteCommunicationScreen(
                                     val previousMessages = messages
                                     messages = messages.map { item ->
                                         if (item.id == target.id) item.copy(
-                                            reactions = item.reactions + (emoji to ((item.reactions[emoji] ?: 0) + 1))
+                                            reactions = mapOf(emoji to 1)
                                         ) else item
                                     }
                                     messageActionTarget = null
@@ -5274,18 +5294,10 @@ fun RemoteCommunicationScreen(
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !messageActionBusy,
                             onClick = {
-                                messageActionBusy = true
-                                scope.launch {
-                                    runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).deleteMessage(target.id) } }
-                                        .onSuccess {
-                                            messages = messages.map { item -> if (item.id == target.id) item.copy(deleted = true) else item }
-                                            messageActionTarget = null
-                                        }
-                                        .onFailure { error = it.message ?: "Unable to delete message." }
-                                    messageActionBusy = false
-                                }
-                            }
-                        ) { Text("Delete", modifier = Modifier.fillMaxWidth()) }
+                                 confirmDeleteTarget = target
+                                 messageActionTarget = null
+                             }
+                         ) { Text("Delete", modifier = Modifier.fillMaxWidth()) }
                     }
                     TextButton(
                         modifier = Modifier.fillMaxWidth(),
