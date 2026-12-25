@@ -5168,8 +5168,32 @@ fun RemoteCommunicationScreen(
                     }
                 }
             }, confirmButton = { TextButton(onClick = { showFilesLinks = false }) { Text("Close") } })
-    }
-    messageActionTarget?.let { target ->
+    }     confirmDeleteTarget?.let { target ->
+         AlertDialog(
+             onDismissRequest = { if (!messageActionBusy) confirmDeleteTarget = null },
+             title = { Text("Delete message?") },
+             text = { Text("Are you sure you want to delete this message? This action cannot be undone.") },
+             confirmButton = {
+                 TextButton(enabled = !messageActionBusy, onClick = {
+                     messageActionBusy = true
+                     scope.launch {
+                         runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).deleteMessage(target.id) } }
+                             .onSuccess {
+                                 messages = messages.map { item -> if (item.id == target.id) item.copy(deleted = true) else item }
+                                 confirmDeleteTarget = null
+                             }
+                             .onFailure { error = it.message ?: "Unable to delete message." }
+                         messageActionBusy = false
+                     }
+                 }) { Text("Delete") }
+             },
+             dismissButton = {
+                 TextButton(enabled = !messageActionBusy, onClick = { confirmDeleteTarget = null }) { Text("Cancel") }
+             }
+         )
+     }
+
+     messageActionTarget?.let { target ->
         val activeConversation = selected
         AlertDialog(
             onDismissRequest = { if (!messageActionBusy) messageActionTarget = null },
