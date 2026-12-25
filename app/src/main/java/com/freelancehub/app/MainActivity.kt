@@ -40,6 +40,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.VisualTransformation
@@ -4788,11 +4789,9 @@ fun RemoteCommunicationScreen(
                 // non-empty layout. A fixed frame timeout can expire before
                 // LazyColumn is measured, leaving the latest-scroll request stale.
                 if (scrollToLatestRequested && messages.isNotEmpty()) {
-                    val laidOutItemCount = kotlinx.coroutines.flow.first(
-                        androidx.compose.runtime.snapshotFlow {
-                            messageListState.layoutInfo.totalItemsCount
-                        }
-                    ) { it > 0 }
+                    val laidOutItemCount = androidx.compose.runtime.snapshotFlow {
+                        messageListState.layoutInfo.totalItemsCount
+                    }.first { it > 0 }
                     if (laidOutItemCount > 0) {
                         messageListState.scrollToItem(0)
                         scrollToLatestRequested = false
