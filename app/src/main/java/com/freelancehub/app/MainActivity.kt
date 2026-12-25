@@ -3940,7 +3940,7 @@ fun RemoteCommunicationScreen(
         val marketplace = marketplaceRepo ?: return@LaunchedEffect
         val calls = callRepo ?: return@LaunchedEffect
         val userId = myUserId
-        val contractDeferred = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext()).async(Dispatchers.IO) {
+        val contractDeferred = async(Dispatchers.IO) {
             marketplace.getContractForJob(conversation.jobId)
         }
         val historyDeferred = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext()).async(Dispatchers.IO) {
@@ -3951,15 +3951,12 @@ fun RemoteCommunicationScreen(
                 (it.clientId == conversation.participantId || it.freelancerId == conversation.participantId)
         }
         selectedContract = contract
-        val loadHistory = {
-            runCatching { historyDeferred.await() }
-                .onSuccess { history ->
-                    val refreshedCalls = if (contract != null) history.filter { it.contractId == contract.id }.sortedBy { it.createdAt } else emptyList()
-                    if (refreshedCalls.lastOrNull()?.id != callSessions.lastOrNull()?.id) scrollToLatestRequested = true
-                    callSessions = refreshedCalls
-                }
-        }
-        loadHistory()
+        runCatching { historyDeferred.await() }
+            .onSuccess { history ->
+                val refreshedCalls = if (contract != null) history.filter { it.contractId == contract.id }.sortedBy { it.createdAt } else emptyList()
+                if (refreshedCalls.lastOrNull()?.id != callSessions.lastOrNull()?.id) scrollToLatestRequested = true
+                callSessions = refreshedCalls
+            }
         while (true) {
             runCatching { withContext(Dispatchers.IO) { calls.listCallHistory(userId, 50) } }
                 .onSuccess { history ->
