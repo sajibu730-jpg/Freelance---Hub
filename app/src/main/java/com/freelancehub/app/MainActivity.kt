@@ -40,10 +40,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.freelancehub.app.data.*
@@ -1920,6 +1923,7 @@ Surface(
     var activityVersion by remember{mutableStateOf(0)}
     var showExitDialog by remember { mutableStateOf(false) }
     var conversationOpen by remember { mutableStateOf(false) }
+    var chatProfileTarget by remember { mutableStateOf<Pair<String, UserRole>?>(null) }
 
     // Seed the profile screen from private local cache before any network work.
     remember(repo) {
@@ -1997,6 +2001,7 @@ Surface(
 
 BackHandler {
     when {
+        chatProfileTarget != null -> chatProfileTarget = null
         showExitDialog -> showExitDialog = false
         showPostJob -> showPostJob = false
         showWorkChecker -> showWorkChecker = false
@@ -2105,6 +2110,7 @@ Scaffold(bottomBar={
                 .background(pageBackground)
         ) { when {
 
+            chatProfileTarget != null -> RemotePublicProfileScreen(chatProfileTarget!!.first, remoteAccount) { chatProfileTarget = null }
             showPostJob->RemotePostJobScreen(role,remoteMarketplace,{showPostJob=false}){activityVersion++;showPostJob=false}
             showWorkChecker->WorkCheckerScreen({showWorkChecker=false})
             showProjectAnalysis->ProjectAnalysisScreen({showProjectAnalysis=false})
@@ -2115,7 +2121,7 @@ Scaffold(bottomBar={
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
-            tab==3->RemoteCommunicationScreen(role = role, onConversationOpenChange = { conversationOpen = it })
+            tab==3->RemoteCommunicationScreen(role = role, onConversationOpenChange = { conversationOpen = it }, onOpenParticipantProfile = { id, targetRole, _, _ -> chatProfileTarget = id to targetRole; conversationOpen = false })
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }
         if (!hasValidatedInternet) {
@@ -3599,6 +3605,10 @@ fun RemoteCommunicationScreen(
             tokenStore.readAccessToken()
         } else null
     }
+    // Private cache for inbox participant names and small avatar thumbnails.
+    val inboxIdentityCache = remember {
+        context.getSharedPreferences("freelance_hub_inbox_identity_cache", android.content.Context.MODE_PRIVATE)
+    }
     val presenceRepo = remember(config) {
         if (config.isConfigured()) RemotePresenceRepository(SecureApiClient(config)) {
             tokenStore.readAccessToken()
@@ -3622,12 +3632,53 @@ fun RemoteCommunicationScreen(
             presenceClock = android.os.SystemClock.elapsedRealtime()
         }
     }
-    var myUserId by remember { mutableStateOf("") }
+    var myUserId by remember {
+        mutableStateOf(runCatching {
+            val token = tokenStore.readAccessToken()
+            val payload = token?.split(".")?.getOrNull(1)
+            val decoded = android.util.Base64.decode(
+                payload,
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+            )
+            org.json.JSONObject(String(decoded, Charsets.UTF_8)).optString("sub")
+        }.getOrDefault(""))
+    }
     var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var resolvedParticipantNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
+    // Read the signed-in account's last inbox snapshot during composition so the
+    // first rendered frame already contains the previous conversation rows.
+    val accountConversationCache = remember(myUserId) {
+        context.getSharedPreferences(
+            "freelance_hub_inbox_conversations_$myUserId",
+            android.content.Context.MODE_PRIVATE
+        )
+    }
+    var conversations by remember(myUserId) {
+        mutableStateOf(runCatching {
+            val cached = accountConversationCache.getString("items", null)
+            val array = if (cached.isNullOrBlank()) org.json.JSONArray() else org.json.JSONArray(cached)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    add(RemoteConversation(
+                        id = id,
+                        jobId = item.optString("jobId"),
+                        participantId = item.optString("participantId"),
+                        participantName = item.optString("participantName"),
+                        lastMessage = item.optString("lastMessage"),
+                        lastMessageAt = item.optString("lastMessageAt"),
+                        unreadCount = item.optInt("unreadCount"),
+                        messageCount = item.optInt("messageCount"),
+                        participantPhotoPath = item.optString("participantPhotoPath")
+                            .takeIf { it.isNotBlank() && it != "null" }
+                    ))
+                }
+            }
+        }.getOrDefault(emptyList()))
+    }
     var inboxSearchQuery by remember { mutableStateOf("") }
     var inboxMessageSearchResults by remember { mutableStateOf<List<RemoteCommunicationRepository.InboxMessageSearchResult>>(emptyList()) }
     var inboxMessageSearchBusy by remember { mutableStateOf(false) }
@@ -3648,7 +3699,91 @@ fun RemoteCommunicationScreen(
         runCatching { java.time.Instant.parse(value).toEpochMilli() }.getOrDefault(0L)
     }
     var callSessions by remember { mutableStateOf<List<InAppCallRepository.CallSession>>(emptyList()) }
-    var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
+    val chatMessageCache = remember {
+        context.getSharedPreferences("freelance_hub_chat_message_cache", android.content.Context.MODE_PRIVATE)
+    }
+    fun readCachedChatMessages(conversationId: String): List<RemoteMessage> = runCatching {
+        val raw = chatMessageCache.getString(conversationId, null) ?: return@runCatching emptyList()
+        val array = org.json.JSONArray(raw)
+        buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val attachments = buildList {
+                    val values = item.optJSONArray("attachments") ?: org.json.JSONArray()
+                    for (attachmentIndex in 0 until values.length()) {
+                        val attachment = values.optJSONObject(attachmentIndex) ?: continue
+                        add(RemoteMessageAttachment(
+                            id = attachment.optString("id"),
+                            fileName = attachment.optString("fileName", "Attachment"),
+                            mimeType = attachment.optString("mimeType", "application/octet-stream"),
+                            sizeBytes = attachment.optLong("sizeBytes"),
+                            storagePath = attachment.optString("storagePath"),
+                            createdAt = attachment.optString("createdAt")
+                        ))
+                    }
+                }
+                val reactions = buildMap {
+                    val values = item.optJSONObject("reactions") ?: org.json.JSONObject()
+                    values.keys().forEach { key -> put(key, values.optInt(key)) }
+                }
+                add(RemoteMessage(
+                    id = id,
+                    conversationId = item.optString("conversationId", conversationId),
+                    senderId = item.optString("senderId"),
+                    senderName = item.optString("senderName"),
+                    body = item.optString("body"),
+                    createdAt = item.optString("createdAt"),
+                    read = item.optBoolean("read"),
+                    deleted = item.optBoolean("deleted"),
+                    replyToMessageId = item.optString("replyToMessageId").takeIf { it.isNotBlank() },
+                    reactions = reactions,
+                    editedAt = item.optString("editedAt").takeIf { it.isNotBlank() },
+                    attachments = attachments
+                ))
+            }
+        }.sortedWith(compareBy<RemoteMessage> { timelineTimestamp(it.createdAt) }.thenBy { it.id })
+    }.getOrDefault(emptyList())
+    fun writeCachedChatMessages(conversationId: String, items: List<RemoteMessage>) {
+        runCatching {
+            val array = org.json.JSONArray()
+            items.takeLast(100).forEach { item ->
+                array.put(org.json.JSONObject().apply {
+                    put("id", item.id)
+                    put("conversationId", item.conversationId)
+                    put("senderId", item.senderId)
+                    put("senderName", item.senderName)
+                    put("body", item.body)
+                    put("createdAt", item.createdAt)
+                    put("read", item.read)
+                    put("deleted", item.deleted)
+                    put("replyToMessageId", item.replyToMessageId ?: "")
+                    put("editedAt", item.editedAt ?: "")
+                    put("reactions", org.json.JSONObject().apply {
+                        item.reactions.forEach { (emoji, count) -> put(emoji, count) }
+                    })
+                    put("attachments", org.json.JSONArray().apply {
+                        item.attachments.forEach { attachment ->
+                            put(org.json.JSONObject().apply {
+                                put("id", attachment.id)
+                                put("fileName", attachment.fileName)
+                                put("mimeType", attachment.mimeType)
+                                put("sizeBytes", attachment.sizeBytes)
+                                put("storagePath", attachment.storagePath)
+                                put("createdAt", attachment.createdAt)
+                            })
+                        }
+                    })
+                })
+            }
+            chatMessageCache.edit().putString(conversationId, array.toString()).apply()
+        }
+    }
+    // Resolve the selected conversation's local timeline synchronously during composition.
+    // A LaunchedEffect-only cache read happens after the first frame and causes a blank chat.
+    var messages by remember(selected?.id, myUserId) {
+        mutableStateOf(selected?.id?.let { readCachedChatMessages(it) } ?: emptyList())
+    }
     val messageLanguagePreferences = remember {
         context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
     }
@@ -3668,7 +3803,10 @@ fun RemoteCommunicationScreen(
     var scrollToLatestRequested by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf("") }
     var showComposerEmojiPicker by remember { mutableStateOf(false) }
+    val emojiInputFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val emojiKeyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var confirmDeleteTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var showMessageLanguageDialog by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var editBody by remember { mutableStateOf("") }
@@ -3764,7 +3902,11 @@ fun RemoteCommunicationScreen(
                     }.onSuccess { messages = it }
                     runCatching {
                         withContext(Dispatchers.IO) { requireNotNull(repo).listConversations() }
-                    }.onSuccess { conversations = it }
+                    }.onSuccess { refreshedConversations ->
+                        if (refreshedConversations.isNotEmpty() || conversations.isEmpty()) {
+                            conversations = refreshedConversations
+                        }
+                    }
                 } catch (failure: Throwable) {
                     error = failure.message ?: "Unable to send attachment."
                 } finally {
@@ -3776,49 +3918,154 @@ fun RemoteCommunicationScreen(
     }
 
     LaunchedEffect(accountRepo) {
+        // Decode the signed-in user id from the locally stored JWT first. This lets
+        // the account-scoped inbox/chat cache render before the network profile call.
+        val token = tokenStore.readAccessToken()
+        val jwtPayload = token?.split(".")?.getOrNull(1)
+        val cachedUserId = runCatching {
+            val decoded = android.util.Base64.decode(
+                jwtPayload,
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+            )
+            org.json.JSONObject(String(decoded, Charsets.UTF_8)).optString("sub")
+        }.getOrDefault("")
+        if (cachedUserId.isNotBlank()) myUserId = cachedUserId
         val account = accountRepo ?: return@LaunchedEffect
         runCatching { withContext(Dispatchers.IO) { account.currentUser() } }
             .onSuccess { myUserId = it.id }
     }
 
-    // Only show call actions for the other participant on an active contract.
-    LaunchedEffect(selected?.id, selected?.jobId, selected?.participantId, myUserId, marketplaceRepo) {
+    // Resolve the contract and call history concurrently when a conversation opens.
+    // This avoids waiting for the contract request before even starting call-history loading.
+    LaunchedEffect(selected?.id, selected?.jobId, selected?.participantId, myUserId, marketplaceRepo, callRepo) {
         selectedContract = null
+        callSessions = emptyList()
         val conversation = selected ?: return@LaunchedEffect
         if (conversation.jobId.isBlank() || myUserId.isBlank()) return@LaunchedEffect
         val marketplace = marketplaceRepo ?: return@LaunchedEffect
-        runCatching {
-            withContext(Dispatchers.IO) { marketplace.getContractForJob(conversation.jobId) }
-        }.onSuccess { contract ->
-            selectedContract = contract?.takeIf {
-                (it.clientId == myUserId || it.freelancerId == myUserId) &&
-                    (it.clientId == conversation.participantId || it.freelancerId == conversation.participantId)
-            }
-        }.onFailure { selectedContract = null }
-    }
-
-    // Render call sessions as timeline events for both participants.
-    LaunchedEffect(selectedContract?.id, myUserId, callRepo) {
-        val contractId = selectedContract?.id ?: return@LaunchedEffect
-        val userId = myUserId.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val calls = callRepo ?: return@LaunchedEffect
+        val userId = myUserId
+        val contractDeferred = async(Dispatchers.IO) {
+            marketplace.getContractForJob(conversation.jobId)
+        }
+        val historyDeferred = async(Dispatchers.IO) {
+            calls.listCallHistory(userId, 50)
+        }
+        val contract = runCatching { contractDeferred.await() }.getOrNull()?.takeIf {
+            (it.clientId == userId || it.freelancerId == userId) &&
+                (it.clientId == conversation.participantId || it.freelancerId == conversation.participantId)
+        }
+        selectedContract = contract
+        runCatching { historyDeferred.await() }
+            .onSuccess { history ->
+                val refreshedCalls = if (contract != null) history.filter { it.contractId == contract.id }.sortedBy { it.createdAt } else emptyList()
+                if (refreshedCalls.lastOrNull()?.id != callSessions.lastOrNull()?.id) scrollToLatestRequested = true
+                callSessions = refreshedCalls
+            }
         while (true) {
             runCatching { withContext(Dispatchers.IO) { calls.listCallHistory(userId, 50) } }
-                .onSuccess { history -> callSessions = history.filter { it.contractId == contractId }.sortedBy { it.createdAt } }
+                .onSuccess { history ->
+                    val refreshedCalls = if (contract != null) history.filter { it.contractId == contract.id }.sortedBy { it.createdAt } else emptyList()
+                    if (refreshedCalls.lastOrNull()?.id != callSessions.lastOrNull()?.id) scrollToLatestRequested = true
+                    callSessions = refreshedCalls
+                }
             delay(5_000L)
         }
     }
 
-    // Load conversations first so the inbox opens without waiting for profile images.
-    // Photos are fetched quietly in the background; no photo-loading indicator is shown.
-    LaunchedEffect(repo, initialConversationId) {
-        if (repo == null) return@LaunchedEffect
+    // Render the last inbox snapshot immediately; refresh quietly from the server.
+    // A first-time empty inbox is not labelled "ready" until the initial request completes.
+    LaunchedEffect(repo, initialConversationId, myUserId) {
+        // The account-scoped cached rows are already rendered; refresh them quietly.
+        if (repo == null || myUserId.isBlank()) {
+            loading = repo != null
+            return@LaunchedEffect
+        }
+        runCatching {
+            val cached = accountConversationCache.getString("items", null)
+            val array = if (cached.isNullOrBlank()) org.json.JSONArray() else org.json.JSONArray(cached)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    add(RemoteConversation(
+                        id = id,
+                        jobId = item.optString("jobId"),
+                        participantId = item.optString("participantId"),
+                        participantName = item.optString("participantName"),
+                        lastMessage = item.optString("lastMessage"),
+                        lastMessageAt = item.optString("lastMessageAt"),
+                        unreadCount = item.optInt("unreadCount"),
+                        messageCount = item.optInt("messageCount"),
+                        participantPhotoPath = item.optString("participantPhotoPath")
+                            .takeIf { it.isNotBlank() && it != "null" }
+                    ))
+                }
+            }
+        }.onSuccess { cachedConversations ->
+            // Publish cached rows and names immediately. Avatar file decoding is
+            // handled by the photo effect on Dispatchers.IO, never on the UI thread.
+            val cachedNames = cachedConversations.mapNotNull { conversation ->
+                inboxIdentityCache.getString("name_${conversation.participantId}", null)
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { conversation.participantId to it }
+            }.toMap()
+            if (cachedNames.isNotEmpty()) resolvedParticipantNames = resolvedParticipantNames + cachedNames
+            conversations = cachedConversations
+            // A usable cached inbox is already content, not a loading screen.
+            // Keep the server refresh quiet and reserve loading for a truly empty first visit.
+            loading = cachedConversations.isEmpty()
+        }
         MessageTranslator.prepareForBengali()
-        loading = true
+        if (conversations.isEmpty()) loading = true
         error = ""
-        runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
+        runCatching {
+            var firstResponse = withContext(Dispatchers.IO) { repo.listConversations() }
+            // The RPC can briefly return an empty snapshot while the account's
+            // conversation rows are becoming available. Confirm an empty result
+            // before publishing an empty inbox to a first-time cache.
+            if (firstResponse.isEmpty() && conversations.isEmpty()) {
+                for (attempt in 0 until 2) {
+                    delay(700L)
+                    val retry = withContext(Dispatchers.IO) { repo.listConversations() }
+                    if (retry.isNotEmpty()) {
+                        firstResponse = retry
+                        break
+                    }
+                }
+            }
+            firstResponse
+        }
             .onSuccess { loadedConversations ->
-                conversations = loadedConversations
+                // An empty RPC response is not enough evidence to erase a previously
+                // cached inbox. Keep the last known rows visible; only replace the
+                // snapshot when the server returns actual conversation records.
+                val hasCachedInbox = conversations.isNotEmpty()
+                if (loadedConversations.isNotEmpty() || !hasCachedInbox) {
+                    conversations = loadedConversations
+                }
+                val snapshotToPersist = if (loadedConversations.isNotEmpty() || !hasCachedInbox) {
+                    loadedConversations
+                } else {
+                    conversations
+                }
+                runCatching {
+                    val array = org.json.JSONArray()
+                    snapshotToPersist.forEach { item ->
+                        array.put(org.json.JSONObject().apply {
+                            put("id", item.id)
+                            put("jobId", item.jobId)
+                            put("participantId", item.participantId)
+                            put("participantName", item.participantName)
+                            put("lastMessage", item.lastMessage)
+                            put("lastMessageAt", item.lastMessageAt)
+                            put("unreadCount", item.unreadCount)
+                            put("messageCount", item.messageCount)
+                            put("participantPhotoPath", item.participantPhotoPath)
+                        })
+                    }
+                    accountConversationCache.edit().putString("items", array.toString()).apply()
+                }
                 runCatching { withContext(Dispatchers.IO) { repo.listConversationPreferences() } }
                     .onSuccess { inboxPreferences = it }
                 runCatching { withContext(Dispatchers.IO) { repo.listArchivedConversationIds() } }
@@ -3838,11 +4085,18 @@ fun RemoteCommunicationScreen(
     // Resolve missing/UUID participant labels through the existing public-profile RPC.
     // Only fetch rows whose RPC label is unusable; do not expose account IDs in the UI.
     LaunchedEffect(conversations, accountRepo) {
-        val account = accountRepo ?: return@LaunchedEffect
         val unresolved = conversations.filter { conversation ->
             val label = conversation.participantName.trim()
             label.isBlank() || label.matches(Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
         }
+        // Show a previously resolved name immediately; refresh it quietly from the server.
+        val cachedNames = unresolved.mapNotNull { conversation ->
+            inboxIdentityCache.getString("name_${conversation.participantId}", null)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { conversation.participantId to it }
+        }.toMap()
+        if (cachedNames.isNotEmpty()) resolvedParticipantNames = resolvedParticipantNames + cachedNames
+        val account = accountRepo ?: return@LaunchedEffect
         if (unresolved.isEmpty()) return@LaunchedEffect
         val resolved = withContext(Dispatchers.IO) {
             coroutineScope {
@@ -3855,16 +4109,58 @@ fun RemoteCommunicationScreen(
                 }.mapNotNull { it.await() }.toMap()
             }
         }
-        if (resolved.isNotEmpty()) resolvedParticipantNames = resolvedParticipantNames + resolved
+        if (resolved.isNotEmpty()) {
+            resolvedParticipantNames = resolvedParticipantNames + resolved
+            resolved.forEach { (participantId, displayName) ->
+                inboxIdentityCache.edit().putString("name_${participantId}", displayName).apply()
+            }
+        }
+    }
+
+    // Warm a small recent-chat cache while the Inbox is open. This prevents
+    // a first chat open from depending entirely on the network response.
+    // Keep the work sequential and bounded; cancel it as soon as a chat is selected.
+    LaunchedEffect(conversations, selected?.id, repo) {
+        val remote = repo ?: return@LaunchedEffect
+        if (selected != null) return@LaunchedEffect
+        conversations.take(10).forEach { conversation ->
+            if (selected != null) return@LaunchedEffect
+            if (readCachedChatMessages(conversation.id).isNotEmpty()) return@forEach
+            val fetched = runCatching {
+                withContext(Dispatchers.IO) {
+                    remote.listLatestMessages(conversation.id, 50)
+                }
+            }.getOrNull() ?: return@forEach
+            if (fetched.isNotEmpty() && selected == null &&
+                readCachedChatMessages(conversation.id).isEmpty()
+            ) {
+                writeCachedChatMessages(conversation.id, fetched)
+            }
+        }
     }
 
     // Fetch inbox photos separately after the conversation rows are already visible.
     LaunchedEffect(conversations, accountRepo) {
-        val account = accountRepo ?: return@LaunchedEffect
-        val pending = conversations.filter {
-            !it.participantPhotoPath.isNullOrBlank() && !conversationPhotos.containsKey(it.id)
+        // Read every participant's local avatar cache, even when the latest
+        // conversation response omits a photo path. Cached photos remain usable.
+        val cachedPhotos = withContext(Dispatchers.IO) {
+            conversations.mapNotNull { conversation ->
+                val safeId = conversation.participantId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                val file = java.io.File(context.filesDir, "inbox_avatar_${safeId}.jpg")
+                if (!file.isFile) return@mapNotNull null
+                runCatching {
+                    android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                        ?.let { conversation.id to it }
+                }.getOrNull()
+            }.toMap()
         }
+        if (cachedPhotos.isNotEmpty()) conversationPhotos = conversationPhotos + cachedPhotos
+
+        // Only rows with a current storage path need a remote refresh.
+        val pending = conversations.filter { !it.participantPhotoPath.isNullOrBlank() }
         if (pending.isEmpty()) return@LaunchedEffect
+        val account = accountRepo ?: return@LaunchedEffect
+        // Refresh thumbnails in parallel after cached images are already visible.
         val photos = withContext(Dispatchers.IO) {
             coroutineScope {
                 pending.map { conversation ->
@@ -3873,8 +4169,16 @@ fun RemoteCommunicationScreen(
                         val bitmap = runCatching {
                             val bytes = account.downloadProfilePhoto(path)
                             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }.getOrNull() ?: return@async null
+                        runCatching {
+                            val thumbnail = android.graphics.Bitmap.createScaledBitmap(bitmap, 160, 160, true)
+                            val output = java.io.ByteArrayOutputStream()
+                            if (thumbnail.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, output)) {
+                                val safeId = conversation.participantId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                                java.io.File(context.filesDir, "inbox_avatar_${safeId}.jpg").writeBytes(output.toByteArray())
+                            }
+                            conversation.id to thumbnail
                         }.getOrNull()
-                        bitmap?.let { conversation.id to it }
                     }
                 }.mapNotNull { it.await() }.toMap()
             }
@@ -3882,9 +4186,24 @@ fun RemoteCommunicationScreen(
         if (photos.isNotEmpty()) conversationPhotos = conversationPhotos + photos
     }
 
-    LaunchedEffect(selected?.id) {
+    LaunchedEffect(selected?.id, myUserId) {
+        // Paint the last locally saved timeline immediately; the newest server
+        // page refreshes it in the background without a blank chat transition.
+        val conversationId = selected?.id
+        messages = if (conversationId == null) emptyList() else readCachedChatMessages(conversationId)
+        callSessions = emptyList()
+        scrollToLatestRequested = conversationId != null && messages.isNotEmpty()
         translatedMessages = emptyMap()
         translatingMessageIds = emptySet()
+    }
+
+    LaunchedEffect(selected?.id, messages) {
+        val conversationId = selected?.id ?: return@LaunchedEffect
+        // A conversation switch can briefly retain the previous list in this
+        // effect's captured snapshot; only persist rows belonging to this chat.
+        if (messages.isNotEmpty() && messages.all { it.conversationId == conversationId }) {
+            writeCachedChatMessages(conversationId, messages)
+        }
     }
 
     var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
@@ -3893,14 +4212,37 @@ fun RemoteCommunicationScreen(
         participantPhoto = null
         timeVisibleForMessageId = null
         val conversation = selected ?: return@LaunchedEffect
+
+        // Reuse the inbox thumbnail immediately in the chat header; network photo
+        // refresh happens afterwards so the header never waits on storage download.
+        val safeParticipantId = conversation.participantId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val cachedAvatarFile = java.io.File(context.filesDir, "inbox_avatar_\u0024{safeParticipantId}.jpg")
+        participantPhoto = withContext(Dispatchers.IO) {
+            if (cachedAvatarFile.isFile) {
+                runCatching { android.graphics.BitmapFactory.decodeFile(cachedAvatarFile.absolutePath) }.getOrNull()
+            } else null
+        }
+
         val path = conversation.participantPhotoPath?.takeIf { it.isNotBlank() }
             ?: return@LaunchedEffect
         val account = accountRepo ?: return@LaunchedEffect
-        participantPhoto = withContext(Dispatchers.IO) {
+        val refreshedPhoto = withContext(Dispatchers.IO) {
             runCatching {
                 val bytes = account.downloadProfilePhoto(path)
                 android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }.getOrNull()
+        }
+        if (refreshedPhoto != null) {
+            participantPhoto = refreshedPhoto
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val thumbnail = android.graphics.Bitmap.createScaledBitmap(refreshedPhoto, 160, 160, true)
+                    val output = java.io.ByteArrayOutputStream()
+                    if (thumbnail.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, output)) {
+                        cachedAvatarFile.writeBytes(output.toByteArray())
+                    }
+                }
+            }
         }
     }
 
@@ -3925,44 +4267,84 @@ fun RemoteCommunicationScreen(
         }
     }
 
-    // Keep the open conversation live without requiring the user to leave and re-enter.
-    // Poll the latest server state every 2.5 seconds; this also refreshes edits and deletions.
+    // Show the newest page immediately. Load older history in a child
+    // coroutine so a long conversation cannot delay the first visible messages.
+    // The live loop continues polling only the newest page.
     LaunchedEffect(selected?.id, repo) {
         val conversation = selected ?: return@LaunchedEffect
         val remote = repo ?: return@LaunchedEffect
         var firstLoad = true
+
+        fun mergeMessages(
+            existing: List<RemoteMessage>,
+            updates: List<RemoteMessage>
+        ): List<RemoteMessage> {
+            val byId = LinkedHashMap<String, RemoteMessage>()
+            existing.forEach { byId[it.id] = it }
+            updates.forEach { byId[it.id] = it }
+            return byId.values.sortedWith(compareBy<RemoteMessage> { timelineTimestamp(it.createdAt) }.thenBy { it.id })
+        }
+
         while (true) {
             runCatching {
-                withContext(Dispatchers.IO) { remote.listMessages(conversation.id) }
+                withContext(Dispatchers.IO) {
+                    remote.listLatestMessages(conversation.id)
+                }
             }.onSuccess { loaded ->
-                // Merge server refreshes with messages already accepted from the send response.
-                // This prevents a slower/stale polling response from erasing a just-sent message.
-                val mergedById = LinkedHashMap<String, RemoteMessage>()
-                messages.forEach { mergedById[it.id] = it }
-                loaded.forEach { mergedById[it.id] = it }
-                val refreshedTimeline = mergedById.values.sortedBy { it.createdAt }
+                val wasFirstLoad = firstLoad
+                val refreshedTimeline = mergeMessages(messages, loaded)
                 val latestChanged = refreshedTimeline.lastOrNull()?.id != messages.lastOrNull()?.id
-                // reverseLayout with the newest entry at index 0 must open at the latest message.
-                // Request the initial position after the first server response is rendered.
-                if (firstLoad || latestChanged) scrollToLatestRequested = true
+                if (wasFirstLoad || latestChanged) scrollToLatestRequested = true
                 messages = refreshedTimeline
                 firstLoad = false
 
-                // Newly received messages are marked read while the conversation stays open.
+                if (wasFirstLoad) {
+                    // Backfill older messages without blocking the first paint or live polling.
+                    launch {
+                        runCatching {
+                            withContext(Dispatchers.IO) { remote.listMessages(conversation.id) }
+                        }.onSuccess { completeHistory ->
+                            // Keep newer read/reaction/edit state already received by polling.
+                            messages = mergeMessages(completeHistory, messages)
+                            // Re-align after older history is appended to the first page.
+                            scrollToLatestRequested = true
+                        }.onFailure { historyFailure ->
+                            if (historyFailure !is kotlinx.coroutines.CancellationException) {
+                                error = historyFailure.message ?: "Unable to load older messages."
+                            }
+                        }
+                    }
+                }
+
+                // Mark newly received messages read, then refresh only the newest
+                // page and merge it so older history is never discarded.
                 if (loaded.any { it.senderId != myUserId && !it.read }) {
                     runCatching {
                         withContext(Dispatchers.IO) {
                             remote.markConversationMessagesRead(conversation.id)
-                            remote.listMessages(conversation.id)
+                            remote.listLatestMessages(conversation.id)
                         }
-                    }.onSuccess { refreshed ->
-                        messages = refreshed
-                        runCatching { withContext(Dispatchers.IO) { remote.listConversations() } }
-                            .onSuccess { conversations = it }
-                    }.onFailure { error = it.message ?: "Unable to update message read status." }
+                    }.onSuccess { latest ->
+                        val afterRead = mergeMessages(refreshedTimeline, latest)
+                        messages = afterRead
+                        if (afterRead.lastOrNull()?.id != refreshedTimeline.lastOrNull()?.id) {
+                            scrollToLatestRequested = true
+                        }
+                        runCatching {
+                            withContext(Dispatchers.IO) { remote.listConversations() }
+                        }.onSuccess { refreshedConversations ->
+                        if (refreshedConversations.isNotEmpty() || conversations.isEmpty()) {
+                            conversations = refreshedConversations
+                        }
+                    }
+                    }.onFailure {
+                        error = it.message ?: "Unable to update message read status."
+                    }
                 }
             }.onFailure {
-                if (firstLoad && it !is kotlinx.coroutines.CancellationException) error = it.message ?: "Unable to load messages."
+                if (firstLoad && it !is kotlinx.coroutines.CancellationException) {
+                    error = it.message ?: "Unable to load messages."
+                }
             }
             delay(2_500L)
         }
@@ -4011,6 +4393,7 @@ fun RemoteCommunicationScreen(
                     androidx.compose.foundation.Image(
                         bitmap = participantPhoto!!.asImageBitmap(),
                         contentDescription = "Profile photo",
+                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
                             .clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }
                     )
@@ -4036,13 +4419,15 @@ fun RemoteCommunicationScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                     )
-                    Text(
-                        formatPresenceStatus(participantPresence, presenceClock),
-                        color = if (participantPresence?.isOnline == true)
-                            androidx.compose.ui.graphics.Color(0xFF16834A)
-                        else androidx.compose.ui.graphics.Color(0xFF718096),
-                        style = MaterialTheme.typography.labelSmall
-                    )
+                    if (participantPresence != null) {
+                        Text(
+                            formatPresenceStatus(participantPresence, presenceClock),
+                            color = if (participantPresence?.isOnline == true)
+                                androidx.compose.ui.graphics.Color(0xFF16834A)
+                            else androidx.compose.ui.graphics.Color(0xFF718096),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
                 IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
                     Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
@@ -4128,7 +4513,7 @@ fun RemoteCommunicationScreen(
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                             Text("CONVERSATIONS", color = muted, style = MaterialTheme.typography.labelSmall,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                            Text("${conversations.count { it.id !in archivedConversationIds }}",
+                            Text(if (loading && conversations.isEmpty()) "—" else "${conversations.count { it.id !in archivedConversationIds }}",
                                 color = navy, style = MaterialTheme.typography.titleLarge,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         }
@@ -4142,7 +4527,7 @@ fun RemoteCommunicationScreen(
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                             Text("UNREAD", color = muted, style = MaterialTheme.typography.labelSmall,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                            Text("${conversations.filter { it.id !in archivedConversationIds }.sumOf { it.unreadCount }}",
+                            Text(if (loading && conversations.isEmpty()) "—" else "${conversations.filter { it.id !in archivedConversationIds }.sumOf { it.unreadCount }}",
                                 color = blue, style = MaterialTheme.typography.titleLarge,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         }
@@ -4240,9 +4625,12 @@ fun RemoteCommunicationScreen(
                         color = muted, style = MaterialTheme.typography.labelSmall,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = 1.2.sp)
                     Spacer(Modifier.weight(1f))
-                    Text("${visibleConversations.size} shown", color = muted, style = MaterialTheme.typography.labelSmall)
+                    Text(if (loading && conversations.isEmpty()) "—" else "${visibleConversations.size} shown", color = muted, style = MaterialTheme.typography.labelSmall)
                 }
-                if (visibleConversations.isEmpty()) {
+                if (visibleConversations.isEmpty() && loading && conversations.isEmpty()) {
+                    // Keep the list area quiet while the first-ever inbox request is in flight.
+                    Spacer(Modifier.height(1.dp))
+                } else if (visibleConversations.isEmpty()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                         color = androidx.compose.ui.graphics.Color.White,
@@ -4288,12 +4676,30 @@ fun RemoteCommunicationScreen(
                                     Box {
                                         if (inboxPhoto != null) {
                                             androidx.compose.foundation.Image(
-                                                bitmap = inboxPhoto.asImageBitmap(), contentDescription = "Profile photo",
-                                                modifier = Modifier.size(54.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                            )
+                                                 bitmap = inboxPhoto.asImageBitmap(),
+                                                 contentDescription = "Open profile",
+                                                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                                 modifier = Modifier.size(54.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                                     .clickable {
+                                                         onOpenParticipantProfile?.invoke(
+                                                             conversation.participantId,
+                                                             if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
+                                                             resolvedParticipantNames[conversation.participantId] ?: conversation.participantName,
+                                                             inboxPhoto
+                                                         )
+                                                     }
+                                             )
                                         } else {
                                             Surface(shape = androidx.compose.foundation.shape.CircleShape,
-                                                color = androidx.compose.ui.graphics.Color(0xFFE7EEFA), modifier = Modifier.size(54.dp)) {
+                                                 color = androidx.compose.ui.graphics.Color(0xFFE7EEFA),
+                                                 modifier = Modifier.size(54.dp).clickable {
+                                                     onOpenParticipantProfile?.invoke(
+                                                         conversation.participantId,
+                                                         if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
+                                                         resolvedParticipantNames[conversation.participantId] ?: conversation.participantName,
+                                                         null
+                                                     )
+                                                 }) {
                                                 Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
                                                     Text((resolvedParticipantNames[conversation.participantId] ?: conversation.participantName.takeUnless { it.matches(Regex("(?i)^[0-9a-f-]{36}$")) }).orEmpty().firstOrNull()?.uppercase() ?: "M",
                                                         color = navy, style = MaterialTheme.typography.titleLarge,
@@ -4311,7 +4717,7 @@ fun RemoteCommunicationScreen(
                                     Column(Modifier.weight(1f)) {
                                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                             Text(resolvedParticipantNames[conversation.participantId] ?: conversation.participantName.takeUnless { it.matches(Regex("(?i)^[0-9a-f-]{36}$")) }?.ifBlank { "Freelance Hub member" } ?: "Freelance Hub member",
-                                                modifier = Modifier.weight(1f), maxLines = 1,
+                                                modifier = Modifier.weight(1f).clickable { onOpenParticipantProfile?.invoke(conversation.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, resolvedParticipantNames[conversation.participantId] ?: conversation.participantName, inboxPhoto) }, maxLines = 1,
                                                 color = navy, style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = if (conversation.unreadCount > 0 || isManuallyUnread)
                                                     androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.SemiBold)
@@ -4409,13 +4815,6 @@ fun RemoteCommunicationScreen(
         } else {
             val conversation = selected!!
             val messageListState = remember(conversation.id) { androidx.compose.foundation.lazy.LazyListState(0, 0) }
-            LaunchedEffect(messages.size, callSessions.size, scrollToLatestRequested) {
-                val timelineSize = messages.size + callSessions.size
-                if (scrollToLatestRequested && timelineSize > 0) {
-                    messageListState.scrollToItem(0)
-                    scrollToLatestRequested = false
-                }
-            }
             val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
             val timelineEntries = remember(messages, callSessions) {
                 (messages.map { message ->
@@ -4425,6 +4824,30 @@ fun RemoteCommunicationScreen(
                 }).sortedWith(compareBy<ChatTimelineEntry> { it.sortTime }.thenBy {
                     it.message?.id ?: it.call?.id.orEmpty()
                 })
+            }
+            LaunchedEffect(
+                conversation.id,
+                timelineEntries.size,
+                timelineEntries.lastOrNull()?.message?.id ?: timelineEntries.lastOrNull()?.call?.id,
+                scrollToLatestRequested
+            ) {
+                // In reverseLayout, index 0 is the newest item. Wait until the
+                // LazyColumn has measured the complete current timeline, not
+                // merely any older non-empty layout left from the previous data.
+                if (scrollToLatestRequested && timelineEntries.isNotEmpty()) {
+                    val expectedItemCount = timelineEntries.size
+                    androidx.compose.runtime.snapshotFlow {
+                        messageListState.layoutInfo.totalItemsCount
+                    }.first { it == expectedItemCount }
+                    // Let Compose commit the matching list layout before scrolling.
+                    // A stale, larger item count from the previous frame must not
+                    // satisfy the wait and leave the viewport on older messages.
+                    androidx.compose.runtime.withFrameNanos { }
+                    if (messageListState.layoutInfo.totalItemsCount == expectedItemCount) {
+                        messageListState.scrollToItem(0)
+                    }
+                    scrollToLatestRequested = false
+                }
             }
             LazyColumn(
                 state = messageListState,
@@ -4644,19 +5067,7 @@ fun RemoteCommunicationScreen(
                     }
                 }
                 if (showComposerEmojiPicker) {
-                    val composerEmojis = listOf(
-                        "😀","😂","😊","😍","🥰","😘","😉","😎","🤔","😢","😭","😡",
-                        "👍","👎","👏","🙌","🙏","🤝","💪","👋","👌","🫶","❤️","💙",
-                        "💚","💜","💯","🔥","✨","⭐","🎉","🚀","💡","✅","❌","🌹"
-                    )
-                    androidx.compose.foundation.lazy.LazyRow(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        items(composerEmojis) { emoji ->
-                            TextButton(onClick = { body += emoji }) { Text(emoji) }
-                        }
-                    }
+                    Text("Use your phone keyboard’s emoji panel to insert any supported emoji.", color = androidx.compose.ui.graphics.Color(0xFF718096), style = MaterialTheme.typography.labelSmall, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))
                 }
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -4673,14 +5084,18 @@ fun RemoteCommunicationScreen(
                                 filePickerLauncher.launch(arrayOf("*/*"))
                             }
                         ) { Text("📎") }
-                        TextButton(enabled = canReply, onClick = { showComposerEmojiPicker = !showComposerEmojiPicker }) {
+                        TextButton(enabled = canReply, onClick = {
+                            showComposerEmojiPicker = !showComposerEmojiPicker
+                            emojiInputFocusRequester.requestFocus()
+                            emojiKeyboardController?.show()
+                        }) {
                             Text("😊")
                         }
                         OutlinedTextField(
                             value = body, onValueChange = { if (canReply) body = it },
                             enabled = canReply,
                             placeholder = { Text(if (replyTarget == null) "Write a message…" else "Write a reply…") },
-                            minLines = 1, maxLines = 2, modifier = Modifier.weight(1f).heightIn(min = 42.dp, max = 64.dp),
+                            minLines = 1, maxLines = 2, modifier = Modifier.weight(1f).heightIn(min = 42.dp, max = 64.dp).focusRequester(emojiInputFocusRequester),
                             colors = OutlinedTextFieldDefaults.colors(
                                 unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                                 focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -4777,7 +5192,33 @@ fun RemoteCommunicationScreen(
                 }
             }, confirmButton = { TextButton(onClick = { showFilesLinks = false }) { Text("Close") } })
     }
-    messageActionTarget?.let { target ->
+
+     confirmDeleteTarget?.let { target ->
+         AlertDialog(
+             onDismissRequest = { if (!messageActionBusy) confirmDeleteTarget = null },
+             title = { Text("Delete message?") },
+             text = { Text("Are you sure you want to delete this message? This action cannot be undone.") },
+             confirmButton = {
+                 TextButton(enabled = !messageActionBusy, onClick = {
+                     messageActionBusy = true
+                     scope.launch {
+                         runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).deleteMessage(target.id) } }
+                             .onSuccess {
+                                 messages = messages.map { item -> if (item.id == target.id) item.copy(deleted = true) else item }
+                                 confirmDeleteTarget = null
+                             }
+                             .onFailure { error = it.message ?: "Unable to delete message." }
+                         messageActionBusy = false
+                     }
+                 }) { Text("Delete") }
+             },
+             dismissButton = {
+                 TextButton(enabled = !messageActionBusy, onClick = { confirmDeleteTarget = null }) { Text("Cancel") }
+             }
+         )
+     }
+
+     messageActionTarget?.let { target ->
         val activeConversation = selected
         AlertDialog(
             onDismissRequest = { if (!messageActionBusy) messageActionTarget = null },
@@ -4812,7 +5253,7 @@ fun RemoteCommunicationScreen(
                                     val previousMessages = messages
                                     messages = messages.map { item ->
                                         if (item.id == target.id) item.copy(
-                                            reactions = item.reactions + (emoji to ((item.reactions[emoji] ?: 0) + 1))
+                                            reactions = mapOf(emoji to 1)
                                         ) else item
                                     }
                                     messageActionTarget = null
@@ -4858,18 +5299,10 @@ fun RemoteCommunicationScreen(
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !messageActionBusy,
                             onClick = {
-                                messageActionBusy = true
-                                scope.launch {
-                                    runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).deleteMessage(target.id) } }
-                                        .onSuccess {
-                                            messages = messages.map { item -> if (item.id == target.id) item.copy(deleted = true) else item }
-                                            messageActionTarget = null
-                                        }
-                                        .onFailure { error = it.message ?: "Unable to delete message." }
-                                    messageActionBusy = false
-                                }
-                            }
-                        ) { Text("Delete", modifier = Modifier.fillMaxWidth()) }
+                                 confirmDeleteTarget = target
+                                 messageActionTarget = null
+                             }
+                         ) { Text("Delete", modifier = Modifier.fillMaxWidth()) }
                     }
                     TextButton(
                         modifier = Modifier.fillMaxWidth(),
@@ -5725,6 +6158,58 @@ private fun loadRemoteCoverBitmap(rawUrl: String): android.graphics.Bitmap? {
         null
     } finally {
         (connection as? java.net.HttpURLConnection)?.disconnect()
+    }
+}
+
+@Composable
+fun RemotePublicProfileScreen(profileId: String, account: RemoteAccountRepository, back: () -> Unit) {
+    var profile by remember(profileId) { mutableStateOf<RemotePublicProfile?>(null) }
+    var photo by remember(profileId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var cover by remember(profileId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var loading by remember(profileId) { mutableStateOf(true) }
+    var error by remember(profileId) { mutableStateOf("") }
+    LaunchedEffect(profileId) {
+        val result = withContext(Dispatchers.IO) { runCatching { account.getPublicProfile(profileId) } }
+        result.onSuccess { profile = it }.onFailure { error = it.message ?: "Unable to load profile." }
+        loading = false
+    }
+    LaunchedEffect(profile?.photoPath, profile?.coverPhotoUrl) {
+        val p = profile ?: return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            val photoBitmap = p.photoPath?.let { path -> runCatching {
+                val bytes = account.downloadProfilePhoto(path)
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull() }
+            val coverBitmap = p.coverPhotoUrl?.let { url -> runCatching { loadRemoteCoverBitmap(url) }.getOrNull() }
+            withContext(Dispatchers.Main) { photo = photoBitmap; cover = coverBitmap }
+        }
+    }
+    Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3F6FC)).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TextButton(onClick = back) { Text("‹ Back to messages") }
+        if (loading) CircularProgressIndicator()
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        profile?.let { p ->
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Column {
+                    Box(Modifier.fillMaxWidth().height(170.dp).background(androidx.compose.ui.graphics.Color(0xFF3157D5))) {
+                        if (cover != null) androidx.compose.foundation.Image(cover!!.asImageBitmap(), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    }
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(76.dp).clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.graphics.Color(0xFFE5EBF7)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            if (photo != null) androidx.compose.foundation.Image(photo!!.asImageBitmap(), "Profile photo", contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.CircleShape))
+                            else Icon(Icons.Filled.Person, null, modifier = Modifier.size(42.dp))
+                        }
+                        Column {
+                            Text(p.displayName.ifBlank { "Freelance Hub member" }, style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            if (p.country.isNotBlank()) Text(p.country, color = androidx.compose.ui.graphics.Color(0xFF65748B))
+                        }
+                    }
+                }
+            }
+            if (p.bio.isNotBlank()) ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { Text("About", style = MaterialTheme.typography.titleMedium); Text(p.bio) } }
+            if (p.capabilities.isNotBlank()) ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { Text("Capabilities", style = MaterialTheme.typography.titleMedium); Text(p.capabilities) } }
+            if (p.skills.isNotBlank()) ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { Text("Skills", style = MaterialTheme.typography.titleMedium); Text(p.skills) } }
+        }
     }
 }
 
@@ -7631,7 +8116,7 @@ private fun parsePresenceInstant(value: String): java.time.Instant? =
         .getOrNull()
 
 private fun formatPresenceStatus(presence: RemoteUserPresence?, nowElapsedRealtimeMs: Long): String {
-    if (presence == null) return "Checking status…"
+    if (presence == null) return "Offline"
     if (presence.isOnline) return "Online"
     val lastSeen = presence.lastSeenAt ?: return "Offline"
     val serverNow = presence.serverNowAt ?: return "Last seen time unavailable"
