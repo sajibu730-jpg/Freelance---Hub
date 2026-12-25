@@ -3798,6 +3798,8 @@ fun RemoteCommunicationScreen(
     var scrollToLatestRequested by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf("") }
     var showComposerEmojiPicker by remember { mutableStateOf(false) }
+    val emojiInputFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val emojiKeyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var confirmDeleteTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var showMessageLanguageDialog by remember { mutableStateOf(false) }
@@ -5087,14 +5089,18 @@ fun RemoteCommunicationScreen(
                                 filePickerLauncher.launch(arrayOf("*/*"))
                             }
                         ) { Text("📎") }
-                        TextButton(enabled = canReply, onClick = { showComposerEmojiPicker = !showComposerEmojiPicker }) {
+                        TextButton(enabled = canReply, onClick = {
+                            showComposerEmojiPicker = !showComposerEmojiPicker
+                            emojiInputFocusRequester.requestFocus()
+                            emojiKeyboardController?.show()
+                        }) {
                             Text("😊")
                         }
                         OutlinedTextField(
                             value = body, onValueChange = { if (canReply) body = it },
                             enabled = canReply,
                             placeholder = { Text(if (replyTarget == null) "Write a message…" else "Write a reply…") },
-                            minLines = 1, maxLines = 2, modifier = Modifier.weight(1f).heightIn(min = 42.dp, max = 64.dp),
+                            minLines = 1, maxLines = 2, modifier = Modifier.weight(1f).heightIn(min = 42.dp, max = 64.dp).focusRequester(emojiInputFocusRequester),
                             colors = OutlinedTextFieldDefaults.colors(
                                 unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                                 focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
