@@ -3930,36 +3930,41 @@ fun RemoteCommunicationScreen(
             .onSuccess { myUserId = it.id }
     }
 
-    // Only show call actions for the other participant on an active contract.
-    LaunchedEffect(selected?.id, selected?.jobId, selected?.participantId, myUserId, marketplaceRepo) {
+    // Resolve the contract and call history concurrently when a conversation opens.
+    // This avoids waiting for the contract request before even starting call-history loading.
+    LaunchedEffect(selected?.id, selected?.jobId, selected?.participantId, myUserId, marketplaceRepo, callRepo) {
         selectedContract = null
+        callSessions = emptyList()
         val conversation = selected ?: return@LaunchedEffect
         if (conversation.jobId.isBlank() || myUserId.isBlank()) return@LaunchedEffect
         val marketplace = marketplaceRepo ?: return@LaunchedEffect
-        runCatching {
-            withContext(Dispatchers.IO) { marketplace.getContractForJob(conversation.jobId) }
-        }.onSuccess { contract ->
-            selectedContract = contract?.takeIf {
-                (it.clientId == myUserId || it.freelancerId == myUserId) &&
-                    (it.clientId == conversation.participantId || it.freelancerId == conversation.participantId)
-            }
-        }.onFailure { selectedContract = null }
-    }
-
-    // Render call sessions as timeline events for both participants.
-    LaunchedEffect(selectedContract?.id, myUserId, callRepo) {
-        val contractId = selectedContract?.id ?: return@LaunchedEffect
-        val userId = myUserId.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val calls = callRepo ?: return@LaunchedEffect
+        val userId = myUserId
+        val contractDeferred = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext()).async(Dispatchers.IO) {
+            marketplace.getContractForJob(conversation.jobId)
+        }
+        val historyDeferred = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext()).async(Dispatchers.IO) {
+            calls.listCallHistory(userId, 50)
+        }
+        val contract = runCatching { contractDeferred.await() }.getOrNull()?.takeIf {
+            (it.clientId == userId || it.freelancerId == userId) &&
+                (it.clientId == conversation.participantId || it.freelancerId == conversation.participantId)
+        }
+        selectedContract = contract
+        val loadHistory = {
+            runCatching { historyDeferred.await() }
+                .onSuccess { history ->
+                    val refreshedCalls = if (contract != null) history.filter { it.contractId == contract.id }.sortedBy { it.createdAt } else emptyList()
+                    if (refreshedCalls.lastOrNull()?.id != callSessions.lastOrNull()?.id) scrollToLatestRequested = true
+                    callSessions = refreshedCalls
+                }
+        }
+        loadHistory()
         while (true) {
             runCatching { withContext(Dispatchers.IO) { calls.listCallHistory(userId, 50) } }
                 .onSuccess { history ->
-                    val refreshedCalls = history.filter { it.contractId == contractId }.sortedBy { it.createdAt }
-                    // A call event can arrive after the message list's initial scroll.
-                    // Request the latest timeline position when a new call is added.
-                    if (refreshedCalls.lastOrNull()?.id != callSessions.lastOrNull()?.id) {
-                        scrollToLatestRequested = true
-                    }
+                    val refreshedCalls = if (contract != null) history.filter { it.contractId == contract.id }.sortedBy { it.createdAt } else emptyList()
+                    if (refreshedCalls.lastOrNull()?.id != callSessions.lastOrNull()?.id) scrollToLatestRequested = true
                     callSessions = refreshedCalls
                 }
             delay(5_000L)
