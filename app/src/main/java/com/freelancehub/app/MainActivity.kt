@@ -4784,18 +4784,22 @@ fun RemoteCommunicationScreen(
         } else {
             val conversation = selected!!
             val messageListState = remember(conversation.id) { androidx.compose.foundation.lazy.LazyListState(0, 0) }
-            LaunchedEffect(messages.size, callSessions.size, scrollToLatestRequested) {
-                // Wait for the reverse-layout timeline to publish its first
-                // non-empty layout. A fixed frame timeout can expire before
-                // LazyColumn is measured, leaving the latest-scroll request stale.
-                if (scrollToLatestRequested && messages.isNotEmpty()) {
-                    val laidOutItemCount = androidx.compose.runtime.snapshotFlow {
+            LaunchedEffect(
+                conversation.id,
+                timelineEntries.size,
+                timelineEntries.firstOrNull()?.message?.id ?: timelineEntries.firstOrNull()?.call?.id,
+                scrollToLatestRequested
+            ) {
+                // In reverseLayout, index 0 is the newest item. Wait until the
+                // LazyColumn has measured the complete current timeline, not
+                // merely any older non-empty layout left from the previous data.
+                if (scrollToLatestRequested && timelineEntries.isNotEmpty()) {
+                    val expectedItemCount = timelineEntries.size
+                    androidx.compose.runtime.snapshotFlow {
                         messageListState.layoutInfo.totalItemsCount
-                    }.first { it > 0 }
-                    if (laidOutItemCount > 0) {
-                        messageListState.scrollToItem(0)
-                        scrollToLatestRequested = false
-                    }
+                    }.first { it >= expectedItemCount }
+                    messageListState.scrollToItem(0)
+                    scrollToLatestRequested = false
                 }
             }
             val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
