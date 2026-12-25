@@ -5188,7 +5188,9 @@ fun RemoteCommunicationScreen(
                     }
                 }
             }, confirmButton = { TextButton(onClick = { showFilesLinks = false }) { Text("Close") } })
-    }     confirmDeleteTarget?.let { target ->
+    }
+
+     confirmDeleteTarget?.let { target ->
          AlertDialog(
              onDismissRequest = { if (!messageActionBusy) confirmDeleteTarget = null },
              title = { Text("Delete message?") },
