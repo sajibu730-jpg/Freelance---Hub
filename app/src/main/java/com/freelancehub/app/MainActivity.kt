@@ -4582,13 +4582,9 @@ fun RemoteCommunicationScreen(
                             color = if (mine) androidx.compose.ui.graphics.Color(0xFF246BFD) else androidx.compose.ui.graphics.Color(0xFFEAF0F8),
                             modifier = Modifier.widthIn(max = 280.dp).wrapContentWidth().combinedClickable(
                                 onClick = {
-                                    if (showTime) {
-                                        // The first message / 30-minute break timestamp remains visible.
-                                        timeVisibleForMessageId = null
-                                    } else {
-                                        timeVisibleForMessageId =
-                                            if (timeVisibleForMessageId == message.id) null else message.id
-                                    }
+                                    // A normal tap opens this message's actions, including its emoji reactions.
+                                    // Keep timestamp visibility available through the message time label.
+                                    messageActionTarget = message
                                 },
                                 onLongClick = { if (!message.deleted) messageActionTarget = message }
                             )
