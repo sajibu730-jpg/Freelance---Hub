@@ -4330,6 +4330,7 @@ fun RemoteCommunicationScreen(
                         conversation.participantName.contains(normalizedSearch, ignoreCase = true) ||
                             conversation.lastMessage.contains(normalizedSearch, ignoreCase = true)
                     }).sortedWith(compareByDescending<RemoteConversation> { inboxPreferences[it.id]?.first == true }
+                        .thenByDescending { it.lastMessageAt }
                         .thenByDescending { it.unreadCount })
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -4388,30 +4389,12 @@ fun RemoteCommunicationScreen(
                                                 bitmap = inboxPhoto.asImageBitmap(), contentDescription = "Profile photo",
                                                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                                 modifier = Modifier.size(54.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                                    .clickable {
-                                                        onOpenParticipantProfile?.invoke(
-                                                            conversation.participantId,
-                                                            if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
-                                                            conversation.participantName,
-                                                            inboxPhoto,
-                                                            conversation.id,
-                                                            null
-                                                        )
-                                                    }
+                                                    .clickable { selected = conversation; error = "" }
                                             )
                                         } else {
                                             Surface(shape = androidx.compose.foundation.shape.CircleShape,
                                                 color = androidx.compose.ui.graphics.Color(0xFFE7EEFA),
-                                                modifier = Modifier.size(54.dp).clickable {
-                                                    onOpenParticipantProfile?.invoke(
-                                                        conversation.participantId,
-                                                        if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
-                                                        conversation.participantName,
-                                                        null,
-                                                        conversation.id,
-                                                        null
-                                                    )
-                                                }) {
+                                                modifier = Modifier.size(54.dp).clickable { selected = conversation; error = "" }) {
                                                 Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
                                                     Text((resolvedParticipantNames[conversation.participantId] ?: conversation.participantName.takeUnless { it.matches(Regex("(?i)^[0-9a-f-]{36}$")) }).orEmpty().firstOrNull()?.uppercase() ?: "M",
                                                         color = navy, style = MaterialTheme.typography.titleLarge,
@@ -4429,16 +4412,7 @@ fun RemoteCommunicationScreen(
                                     Column(Modifier.weight(1f)) {
                                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                             Text(resolvedParticipantNames[conversation.participantId] ?: conversation.participantName.takeUnless { it.matches(Regex("(?i)^[0-9a-f-]{36}$")) }?.ifBlank { "Freelance Hub member" } ?: "Freelance Hub member",
-                                                modifier = Modifier.weight(1f).clickable {
-                                                    onOpenParticipantProfile?.invoke(
-                                                        conversation.participantId,
-                                                        if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
-                                                        conversation.participantName,
-                                                        inboxPhoto,
-                                                        conversation.id,
-                                                        null
-                                                    )
-                                                }, maxLines = 1,
+                                                modifier = Modifier.weight(1f).clickable { selected = conversation; error = "" }, maxLines = 1,
                                                 color = navy, style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = if (conversation.unreadCount > 0 || isManuallyUnread)
                                                     androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.SemiBold)
