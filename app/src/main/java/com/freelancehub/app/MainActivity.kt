@@ -3892,6 +3892,22 @@ fun RemoteCommunicationScreen(
             }
     }
 
+    // Keep the inbox list current while it is visible; never refresh it over an open chat.
+    LaunchedEffect(selected?.id, repo) {
+        if (selected != null) return@LaunchedEffect
+        val remote = repo ?: return@LaunchedEffect
+        while (true) {
+            delay(5_000L)
+            runCatching { withContext(Dispatchers.IO) { remote.listConversations() } }
+                .onSuccess { conversations = it }
+                .onFailure {
+                    if (it !is kotlinx.coroutines.CancellationException && conversations.isEmpty()) {
+                        error = it.message ?: "Unable to refresh conversations."
+                    }
+                }
+        }
+    }
+
     // Resolve missing/UUID participant labels through the existing public-profile RPC.
     // Only fetch rows whose RPC label is unusable; do not expose account IDs in the UI.
     LaunchedEffect(conversations, accountRepo) {
@@ -3990,7 +4006,10 @@ fun RemoteCommunicationScreen(
         var firstLoad = true
         while (true) {
             runCatching {
-                withContext(Dispatchers.IO) { remote.listMessages(conversation.id) }
+                withContext(Dispatchers.IO) {
+                    if (firstLoad) remote.listMessages(conversation.id)
+                    else remote.listRecentMessages(conversation.id)
+                }
             }.onSuccess { loaded ->
                 // Merge server refreshes with messages already accepted from the send response.
                 // This prevents a slower/stale polling response from erasing a just-sent message.
@@ -4010,7 +4029,7 @@ fun RemoteCommunicationScreen(
                     runCatching {
                         withContext(Dispatchers.IO) {
                             remote.markConversationMessagesRead(conversation.id)
-                            remote.listMessages(conversation.id)
+                            remote.listRecentMessages(conversation.id)
                         }
                     }.onSuccess { refreshed ->
                         messages = refreshed
@@ -4790,8 +4809,6 @@ fun RemoteCommunicationScreen(
                                 sending = true
                                 error = ""
                                 val replyId = replyTarget?.id
-                                body = ""
-                                replyTarget = null
                                 scope.launch {
                                     runCatching {
                                         val englishText = withContext(Dispatchers.Default) {
@@ -4799,6 +4816,12 @@ fun RemoteCommunicationScreen(
                                         }
                                         withContext(Dispatchers.IO) { repo.sendMessage(conversation.id, englishText, replyId) }
                                     }.onSuccess { sent ->
+                                        // Clear only the exact text/reply that was sent. If the user edited
+                                        // the composer while the request was running, preserve that newer draft.
+                                        if (body.trim() == text && replyTarget?.id == replyId) {
+                                            body = ""
+                                            replyTarget = null
+                                        }
                                         // The POST response already contains the persisted server row.
                                         // Update the UI immediately; history is reloaded when the chat is reopened.
                                         messages = messages + sent
