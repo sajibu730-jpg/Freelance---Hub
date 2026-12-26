@@ -2048,7 +2048,7 @@ if (showExitDialog) {
 }
 
 Scaffold(bottomBar={
-    if (!keyboardVisible && !(tab == 3 && conversationOpen)) NavigationBar(
+    if (!keyboardVisible && publicProfileTarget == null && !(tab == 3 && conversationOpen)) NavigationBar(
     containerColor = androidx.compose.ui.graphics.Color.White,
     contentColor = androidx.compose.ui.graphics.Color(0xFF243B64),
     tonalElevation = 8.dp
@@ -3855,7 +3855,7 @@ fun RemoteCommunicationScreen(
 
     // Render call sessions as timeline events for both participants.
     LaunchedEffect(selected?.id, myUserId, callRepo) {
-        val conversationId = selected?.id ?: return@LaunchedEffect
+        if (selected == null) return@LaunchedEffect
         val userId = myUserId.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val calls = callRepo ?: return@LaunchedEffect
         callSessions = emptyList()
@@ -4379,7 +4379,17 @@ fun RemoteCommunicationScreen(
                                             )
                                         } else {
                                             Surface(shape = androidx.compose.foundation.shape.CircleShape,
-                                                color = androidx.compose.ui.graphics.Color(0xFFE7EEFA), modifier = Modifier.size(54.dp)) {
+                                                color = androidx.compose.ui.graphics.Color(0xFFE7EEFA),
+                                                modifier = Modifier.size(54.dp).clickable {
+                                                    onOpenParticipantProfile?.invoke(
+                                                        conversation.participantId,
+                                                        if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
+                                                        conversation.participantName,
+                                                        null,
+                                                        conversation.id,
+                                                        null
+                                                    )
+                                                }) {
                                                 Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
                                                     Text((resolvedParticipantNames[conversation.participantId] ?: conversation.participantName.takeUnless { it.matches(Regex("(?i)^[0-9a-f-]{36}$")) }).orEmpty().firstOrNull()?.uppercase() ?: "M",
                                                         color = navy, style = MaterialTheme.typography.titleLarge,
