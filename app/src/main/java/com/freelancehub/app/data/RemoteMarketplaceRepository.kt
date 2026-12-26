@@ -229,6 +229,30 @@ fun listJobs(limit: Int = 20, cursor: String? = null): List<RemoteJob> {
         return contracts
     }
 
+    fun getPublicClientWorkHistory(clientId: String): List<RemoteClientWorkHistoryItem> {
+        require(clientId.matches(Regex("^[0-9a-fA-F-]{36}$")))
+        val payload = JSONObject().put("p_client_id", clientId)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        val rows = JSONArray(String(
+            client.readJsonResponse(
+                client.openJsonPost(
+                    "/rest/v1/rpc/get_public_client_work_history",
+                    payload,
+                    accessTokenProvider(),
+                    SecureApiClient.newIdempotencyKey()
+                )
+            ),
+            StandardCharsets.UTF_8
+        ))
+        return (0 until rows.length()).map { index ->
+            val item = rows.getJSONObject(index)
+            RemoteClientWorkHistoryItem(
+                title = item.optString("title").ifBlank { "Freelance project" },
+                status = item.optString("status").ifBlank { "active" }
+            )
+        }
+    }
+
     fun listFreelancerReviews(freelancerId: String, limit: Int = 20): List<RemoteFreelancerReview> {
         require(freelancerId.matches(Regex("^[0-9a-fA-F-]{36}$")))
         require(limit in 1..50)
@@ -436,6 +460,12 @@ data class RemoteContract(
     val id: String, val jobId: String, val proposalId: String, val clientId: String, val freelancerId: String,
     val agreedBudgetMinor: Long, val currency: String, val status: String
 )
+
+data class RemoteClientWorkHistoryItem(
+    val title: String,
+    val status: String
+)
+
 
 data class RemoteClientProposal(
     val id:String,
