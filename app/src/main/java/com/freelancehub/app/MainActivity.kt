@@ -1920,6 +1920,10 @@ Surface(
     var activityVersion by remember{mutableStateOf(0)}
     var showExitDialog by remember { mutableStateOf(false) }
     var conversationOpen by remember { mutableStateOf(false) }
+    var publicProfileTarget by remember { mutableStateOf<Triple<String, UserRole, String>?>(null) }
+    var profileConversationId by remember { mutableStateOf<String?>(null) }
+    var profileReturnConversationId by remember { mutableStateOf<String?>(null) }
+    var initialConversationId by remember { mutableStateOf<String?>(null) }
 
     // Seed the profile screen from private local cache before any network work.
     remember(repo) {
@@ -1997,6 +2001,11 @@ Surface(
 
 BackHandler {
     when {
+        publicProfileTarget != null -> {
+            publicProfileTarget = null
+            initialConversationId = profileReturnConversationId
+            profileReturnConversationId = null
+        }
         showExitDialog -> showExitDialog = false
         showPostJob -> showPostJob = false
         showWorkChecker -> showWorkChecker = false
@@ -2086,6 +2095,7 @@ Scaffold(bottomBar={
 }) { p ->
         
         val pageBackground = when {
+            publicProfileTarget != null -> androidx.compose.ui.graphics.Color(0xFFF3F6FC)
             showPostJob -> androidx.compose.ui.graphics.Color(0xFFF0F6FF)
             showWorkChecker -> androidx.compose.ui.graphics.Color(0xFFEAF8F2)
             showProjectAnalysis -> androidx.compose.ui.graphics.Color(0xFFF2EEFF)
@@ -2105,6 +2115,38 @@ Scaffold(bottomBar={
                 .background(pageBackground)
         ) { when {
 
+            publicProfileTarget != null -> {
+                val target = publicProfileTarget!!
+                if (target.second == UserRole.CLIENT) {
+                    RemotePublicClientProfileScreen(
+                        clientId = target.first,
+                        account = remoteAccount,
+                        marketplace = remoteMarketplace,
+                        conversationId = profileConversationId,
+                        back = {
+                            publicProfileTarget = null
+                            initialConversationId = profileReturnConversationId
+                            profileReturnConversationId = null
+                        },
+                        openMessages = { conversationId ->
+                            publicProfileTarget = null
+                            initialConversationId = conversationId
+                            profileReturnConversationId = null
+                            tab = 3
+                        }
+                    )
+                } else {
+                    RemotePublicFreelancerProfileScreen(
+                        freelancerId = target.first,
+                        account = remoteAccount,
+                        back = {
+                            publicProfileTarget = null
+                            initialConversationId = profileReturnConversationId
+                            profileReturnConversationId = null
+                        }
+                    )
+                }
+            }
             showPostJob->RemotePostJobScreen(role,remoteMarketplace,{showPostJob=false}){activityVersion++;showPostJob=false}
             showWorkChecker->WorkCheckerScreen({showWorkChecker=false})
             showProjectAnalysis->ProjectAnalysisScreen({showProjectAnalysis=false})
@@ -2115,7 +2157,19 @@ Scaffold(bottomBar={
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
-            tab==3->RemoteCommunicationScreen(role = role, onConversationOpenChange = { conversationOpen = it })
+            tab==3->RemoteCommunicationScreen(
+                role = role,
+                initialConversationId = initialConversationId,
+                onConversationOpenChange = {
+                    conversationOpen = it
+                    if (it) initialConversationId = null
+                },
+                onOpenParticipantProfile = { participantId, participantRole, participantName, _, conversationId, returnConversationId ->
+                    publicProfileTarget = Triple(participantId, participantRole, participantName)
+                    profileConversationId = conversationId
+                    profileReturnConversationId = returnConversationId
+                }
+            )
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }
         if (!hasValidatedInternet) {
@@ -3584,9 +3638,11 @@ fun RemoteCommunicationScreen(
     initialConversationId: String? = null,
     onBack: (() -> Unit)? = null,
     onConversationOpenChange: ((Boolean) -> Unit)? = null,
-    onOpenParticipantProfile: ((String, UserRole, String, android.graphics.Bitmap?) -> Unit)? = null
+    onOpenParticipantProfile: ((String, UserRole, String, android.graphics.Bitmap?, String, String?) -> Unit)? = null
 ){
     val context = LocalContext.current
+    val composerFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val config = remember { RuntimeBackendConfig.current() }
     val tokenStore = remember { TokenStore(context.applicationContext) }
     val repo = remember(config) {
@@ -3667,7 +3723,6 @@ fun RemoteCommunicationScreen(
     var clientFirstMessageCheckComplete by remember { mutableStateOf(role != UserRole.FREELANCER) }
     var scrollToLatestRequested by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf("") }
-    var showComposerEmojiPicker by remember { mutableStateOf(false) }
     var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var showMessageLanguageDialog by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<RemoteMessage?>(null) }
@@ -3798,13 +3853,14 @@ fun RemoteCommunicationScreen(
     }
 
     // Render call sessions as timeline events for both participants.
-    LaunchedEffect(selectedContract?.id, myUserId, callRepo) {
-        val contractId = selectedContract?.id ?: return@LaunchedEffect
+    LaunchedEffect(selected?.id, myUserId, callRepo) {
+        val conversationId = selected?.id ?: return@LaunchedEffect
         val userId = myUserId.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val calls = callRepo ?: return@LaunchedEffect
+        callSessions = emptyList()
         while (true) {
             runCatching { withContext(Dispatchers.IO) { calls.listCallHistory(userId, 50) } }
-                .onSuccess { history -> callSessions = history.filter { it.contractId == contractId }.sortedBy { it.createdAt } }
+                .onSuccess { history -> callSessions = history.sortedBy { it.createdAt } }
             delay(5_000L)
         }
     }
@@ -4003,7 +4059,6 @@ fun RemoteCommunicationScreen(
                         messages = emptyList()
                         body = ""
                         replyTarget = null
-                        showComposerEmojiPicker = false
                     }
                 }) { Text("‹", color = androidx.compose.ui.graphics.Color(0xFF246BFD), fontSize = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
                 Spacer(Modifier.width(6.dp))
@@ -4011,14 +4066,24 @@ fun RemoteCommunicationScreen(
                     androidx.compose.foundation.Image(
                         bitmap = participantPhoto!!.asImageBitmap(),
                         contentDescription = "Profile photo",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                            .clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }
+                            .clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto, conversationHeader.id, conversationHeader.id) }
                     )
                 } else {
                     Surface(
                         shape = androidx.compose.foundation.shape.CircleShape,
                         color = androidx.compose.ui.graphics.Color(0xFFE3EAF5),
-                        modifier = Modifier.size(42.dp)
+                        modifier = Modifier.size(42.dp).clickable {
+                            onOpenParticipantProfile?.invoke(
+                                conversationHeader.participantId,
+                                if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
+                                conversationHeader.participantName,
+                                participantPhoto,
+                                conversationHeader.id,
+                                conversationHeader.id
+                            )
+                        }
                     ) {
                         Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
                             Text(conversationHeader.participantName.firstOrNull()?.uppercase() ?: "U")
@@ -4026,7 +4091,16 @@ fun RemoteCommunicationScreen(
                     }
                 }
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f).clickable { onOpenParticipantProfile?.invoke(conversationHeader.participantId, if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT, conversationHeader.participantName, participantPhoto) }) {
+                Column(Modifier.weight(1f).clickable {
+                    onOpenParticipantProfile?.invoke(
+                        conversationHeader.participantId,
+                        if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
+                        conversationHeader.participantName,
+                        participantPhoto,
+                        conversationHeader.id,
+                        conversationHeader.id
+                    )
+                }) {
                     Text(
                         participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
                             ?: resolvedParticipantNames[conversationHeader.participantId]
@@ -4289,7 +4363,18 @@ fun RemoteCommunicationScreen(
                                         if (inboxPhoto != null) {
                                             androidx.compose.foundation.Image(
                                                 bitmap = inboxPhoto.asImageBitmap(), contentDescription = "Profile photo",
+                                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                                 modifier = Modifier.size(54.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                                    .clickable {
+                                                        onOpenParticipantProfile?.invoke(
+                                                            conversation.participantId,
+                                                            if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
+                                                            conversation.participantName,
+                                                            inboxPhoto,
+                                                            conversation.id,
+                                                            null
+                                                        )
+                                                    }
                                             )
                                         } else {
                                             Surface(shape = androidx.compose.foundation.shape.CircleShape,
@@ -4311,7 +4396,16 @@ fun RemoteCommunicationScreen(
                                     Column(Modifier.weight(1f)) {
                                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                             Text(resolvedParticipantNames[conversation.participantId] ?: conversation.participantName.takeUnless { it.matches(Regex("(?i)^[0-9a-f-]{36}$")) }?.ifBlank { "Freelance Hub member" } ?: "Freelance Hub member",
-                                                modifier = Modifier.weight(1f), maxLines = 1,
+                                                modifier = Modifier.weight(1f).clickable {
+                                                    onOpenParticipantProfile?.invoke(
+                                                        conversation.participantId,
+                                                        if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
+                                                        conversation.participantName,
+                                                        inboxPhoto,
+                                                        conversation.id,
+                                                        null
+                                                    )
+                                                }, maxLines = 1,
                                                 color = navy, style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = if (conversation.unreadCount > 0 || isManuallyUnread)
                                                     androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.SemiBold)
@@ -4409,18 +4503,18 @@ fun RemoteCommunicationScreen(
         } else {
             val conversation = selected!!
             val messageListState = remember(conversation.id) { androidx.compose.foundation.lazy.LazyListState(0, 0) }
-            LaunchedEffect(messages.size, callSessions.size, scrollToLatestRequested) {
-                val timelineSize = messages.size + callSessions.size
+            LaunchedEffect(messages.size, callSessions.size, selectedContract?.id, scrollToLatestRequested) {
+                val timelineSize = messages.size + callSessions.count { it.contractId == selectedContract?.id }
                 if (scrollToLatestRequested && timelineSize > 0) {
                     messageListState.scrollToItem(0)
                     scrollToLatestRequested = false
                 }
             }
             val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
-            val timelineEntries = remember(messages, callSessions) {
+            val timelineEntries = remember(messages, callSessions, selectedContract?.id) {
                 (messages.map { message ->
                     ChatTimelineEntry(timelineTimestamp(message.createdAt), message = message)
-                } + callSessions.map { call ->
+                } + callSessions.filter { it.contractId == selectedContract?.id }.map { call ->
                     ChatTimelineEntry(timelineTimestamp(call.createdAt), call = call)
                 }).sortedWith(compareBy<ChatTimelineEntry> { it.sortTime }.thenBy {
                     it.message?.id ?: it.call?.id.orEmpty()
@@ -4643,21 +4737,6 @@ fun RemoteCommunicationScreen(
                         TextButton(onClick = { replyTarget = null }) { Text("Cancel") }
                     }
                 }
-                if (showComposerEmojiPicker) {
-                    val composerEmojis = listOf(
-                        "😀","😂","😊","😍","🥰","😘","😉","😎","🤔","😢","😭","😡",
-                        "👍","👎","👏","🙌","🙏","🤝","💪","👋","👌","🫶","❤️","💙",
-                        "💚","💜","💯","🔥","✨","⭐","🎉","🚀","💡","✅","❌","🌹"
-                    )
-                    androidx.compose.foundation.lazy.LazyRow(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        items(composerEmojis) { emoji ->
-                            TextButton(onClick = { body += emoji }) { Text(emoji) }
-                        }
-                    }
-                }
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
@@ -4673,14 +4752,20 @@ fun RemoteCommunicationScreen(
                                 filePickerLauncher.launch(arrayOf("*/*"))
                             }
                         ) { Text("📎") }
-                        TextButton(enabled = canReply, onClick = { showComposerEmojiPicker = !showComposerEmojiPicker }) {
-                            Text("😊")
-                        }
+                        TextButton(
+                            enabled = canReply,
+                            onClick = {
+                                composerFocusRequester.requestFocus()
+                                keyboardController?.show()
+                            }
+                        ) { Text("😊") }
                         OutlinedTextField(
                             value = body, onValueChange = { if (canReply) body = it },
                             enabled = canReply,
                             placeholder = { Text(if (replyTarget == null) "Write a message…" else "Write a reply…") },
-                            minLines = 1, maxLines = 2, modifier = Modifier.weight(1f).heightIn(min = 42.dp, max = 64.dp),
+                            minLines = 1, maxLines = 2,
+                            modifier = Modifier.weight(1f).heightIn(min = 42.dp, max = 64.dp)
+                                .focusRequester(composerFocusRequester),
                             colors = OutlinedTextFieldDefaults.colors(
                                 unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                                 focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -4696,7 +4781,6 @@ fun RemoteCommunicationScreen(
                                 val replyId = replyTarget?.id
                                 body = ""
                                 replyTarget = null
-                                showComposerEmojiPicker = false
                                 scope.launch {
                                     runCatching {
                                         val englishText = withContext(Dispatchers.Default) {
