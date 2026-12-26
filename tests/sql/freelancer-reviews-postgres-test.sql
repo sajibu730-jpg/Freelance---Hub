@@ -319,6 +319,13 @@ begin
     if sqlerrm = 'unauthenticated public reviews RPC unexpectedly succeeded' then raise; end if;
     if sqlerrm <> 'AUTHENTICATION_REQUIRED' then raise; end if;
   end;
+  begin
+    perform public.get_public_client_work_history('10000000-0000-0000-0000-000000000001');
+    raise exception 'unauthenticated public client work history RPC unexpectedly succeeded';
+  exception when others then
+    if sqlerrm = 'unauthenticated public client work history RPC unexpectedly succeeded' then raise; end if;
+    if sqlerrm <> 'AUTHENTICATION_REQUIRED' then raise; end if;
+  end;
 
   begin
     perform public.get_my_freelancer_review('a0000000-0000-0000-0000-000000000001');
@@ -460,9 +467,28 @@ $other_client_history$;
 
 reset role;
 do $client_history_privileges$
+declare
+  public_wrapper_definer boolean;
+  private_helper_definer boolean;
 begin
   if has_function_privilege('anon', 'public.get_public_client_work_history(uuid)', 'EXECUTE') then
     raise exception 'anon can execute public client work history RPC';
+  end if;
+  if has_function_privilege('anon', 'freelance_hub_private.get_public_client_work_history(uuid)', 'EXECUTE') then
+    raise exception 'anon can execute private client work history helper';
+  end if;
+  if not has_function_privilege('authenticated', 'freelance_hub_private.get_public_client_work_history(uuid)', 'EXECUTE') then
+    raise exception 'authenticated cannot execute private client work history helper';
+  end if;
+  select prosecdef into public_wrapper_definer
+    from pg_proc where oid = 'public.get_public_client_work_history(uuid)'::regprocedure;
+  select prosecdef into private_helper_definer
+    from pg_proc where oid = 'freelance_hub_private.get_public_client_work_history(uuid)'::regprocedure;
+  if coalesce(public_wrapper_definer, true) then
+    raise exception 'public client work history wrapper must be SECURITY INVOKER';
+  end if;
+  if not coalesce(private_helper_definer, false) then
+    raise exception 'private client work history helper must be SECURITY DEFINER';
   end if;
 end
 $client_history_privileges$;
