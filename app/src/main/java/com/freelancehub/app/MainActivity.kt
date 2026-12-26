@@ -1923,7 +1923,7 @@ Surface(
     var activityVersion by remember{mutableStateOf(0)}
     var showExitDialog by remember { mutableStateOf(false) }
     var conversationOpen by remember { mutableStateOf(false) }
-    var chatProfileTarget by remember { mutableStateOf<Pair<String, UserRole>?>(null) }
+    var chatProfileTarget by remember { mutableStateOf<Triple<String, UserRole, android.graphics.Bitmap?>?>(null) }
 
     // Seed the profile screen from private local cache before any network work.
     remember(repo) {
@@ -2110,7 +2110,7 @@ Scaffold(bottomBar={
                 .background(pageBackground)
         ) { when {
 
-            chatProfileTarget != null -> RemotePublicProfileScreen(chatProfileTarget!!.first, remoteAccount) { chatProfileTarget = null }
+            chatProfileTarget != null -> RemotePublicProfileScreen(chatProfileTarget!!.first, chatProfileTarget!!.second, chatProfileTarget!!.third, remoteAccount, remoteMarketplace) { chatProfileTarget = null }
             showPostJob->RemotePostJobScreen(role,remoteMarketplace,{showPostJob=false}){activityVersion++;showPostJob=false}
             showWorkChecker->WorkCheckerScreen({showWorkChecker=false})
             showProjectAnalysis->ProjectAnalysisScreen({showProjectAnalysis=false})
@@ -2121,7 +2121,7 @@ Scaffold(bottomBar={
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
             tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
-            tab==3->RemoteCommunicationScreen(role = role, onConversationOpenChange = { conversationOpen = it }, onOpenParticipantProfile = { id, targetRole, _, _ -> chatProfileTarget = id to targetRole; conversationOpen = false })
+            tab==3->RemoteCommunicationScreen(role = role, onConversationOpenChange = { conversationOpen = it }, onOpenParticipantProfile = { id, targetRole, _, photo -> chatProfileTarget = Triple(id, targetRole, photo); conversationOpen = false })
             else->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{showSettings=true},{logout()},cacheRepo=repo)
         }
         if (!hasValidatedInternet) {
@@ -3951,17 +3951,22 @@ fun RemoteCommunicationScreen(
         val historyDeferred = async(Dispatchers.IO) {
             calls.listCallHistory(userId, 50)
         }
+        // Show this conversation's call cards as soon as call history arrives;
+        // do not hold them behind the slower contract lookup.
+        runCatching { historyDeferred.await() }
+            .onSuccess { history ->
+                val refreshedCalls = history.filter {
+                    (it.callerId == userId && it.recipientId == conversation.participantId) ||
+                        (it.recipientId == userId && it.callerId == conversation.participantId)
+                }.sortedBy { it.createdAt }
+                if (refreshedCalls.lastOrNull()?.id != callSessions.lastOrNull()?.id) scrollToLatestRequested = true
+                callSessions = refreshedCalls
+            }
         val contract = runCatching { contractDeferred.await() }.getOrNull()?.takeIf {
             (it.clientId == userId || it.freelancerId == userId) &&
                 (it.clientId == conversation.participantId || it.freelancerId == conversation.participantId)
         }
         selectedContract = contract
-        runCatching { historyDeferred.await() }
-            .onSuccess { history ->
-                val refreshedCalls = if (contract != null) history.filter { it.contractId == contract.id }.sortedBy { it.createdAt } else emptyList()
-                if (refreshedCalls.lastOrNull()?.id != callSessions.lastOrNull()?.id) scrollToLatestRequested = true
-                callSessions = refreshedCalls
-            }
         while (true) {
             runCatching { withContext(Dispatchers.IO) { calls.listCallHistory(userId, 50) } }
                 .onSuccess { history ->
@@ -4675,20 +4680,23 @@ fun RemoteCommunicationScreen(
                                 ) {
                                     Box {
                                         if (inboxPhoto != null) {
-                                            androidx.compose.foundation.Image(
-                                                 bitmap = inboxPhoto.asImageBitmap(),
-                                                 contentDescription = "Open profile",
-                                                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                                 modifier = Modifier.size(54.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                                     .clickable {
-                                                         onOpenParticipantProfile?.invoke(
-                                                             conversation.participantId,
-                                                             if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
-                                                             resolvedParticipantNames[conversation.participantId] ?: conversation.participantName,
-                                                             inboxPhoto
-                                                         )
-                                                     }
-                                             )
+                                            Box(Modifier.size(54.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                                .background(androidx.compose.ui.graphics.Color(0xFFE7EEFA))
+                                                .clickable {
+                                                    onOpenParticipantProfile?.invoke(
+                                                        conversation.participantId,
+                                                        if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
+                                                        resolvedParticipantNames[conversation.participantId] ?: conversation.participantName,
+                                                        inboxPhoto
+                                                    )
+                                                }) {
+                                                androidx.compose.foundation.Image(
+                                                    bitmap = inboxPhoto.asImageBitmap(),
+                                                    contentDescription = "Open profile",
+                                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.CircleShape)
+                                                )
+                                            }
                                         } else {
                                             Surface(shape = androidx.compose.foundation.shape.CircleShape,
                                                  color = androidx.compose.ui.graphics.Color(0xFFE7EEFA),
