@@ -37,8 +37,14 @@ create table public.profiles (
   mobile_number text
 );
 
+create table public.jobs (
+  id uuid primary key,
+  title text not null
+);
+
 create table public.contracts (
   id uuid primary key,
+  job_id uuid references public.jobs(id),
   client_id uuid not null references public.profiles(id),
   freelancer_id uuid not null references public.profiles(id),
   agreed_budget_minor bigint not null,
@@ -67,14 +73,21 @@ values
   ('20000000-0000-0000-0000-000000000002', 'Test Freelancer', 'UAE', 'Freelancer bio', 'Design', 'UI,UX', 'freelancer@example.test', '+971000000002'),
   ('30000000-0000-0000-0000-000000000003', 'Other Client', 'UAE', '', '', '', 'other@example.test', '+971000000003');
 
+insert into public.jobs (id, title) values
+  ('c0000000-0000-0000-0000-000000000001', 'Client one active project A'),
+  ('c0000000-0000-0000-0000-000000000002', 'Client one active project B'),
+  ('c0000000-0000-0000-0000-000000000003', 'Other client private project'),
+  ('c0000000-0000-0000-0000-000000000004', 'Client one cancelled project'),
+  ('c0000000-0000-0000-0000-000000000005', 'Client one disputed project');
+
 insert into public.contracts
-  (id, client_id, freelancer_id, agreed_budget_minor, currency, status)
+  (id, job_id, client_id, freelancer_id, agreed_budget_minor, currency, status)
 values
-  ('a0000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002', 125000, 'USD', 'active'),
-  ('a0000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002', 50000, 'USD', 'active'),
-  ('a0000000-0000-0000-0000-000000000003', '30000000-0000-0000-0000-000000000003', '20000000-0000-0000-0000-000000000002', 90000, 'EUR', 'active'),
-  ('a0000000-0000-0000-0000-000000000004', '10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002', 30000, 'USD', 'cancelled'),
-  ('a0000000-0000-0000-0000-000000000005', '10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002', 40000, 'USD', 'disputed');
+  ('a0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002', 125000, 'USD', 'active'),
+  ('a0000000-0000-0000-0000-000000000002', 'c0000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002', 50000, 'USD', 'active'),
+  ('a0000000-0000-0000-0000-000000000003', 'c0000000-0000-0000-0000-000000000003', '30000000-0000-0000-0000-000000000003', '20000000-0000-0000-0000-000000000002', 90000, 'EUR', 'active'),
+  ('a0000000-0000-0000-0000-000000000004', 'c0000000-0000-0000-0000-000000000004', '10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002', 30000, 'USD', 'cancelled'),
+  ('a0000000-0000-0000-0000-000000000005', 'c0000000-0000-0000-0000-000000000005', '10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002', 40000, 'USD', 'disputed');
 
 insert into public.work_submissions (id, contract_id, freelancer_id, status)
 values
@@ -405,3 +418,53 @@ end
 $security_surface$;
 
 select 'PASS: local PostgreSQL draft integration checks completed' as result;
+
+
+-- Public client work history returns only that client's active/completed project titles.
+\i supabase/migrations/20261226190000_add_public_client_work_history.sql
+
+set role authenticated;
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', false);
+do $client_history$
+declare payload jsonb;
+begin
+  payload := public.get_public_client_work_history('10000000-0000-0000-0000-000000000001');
+  if jsonb_array_length(payload) <> 2 then
+    raise exception 'client work history returned an incorrect number of active projects';
+  end if;
+  if payload::text like '%Other client private project%' then
+    raise exception 'client work history leaked another client project';
+  end if;
+  if payload::text like '%cancelled%' or payload::text like '%disputed%' then
+    raise exception 'client work history included cancelled or disputed contracts';
+  end if;
+  if payload->0 ? 'client_id' or payload->0 ? 'freelancer_id' or payload->0 ? 'contract_id' then
+    raise exception 'client work history leaked internal participant identifiers';
+  end if;
+end
+$client_history$;
+
+select set_config('request.jwt.claim.sub', '30000000-0000-0000-0000-000000000003', false);
+do $other_client_history$
+declare payload jsonb;
+begin
+  payload := public.get_public_client_work_history('10000000-0000-0000-0000-000000000001');
+  if jsonb_array_length(payload) <> 2 then
+    raise exception 'authenticated public profile visitor could not view public client history';
+  end if;
+  if payload::text like '%Other client private project%' then
+    raise exception 'another client's history included an unrelated client project';
+  end if;
+end
+$other_client_history$;
+
+reset role;
+do $client_history_privileges$
+begin
+  if has_function_privilege('anon', 'public.get_public_client_work_history(uuid)', 'EXECUTE') then
+    raise exception 'anon can execute public client work history RPC';
+  end if;
+end
+$client_history_privileges$;
+
+select 'PASS: public client work history privacy checks completed' as result;
