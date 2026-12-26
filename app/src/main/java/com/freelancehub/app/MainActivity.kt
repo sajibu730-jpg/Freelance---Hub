@@ -4018,8 +4018,15 @@ fun RemoteCommunicationScreen(
                 // This prevents a slower/stale polling response from erasing a just-sent message.
                 val mergedById = LinkedHashMap<String, RemoteMessage>()
                 messages.forEach { mergedById[it.id] = it }
-                loaded.forEach { mergedById[it.id] = it }
-                val refreshedTimeline = mergedById.values.sortedBy { it.createdAt }
+                loaded.forEach { incoming ->
+                    val previous = mergedById[incoming.id]
+                    mergedById[incoming.id] = if (previous == null) incoming else incoming.copy(
+                        reactions = (previous.reactions.keys + incoming.reactions.keys).associateWith { emoji ->
+                            maxOf(previous.reactions[emoji] ?: 0, incoming.reactions[emoji] ?: 0)
+                        }
+                    )
+                }
+                val refreshedTimeline = mergedById.values.sortedBy { timelineTimestamp(it.createdAt) }
                 val latestChanged = refreshedTimeline.lastOrNull()?.id != messages.lastOrNull()?.id
                 // reverseLayout with the newest entry at index 0 must open at the latest message.
                 // Request the initial position after the first server response is rendered.
@@ -4037,8 +4044,15 @@ fun RemoteCommunicationScreen(
                     }.onSuccess { refreshed ->
                         val mergedAfterRead = LinkedHashMap<String, RemoteMessage>()
                         messages.forEach { mergedAfterRead[it.id] = it }
-                        refreshed.forEach { mergedAfterRead[it.id] = it }
-                        messages = mergedAfterRead.values.sortedBy { it.createdAt }
+                        refreshed.forEach { incoming ->
+                            val previous = mergedAfterRead[incoming.id]
+                            mergedAfterRead[incoming.id] = if (previous == null) incoming else incoming.copy(
+                                reactions = (previous.reactions.keys + incoming.reactions.keys).associateWith { emoji ->
+                                    maxOf(previous.reactions[emoji] ?: 0, incoming.reactions[emoji] ?: 0)
+                                }
+                            )
+                        }
+                        messages = mergedAfterRead.values.sortedBy { timelineTimestamp(it.createdAt) }
                         runCatching { withContext(Dispatchers.IO) { remote.listConversations() } }
                             .onSuccess { conversations = it }
                     }.onFailure { error = it.message ?: "Unable to update message read status." }
@@ -4333,7 +4347,7 @@ fun RemoteCommunicationScreen(
                         conversation.participantName.contains(normalizedSearch, ignoreCase = true) ||
                             conversation.lastMessage.contains(normalizedSearch, ignoreCase = true)
                     }).sortedWith(compareByDescending<RemoteConversation> { inboxPreferences[it.id]?.first == true }
-                        .thenByDescending { it.lastMessageAt }
+                        .thenByDescending { timelineTimestamp(it.lastMessageAt) }
                         .thenByDescending { it.unreadCount })
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
