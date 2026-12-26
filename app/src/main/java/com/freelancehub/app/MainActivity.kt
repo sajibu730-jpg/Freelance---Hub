@@ -3813,7 +3813,10 @@ fun RemoteCommunicationScreen(
                     val sent = withContext(Dispatchers.IO) {
                         requireNotNull(repo).sendFileMessage(conversationId, file.first, file.second, file.third)
                     }
-                    messages = messages + sent
+                    val mergedSentMessages = LinkedHashMap<String, RemoteMessage>()
+                    messages.forEach { mergedSentMessages[it.id] = it }
+                    mergedSentMessages[sent.id] = sent
+                    messages = mergedSentMessages.values.sortedBy { it.createdAt }
                     scrollToLatestRequested = true
                     runCatching {
                         withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversationId) }
@@ -4801,7 +4804,10 @@ fun RemoteCommunicationScreen(
                                         }
                                         // The POST response already contains the persisted server row.
                                         // Update the UI immediately; history is reloaded when the chat is reopened.
-                                        messages = messages + sent
+                                        val mergedSentMessages = LinkedHashMap<String, RemoteMessage>()
+                                        messages.forEach { mergedSentMessages[it.id] = it }
+                                        mergedSentMessages[sent.id] = sent
+                                        messages = mergedSentMessages.values.sortedBy { it.createdAt }
                                         conversations = conversations.map { item ->
                                             if (item.id == conversation.id) item.copy(
                                                 lastMessage = sent.body,
