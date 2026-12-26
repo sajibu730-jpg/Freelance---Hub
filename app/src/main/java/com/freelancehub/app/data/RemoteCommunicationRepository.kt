@@ -174,7 +174,18 @@ class RemoteCommunicationRepository(
         return id
     }
 
-    fun listMessages(conversationId: String, limit: Int = 50, cursor: String? = null): List<RemoteMessage> {
+    fun listMessages(conversationId: String, limit: Int = 50, cursor: String? = null): List<RemoteMessage> =
+        fetchMessages(conversationId, limit, loadAll = true)
+
+    /** Fetches only the newest page for live polling; older loaded history remains in the UI. */
+    fun listRecentMessages(conversationId: String, limit: Int = 50): List<RemoteMessage> =
+        fetchMessages(conversationId, limit, loadAll = false)
+
+    private fun fetchMessages(
+        conversationId: String,
+        limit: Int,
+        loadAll: Boolean
+    ): List<RemoteMessage> {
         requireUuid(conversationId)
         require(limit in 1..50)
         val token = requireAccessToken()
@@ -191,7 +202,7 @@ class RemoteCommunicationRepository(
             for (index in 0 until rows.length()) {
                 newestFirst += parseMessage(rows.getJSONObject(index))
             }
-            if (rows.length() < limit) break
+            if (!loadAll || rows.length() < limit) break
             offset += rows.length()
         }
         return newestFirst.asReversed()
