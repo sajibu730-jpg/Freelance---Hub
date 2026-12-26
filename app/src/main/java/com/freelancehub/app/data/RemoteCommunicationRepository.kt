@@ -197,6 +197,26 @@ class RemoteCommunicationRepository(
         return newestFirst.asReversed()
     }
 
+    /**
+     * Fetch only the newest page for live chat refreshes. The UI merges this page
+     * with the already-loaded history so older messages remain available without
+     * downloading the entire conversation every few seconds.
+     */
+    fun listLatestMessages(conversationId: String, limit: Int = 50): List<RemoteMessage> {
+        requireUuid(conversationId)
+        require(limit in 1..50)
+        val token = requireAccessToken()
+        val path = "/rest/v1/messages?select=id,conversation_id,sender_id,body,read_at,created_at,edited_at,deleted_at,reply_to_message_id,message_reactions(emoji,user_id),message_attachments(id,file_name,mime_type,size_bytes,storage_path,created_at)" +
+            "&conversation_id=eq.$conversationId&order=created_at.desc,id.desc&limit=$limit"
+        val rows = JSONArray(String(
+            client.readJsonResponse(client.openGet(path, token)),
+            StandardCharsets.UTF_8
+        ))
+        return (0 until rows.length()).map { index ->
+            parseMessage(rows.getJSONObject(index))
+        }.asReversed()
+    }
+
     fun listConversationAttachments(conversationId: String): List<RemoteMessageAttachment> {
         requireUuid(conversationId)
         val token = requireAccessToken()

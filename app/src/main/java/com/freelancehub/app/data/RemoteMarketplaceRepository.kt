@@ -206,6 +206,20 @@ fun listJobs(limit: Int = 20, cursor: String? = null): List<RemoteJob> {
         return (0 until items.length()).map { parseContract(items.getJSONObject(it)) }
     }
 
+    fun listClientContracts(clientId: String): List<RemoteContract> {
+        require(clientId.matches(Regex("^[0-9a-fA-F-]{36}$")))
+        val path = "/rest/v1/contracts?select=id,job_id,proposal_id,client_id,freelancer_id,agreed_budget_minor,currency,status&client_id=eq.$clientId&order=id.desc&limit=100"
+        val rows = JSONArray(String(client.readJsonResponse(client.openGet(path, accessTokenProvider())), StandardCharsets.UTF_8))
+        return (0 until rows.length()).map { parseContract(rows.getJSONObject(it)) }
+    }
+
+    fun getPublicJob(jobId: String): RemoteJob? {
+        require(jobId.matches(Regex("^[0-9a-fA-F-]{36}$")))
+        val path = "/rest/v1/jobs?select=*&id=eq.$jobId&limit=1"
+        val rows = JSONArray(String(client.readJsonResponse(client.openGet(path, accessTokenProvider())), StandardCharsets.UTF_8))
+        return if (rows.length() == 0) null else parseJob(rows.getJSONObject(0))
+    }
+
     fun listFreelancerContracts(freelancerId: String): List<RemoteContract> {
         require(freelancerId.matches(Regex("^[0-9a-fA-F-]{36}$")))
         val pageSize = 500
