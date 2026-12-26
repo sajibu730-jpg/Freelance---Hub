@@ -5964,7 +5964,7 @@ fun RemotePublicClientProfileScreen(
                         enabled = conversationId != null,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Filled.Message, contentDescription = null)
+                        Icon(Icons.Filled.Mail, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Messages")
                     }
