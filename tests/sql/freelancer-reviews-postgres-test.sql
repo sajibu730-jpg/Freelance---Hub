@@ -421,7 +421,7 @@ select 'PASS: local PostgreSQL draft integration checks completed' as result;
 
 
 -- Public client work history returns only that client's active/completed project titles.
-\i supabase/migrations/20261226190000_add_public_client_work_history.sql
+\i supabase/migrations/20261226144245_public_client_work_history.sql
 
 set role authenticated;
 select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', false);
