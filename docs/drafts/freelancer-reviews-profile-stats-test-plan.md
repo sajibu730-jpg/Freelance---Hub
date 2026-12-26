@@ -73,3 +73,11 @@
 - The applied migration exposes four authenticated RPCs implemented as `SECURITY DEFINER`; each explicitly requires `auth.uid()`, revokes execution from `PUBLIC` and `anon`, and grants execution only to `authenticated`.
 - Supabase security advisors were run after deployment. They report four new authenticated SECURITY DEFINER findings for these intentionally exposed RPCs; the functions enforce `auth.uid()` and deny `anon`/`PUBLIC`. This design needs a focused least-privilege review before release. Consider moving privileged implementation functions into a non-exposed schema with tightly controlled execution, while keeping only the minimum required RPC surface exposed.
 - The advisor also reports pre-existing findings for `public.get_public_profiles()`, `pg_net` in `public`, disabled leaked-password protection, and unrelated RLS/performance notices. Those predate these migrations and were not changed by this work.
+
+
+## Public client work history
+
+- The authenticated client-history RPC returns only active/completed project titles and statuses for the requested client profile.
+- A second client's project title, contract identifiers, freelancer identifiers, client identifiers, and private contact fields are never returned.
+- The public RPC is SECURITY INVOKER; its SECURITY DEFINER implementation is kept in the non-exposed `freelance_hub_private` schema, checks `auth.uid()`, and is executable only by authenticated users.
+- Isolated PostgreSQL tests cover client scoping, public-profile visibility, unauthenticated rejection, and the helper's privilege boundary.
