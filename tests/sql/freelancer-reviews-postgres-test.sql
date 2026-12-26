@@ -319,13 +319,6 @@ begin
     if sqlerrm = 'unauthenticated public reviews RPC unexpectedly succeeded' then raise; end if;
     if sqlerrm <> 'AUTHENTICATION_REQUIRED' then raise; end if;
   end;
-  begin
-    perform public.get_public_client_work_history('10000000-0000-0000-0000-000000000001');
-    raise exception 'unauthenticated public client work history RPC unexpectedly succeeded';
-  exception when others then
-    if sqlerrm = 'unauthenticated public client work history RPC unexpectedly succeeded' then raise; end if;
-    if sqlerrm <> 'AUTHENTICATION_REQUIRED' then raise; end if;
-  end;
 
   begin
     perform public.get_my_freelancer_review('a0000000-0000-0000-0000-000000000001');
@@ -466,6 +459,20 @@ end
 $other_client_history$;
 
 reset role;
+-- Verify the public client history RPC rejects missing user identity.
+select set_config('request.jwt.claim.sub', '', false);
+do $unauthenticated_client_history$
+begin
+  begin
+    perform public.get_public_client_work_history('10000000-0000-0000-0000-000000000001');
+    raise exception 'unauthenticated public client work history RPC unexpectedly succeeded';
+  exception when others then
+    if sqlerrm = 'unauthenticated public client work history RPC unexpectedly succeeded' then raise; end if;
+    if sqlerrm <> 'AUTHENTICATION_REQUIRED' then raise; end if;
+  end;
+end
+$unauthenticated_client_history$;
+
 do $client_history_privileges$
 declare
   public_wrapper_definer boolean;
