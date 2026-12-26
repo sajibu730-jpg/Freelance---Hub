@@ -453,7 +453,7 @@ begin
     raise exception 'authenticated public profile visitor could not view public client history';
   end if;
   if payload::text like '%Other client private project%' then
-    raise exception 'another client's history included an unrelated client project';
+    raise exception 'another client''s history included an unrelated client project';
   end if;
 end
 $other_client_history$;
