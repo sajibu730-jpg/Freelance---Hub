@@ -420,7 +420,17 @@ class RemoteCommunicationRepository(
 
     fun setMessageReaction(messageId: String, emoji: String): Boolean {
         requireUuid(messageId)
-        require(emoji in listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉", "👏", "🥰", "💯", "🤔"))
+        require(emoji.isNotBlank() && emoji.length <= 32 && emoji.none { it.isWhitespace() }) {
+            "Choose one emoji reaction."
+        }
+        require(emoji.codePoints().anyMatch { codePoint ->
+            codePoint in 0x1F000..0x1FAFF ||
+                codePoint in 0x2600..0x27BF ||
+                codePoint in 0x2300..0x23FF ||
+                codePoint in 0x2B00..0x2BFF ||
+                codePoint in 0xFE0F..0xFE0F ||
+                codePoint in 0x20E3..0x20E3
+        }) { "Choose a supported emoji reaction." }
         val token = requireAccessToken()
         val userId = currentUserId(token)
         client.readJsonResponse(
