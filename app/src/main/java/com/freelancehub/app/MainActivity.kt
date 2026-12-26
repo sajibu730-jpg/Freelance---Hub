@@ -4679,7 +4679,7 @@ fun RemoteCommunicationScreen(
                     }
                     if (message.reactions.isNotEmpty()) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().offset(y = (-7).dp),
                             horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
                         ) {
                             Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), color = androidx.compose.ui.graphics.Color.White, shadowElevation = 1.dp) {
