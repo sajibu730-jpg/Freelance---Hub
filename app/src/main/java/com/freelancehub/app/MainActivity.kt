@@ -3737,6 +3737,7 @@ fun RemoteCommunicationScreen(
     var attachmentConversationId by remember { mutableStateOf<String?>(null) }
     var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var messageActionBusy by remember { mutableStateOf(false) }
+    var reactionEmojiDraft by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -4911,6 +4912,54 @@ fun RemoteCommunicationScreen(
                         style = MaterialTheme.typography.labelMedium
                     )
                     val reactionEmojis = listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉", "👏", "🥰", "💯", "🤔")
+                    OutlinedTextField(
+                        value = reactionEmojiDraft,
+                        onValueChange = { reactionEmojiDraft = it.take(32) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Use any emoji from your keyboard") },
+                        placeholder = { Text("Tap here, then choose an emoji") }
+                    )
+                    TextButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !messageActionBusy && reactionEmojiDraft.isNotBlank() && !target.deleted,
+                        onClick = {
+                            val emoji = reactionEmojiDraft.trim()
+                            messageActionBusy = true
+                            val previousMessages = messages
+                            messages = messages.map { item ->
+                                if (item.id == target.id) item.copy(
+                                    reactions = item.reactions + (emoji to ((item.reactions[emoji] ?: 0) + 1))
+                                ) else item
+                            }
+                            reactionEmojiDraft = ""
+                            messageActionTarget = null
+                            scope.launch {
+                                runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).setMessageReaction(target.id, emoji) } }
+                                    .onSuccess {
+                                        activeConversation?.let { conversation ->
+                                            runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversation.id) } }
+                                                .onSuccess { refreshed ->
+                                                    val refreshedById = refreshed.associateBy { it.id }
+                                                    messages = messages.map { current ->
+                                                        val server = refreshedById[current.id]
+                                                        if (server == null) current else server.copy(
+                                                            reactions = (current.reactions.keys + server.reactions.keys).associateWith { key ->
+                                                                maxOf(current.reactions[key] ?: 0, server.reactions[key] ?: 0)
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                        }
+                                    }
+                                    .onFailure {
+                                        messages = previousMessages
+                                        error = it.message ?: "Unable to add reaction."
+                                    }
+                                messageActionBusy = false
+                            }
+                        }
+                    ) { Text("Add selected emoji") }
                     androidx.compose.foundation.lazy.LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxWidth()
