@@ -4032,7 +4032,10 @@ fun RemoteCommunicationScreen(
                             remote.listRecentMessages(conversation.id)
                         }
                     }.onSuccess { refreshed ->
-                        messages = refreshed
+                        val mergedAfterRead = LinkedHashMap<String, RemoteMessage>()
+                        messages.forEach { mergedAfterRead[it.id] = it }
+                        refreshed.forEach { mergedAfterRead[it.id] = it }
+                        messages = mergedAfterRead.values.sortedBy { it.createdAt }
                         runCatching { withContext(Dispatchers.IO) { remote.listConversations() } }
                             .onSuccess { conversations = it }
                     }.onFailure { error = it.message ?: "Unable to update message read status." }
