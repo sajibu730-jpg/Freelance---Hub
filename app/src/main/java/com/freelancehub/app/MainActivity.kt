@@ -6170,12 +6170,22 @@ private fun loadRemoteCoverBitmap(rawUrl: String): android.graphics.Bitmap? {
 }
 
 @Composable
-fun RemotePublicProfileScreen(profileId: String, account: RemoteAccountRepository, back: () -> Unit) {
+fun RemotePublicProfileScreen(
+    profileId: String,
+    targetRole: UserRole,
+    cachedPhoto: android.graphics.Bitmap?,
+    account: RemoteAccountRepository,
+    marketplace: RemoteMarketplaceRepository,
+    back: () -> Unit
+) {
     var profile by remember(profileId) { mutableStateOf<RemotePublicProfile?>(null) }
-    var photo by remember(profileId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var photo by remember(profileId) { mutableStateOf(cachedPhoto) }
     var cover by remember(profileId) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var loading by remember(profileId) { mutableStateOf(true) }
     var error by remember(profileId) { mutableStateOf("") }
+    var clientWork by remember(profileId) { mutableStateOf<List<Pair<RemoteContract, RemoteJob?>>>(emptyList()) }
+    var workLoaded by remember(profileId) { mutableStateOf(false) }
+
     LaunchedEffect(profileId) {
         val result = withContext(Dispatchers.IO) { runCatching { account.getPublicProfile(profileId) } }
         result.onSuccess { profile = it }.onFailure { error = it.message ?: "Unable to load profile." }
@@ -6184,23 +6194,46 @@ fun RemotePublicProfileScreen(profileId: String, account: RemoteAccountRepositor
     LaunchedEffect(profile?.photoPath, profile?.coverPhotoUrl) {
         val p = profile ?: return@LaunchedEffect
         withContext(Dispatchers.IO) {
-            val photoBitmap = p.photoPath?.let { path -> runCatching {
-                val bytes = account.downloadProfilePhoto(path)
-                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            }.getOrNull() }
+            val photoBitmap = if (photo != null) photo else p.photoPath?.takeIf { it.isNotBlank() }?.let { path ->
+                runCatching {
+                    val bytes = account.downloadProfilePhoto(path)
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }.getOrNull()
+            }
             val coverBitmap = p.coverPhotoUrl?.let { url -> runCatching { loadRemoteCoverBitmap(url) }.getOrNull() }
             withContext(Dispatchers.Main) { photo = photoBitmap; cover = coverBitmap }
         }
     }
-    Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3F6FC)).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextButton(onClick = back) { Text("‹ Back to messages") }
-        if (loading) CircularProgressIndicator()
+    LaunchedEffect(profileId, targetRole) {
+        if (targetRole == UserRole.CLIENT) {
+            val work = withContext(Dispatchers.IO) {
+                runCatching {
+                    marketplace.listClientContracts(profileId).map { contract ->
+                        contract to runCatching { marketplace.getPublicJob(contract.jobId) }.getOrNull()
+                    }
+                }
+            }
+            work.onSuccess { clientWork = it }
+                .onFailure { error = it.message ?: "Unable to load client work history." }
+        }
+        workLoaded = true
+    }
+
+    Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3F6FC))
+        .verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            TextButton(onClick = back) { Text("‹ Back to messages") }
+            TextButton(onClick = back) { Icon(Icons.Filled.Message, contentDescription = null); Spacer(Modifier.width(5.dp)); Text("Message") }
+        }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        if (loading && profile == null) {
+            Box(Modifier.fillMaxWidth().height(170.dp).background(androidx.compose.ui.graphics.Color(0xFFE5EBF7)))
+        }
         profile?.let { p ->
             ElevatedCard(Modifier.fillMaxWidth()) {
                 Column {
                     Box(Modifier.fillMaxWidth().height(170.dp).background(androidx.compose.ui.graphics.Color(0xFF3157D5))) {
-                        if (cover != null) androidx.compose.foundation.Image(cover!!.asImageBitmap(), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        if (cover != null) androidx.compose.foundation.Image(cover!!.asImageBitmap(), "Cover photo", contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     }
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.size(76.dp).clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.graphics.Color(0xFFE5EBF7)), contentAlignment = androidx.compose.ui.Alignment.Center) {
@@ -6217,6 +6250,21 @@ fun RemotePublicProfileScreen(profileId: String, account: RemoteAccountRepositor
             if (p.bio.isNotBlank()) ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { Text("About", style = MaterialTheme.typography.titleMedium); Text(p.bio) } }
             if (p.capabilities.isNotBlank()) ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { Text("Capabilities", style = MaterialTheme.typography.titleMedium); Text(p.capabilities) } }
             if (p.skills.isNotBlank()) ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { Text("Skills", style = MaterialTheme.typography.titleMedium); Text(p.skills) } }
+            if (targetRole == UserRole.CLIENT) {
+                ElevatedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("Work hired from freelancers", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        if (clientWork.isEmpty() && workLoaded) Text("No hired work to show yet.", color = androidx.compose.ui.graphics.Color(0xFF718096))
+                        clientWork.forEach { (contract, job) ->
+                            Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color(0xFFF2F5FB), androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(11.dp)) {
+                                Text(job?.title ?: "Freelance job", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                                Text("Status: " + contract.status.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF65748B))
+                                Text("Freelancer: " + contract.freelancerId.take(8), style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF65748B))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
