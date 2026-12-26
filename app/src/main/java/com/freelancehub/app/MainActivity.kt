@@ -6259,7 +6259,7 @@ fun RemotePublicProfileScreen(
                             Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color(0xFFF2F5FB), androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(11.dp)) {
                                 Text(job?.title ?: "Freelance job", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                                 Text("Status: " + contract.status.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF65748B))
-                                Text("Freelancer: " + contract.freelancerId.take(8), style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF65748B))
+                                Text("Freelancer hired", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF65748B))
                             }
                         }
                     }
