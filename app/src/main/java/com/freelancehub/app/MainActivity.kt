@@ -6223,7 +6223,7 @@ fun RemotePublicProfileScreen(
         .verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             TextButton(onClick = back) { Text("‹ Back to messages") }
-            TextButton(onClick = back) { Icon(Icons.Filled.Message, contentDescription = null); Spacer(Modifier.width(5.dp)); Text("Message") }
+            TextButton(onClick = back) { Text("Message") }
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (loading && profile == null) {
