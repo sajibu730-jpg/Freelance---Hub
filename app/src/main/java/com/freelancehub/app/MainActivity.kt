@@ -3817,7 +3817,7 @@ fun RemoteCommunicationScreen(
                     val mergedSentMessages = LinkedHashMap<String, RemoteMessage>()
                     messages.forEach { mergedSentMessages[it.id] = it }
                     mergedSentMessages[sent.id] = sent
-                    messages = mergedSentMessages.values.sortedBy { it.createdAt }
+                    messages = mergedSentMessages.values.sortedBy { timelineTimestamp(it.createdAt) }
                     scrollToLatestRequested = true
                     runCatching {
                         withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversationId) }
@@ -4981,7 +4981,17 @@ fun RemoteCommunicationScreen(
                                             .onSuccess {
                                                 activeConversation?.let { conversation ->
                                                     runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversation.id) } }
-                                                        .onSuccess { refreshed -> messages = refreshed }
+                                                        .onSuccess { refreshed ->
+                                                    val refreshedById = refreshed.associateBy { it.id }
+                                                    messages = messages.map { current ->
+                                                        val server = refreshedById[current.id]
+                                                        if (server == null) current else server.copy(
+                                                            reactions = (current.reactions.keys + server.reactions.keys).associateWith { key ->
+                                                                maxOf(current.reactions[key] ?: 0, server.reactions[key] ?: 0)
+                                                            }
+                                                        )
+                                                    }
+                                                }
                                                 }
                                             }
                                             .onFailure {
