@@ -3752,19 +3752,26 @@ fun RemoteCommunicationScreen(
         } else null
     }
     val scope = rememberCoroutineScope()
-    // Activity-result callbacks can arrive after this screen has left composition.
-    // Never launch work through a disposed rememberCoroutineScope.
+    // Serialize callback launches with disposal so no stale callback can launch
+    // into a rememberCoroutineScope after this screen leaves composition.
     val screenActive = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
     DisposableEffect(Unit) {
-        screenActive.set(true)
-        onDispose { screenActive.set(false) }
+        synchronized(screenActive) { screenActive.set(true) }
+        onDispose { synchronized(screenActive) { screenActive.set(false) } }
+    }
+    fun launchWhileScreenActive(
+        block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit
+    ) {
+        synchronized(screenActive) {
+            if (screenActive.get()) scope.launch(block = block)
+        }
     }
     val saveAttachmentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
         val bytes = pendingAttachmentBytes
         if (screenActive.get() && uri != null && bytes != null) {
-            scope.launch {
+            launchWhileScreenActive {
                 runCatching {
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
@@ -3784,7 +3791,7 @@ fun RemoteCommunicationScreen(
         if (screenActive.get() && uri != null && conversationId != null && !sending) {
             sending = true
             error = ""
-            scope.launch {
+            launchWhileScreenActive {
                 try {
                     val file = withContext(Dispatchers.IO) {
                         val mime = context.contentResolver.getType(uri)
@@ -4304,7 +4311,7 @@ fun RemoteCommunicationScreen(
                         enabled = normalizedSearch.length >= 2 && !inboxMessageSearchBusy,
                         onClick = {
                             inboxMessageSearchBusy = true
-                            scope.launch {
+                            launchWhileScreenActive {
                                 runCatching { withContext(Dispatchers.IO) { repo.searchInboxMessages(normalizedSearch) } }
                                     .onSuccess { inboxMessageSearchResults = it }
                                     .onFailure { error = it.message ?: "Unable to search message history." }
@@ -4469,7 +4476,7 @@ fun RemoteCommunicationScreen(
                                                     actionsExpanded = false
                                                     error = ""
                                                     inboxPreferenceBusy = inboxPreferenceBusy + conversation.id
-                                                    scope.launch {
+                                                    launchWhileScreenActive {
                                                         runCatching {
                                                             withContext(Dispatchers.IO) {
                                                                 repo.setConversationPreference(conversation.id, isFavorite = !isFavorite)
@@ -4487,7 +4494,7 @@ fun RemoteCommunicationScreen(
                                                 onClick = {
                                                     actionsExpanded = false
                                                     inboxPreferenceBusy = inboxPreferenceBusy + conversation.id
-                                                    scope.launch {
+                                                    launchWhileScreenActive {
                                                         runCatching {
                                                             withContext(Dispatchers.IO) {
                                                                 repo.setConversationPreference(conversation.id, manuallyUnread = !isManuallyUnread)
@@ -4505,7 +4512,7 @@ fun RemoteCommunicationScreen(
                                                 onClick = {
                                                     actionsExpanded = false
                                                     inboxPreferenceBusy = inboxPreferenceBusy + conversation.id
-                                                    scope.launch {
+                                                    launchWhileScreenActive {
                                                         runCatching {
                                                             withContext(Dispatchers.IO) {
                                                                 repo.setConversationArchived(conversation.id, !showArchivedConversations)
@@ -4635,7 +4642,7 @@ fun RemoteCommunicationScreen(
                                             enabled = !messageActionBusy,
                                             onClick = {
                                                 messageActionBusy = true
-                                                scope.launch {
+                                                launchWhileScreenActive {
                                                     runCatching {
                                                         withContext(Dispatchers.IO) {
                                                             requireNotNull(repo).downloadMessageAttachment(attachment.storagePath)
@@ -4800,7 +4807,7 @@ fun RemoteCommunicationScreen(
                                 sending = true
                                 error = ""
                                 val replyId = replyTarget?.id
-                                scope.launch {
+                                launchWhileScreenActive {
                                     runCatching {
                                         val englishText = withContext(Dispatchers.Default) {
                                             if (text.none { it.isLetter() }) text else MessageTranslator.translateToEnglish(text)
@@ -4875,7 +4882,7 @@ fun RemoteCommunicationScreen(
                                 }
                                 TextButton(enabled = !messageActionBusy, onClick = {
                                     messageActionBusy = true
-                                    scope.launch {
+                                    launchWhileScreenActive {
                                         runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).downloadMessageAttachment(attachment.storagePath) } }
                                             .onSuccess { bytes -> pendingAttachmentBytes = bytes; saveAttachmentLauncher.launch(attachment.fileName) }
                                             .onFailure { error = it.message ?: "Unable to download attachment." }
@@ -4934,7 +4941,7 @@ fun RemoteCommunicationScreen(
                             }
                             reactionEmojiDraft = ""
                             messageActionTarget = null
-                            scope.launch {
+                            launchWhileScreenActive {
                                 runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).setMessageReaction(target.id, emoji) } }
                                     .onSuccess {
                                         activeConversation?.let { conversation ->
@@ -4976,7 +4983,7 @@ fun RemoteCommunicationScreen(
                                         ) else item
                                     }
                                     messageActionTarget = null
-                                    scope.launch {
+                                    launchWhileScreenActive {
                                         runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).setMessageReaction(target.id, emoji) } }
                                             .onSuccess {
                                                 activeConversation?.let { conversation ->
@@ -5029,7 +5036,7 @@ fun RemoteCommunicationScreen(
                             enabled = !messageActionBusy,
                             onClick = {
                                 messageActionBusy = true
-                                scope.launch {
+                                launchWhileScreenActive {
                                     runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).deleteMessage(target.id) } }
                                         .onSuccess {
                                             messages = messages.map { item -> if (item.id == target.id) item.copy(deleted = true) else item }
@@ -5074,7 +5081,7 @@ fun RemoteCommunicationScreen(
                                 messageActionTarget = null
                                 if (!translatedMessages.containsKey(target.id)) {
                                     translatingMessageIds = translatingMessageIds + target.id
-                                    scope.launch {
+                                    launchWhileScreenActive {
                                         runCatching {
                                             withContext(Dispatchers.IO) {
                                                 MessageTranslator.translateFromEnglish(target.body, readLanguageCode)
@@ -5123,7 +5130,7 @@ fun RemoteCommunicationScreen(
                     enabled = !messageActionBusy && editBody.trim().isNotBlank() && editBody != target.body,
                     onClick = {
                         messageActionBusy = true
-                        scope.launch {
+                        launchWhileScreenActive {
                             runCatching {
                                 val revisedText = editBody.trim()
                                 val englishText = withContext(Dispatchers.Default) {
@@ -5214,7 +5221,7 @@ fun RemoteCommunicationScreen(
                         }
                         reporting = true
                         error = ""
-                        scope.launch {
+                        launchWhileScreenActive {
                             runCatching {
                                 withContext(Dispatchers.IO) {
                                     protection.submitReport(
