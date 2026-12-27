@@ -3965,8 +3965,18 @@ fun RemoteCommunicationScreen(
     }
 
     var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
+    // Load participant identity independently from the optional photo.
+    // A missing photo path must never prevent the profile name/details from loading.
     LaunchedEffect(selected?.id, accountRepo) {
         participantProfile = null
+        val conversation = selected ?: return@LaunchedEffect
+        val account = accountRepo ?: return@LaunchedEffect
+        participantProfile = withContext(Dispatchers.IO) {
+            runCatching { account.getPublicProfile(conversation.participantId) }.getOrNull()
+        }
+    }
+
+    LaunchedEffect(selected?.id, accountRepo) {
         participantPhoto = null
         timeVisibleForMessageId = null
         val conversation = selected ?: return@LaunchedEffect
