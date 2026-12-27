@@ -3751,13 +3751,22 @@ fun RemoteCommunicationScreen(
             tokenStore.readAccessToken()
         } else null
     }
-    val scope = rememberCoroutineScope()
-    // Serialize callback launches with disposal so no stale callback can launch
-    // into a rememberCoroutineScope after this screen leaves composition.
+    // Use a screen-owned scope rather than rememberCoroutineScope. Compose may
+    // cancel rememberCoroutineScope as the screen is being forgotten, while a
+    // late activity-result callback is still arriving. This scope is cancelled
+    // only by this screen's disposal, under the same lock used by callback launch.
+    val scope = remember {
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    }
     val screenActive = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
-    DisposableEffect(Unit) {
+    DisposableEffect(scope) {
         synchronized(screenActive) { screenActive.set(true) }
-        onDispose { synchronized(screenActive) { screenActive.set(false) } }
+        onDispose {
+            synchronized(screenActive) {
+                screenActive.set(false)
+                scope.cancel()
+            }
+        }
     }
     fun launchWhileScreenActive(
         block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit
