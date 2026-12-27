@@ -2157,8 +2157,9 @@ Scaffold(bottomBar={
             editing->RemoteProfileScreen(remoteMarketplace,remoteAccount,role,auth,{editing=false},{logout()},cacheRepo=repo)
             tab==0->RemoteHomeScreen(remoteMarketplace,remoteAccount,role,{showWorkChecker=true},{showProjectAnalysis=true},{showMatching=true},{showFreelancerAnalysis=true},{showSettings=true},{logout()}){if(role==UserRole.CLIENT)showPostJob=true}
             tab==1->RemoteJobsScreen(remoteMarketplace,remoteAccount,role,{if(role==UserRole.CLIENT)showPostJob=true})
-            tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey)
+            tab==2->RemoteNotificationsScreen(refreshKey = notificationRefreshKey, auth = auth)
             tab==3->RemoteCommunicationScreen(
+                auth = auth,
                 role = role,
                 initialConversationId = initialConversationId,
                 onConversationOpenChange = {
@@ -3635,6 +3636,7 @@ Button(
 
 @Composable
 fun RemoteCommunicationScreen(
+    auth: com.freelancehub.app.auth.AuthService,
     role: UserRole,
     initialConversationId: String? = null,
     onBack: (() -> Unit)? = null,
@@ -3645,31 +3647,22 @@ fun RemoteCommunicationScreen(
     val composerFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val config = remember { RuntimeBackendConfig.current() }
-    val tokenStore = remember { TokenStore(context.applicationContext) }
-    val repo = remember(config) {
+    val repo = remember(config, auth) {
         if (config.isConfigured()) RemoteCommunicationRepository(
-            SecureApiClient(config)
-        ) { tokenStore.readAccessToken() } else null
+            SecureApiClient(config), auth::accessTokenForApiBlocking
+        ) else null
     }
-    val accountRepo = remember(config) {
-        if (config.isConfigured()) RemoteAccountRepository(SecureApiClient(config)) {
-            tokenStore.readAccessToken()
-        } else null
+    val accountRepo = remember(config, auth) {
+        if (config.isConfigured()) RemoteAccountRepository(SecureApiClient(config), auth::accessTokenForApiBlocking) else null
     }
-    val presenceRepo = remember(config) {
-        if (config.isConfigured()) RemotePresenceRepository(SecureApiClient(config)) {
-            tokenStore.readAccessToken()
-        } else null
+    val presenceRepo = remember(config, auth) {
+        if (config.isConfigured()) RemotePresenceRepository(SecureApiClient(config), auth::accessTokenForApiBlocking) else null
     }
-    val marketplaceRepo = remember(config) {
-        if (config.isConfigured()) RemoteMarketplaceRepository(SecureApiClient(config)) {
-            tokenStore.readAccessToken()
-        } else null
+    val marketplaceRepo = remember(config, auth) {
+        if (config.isConfigured()) RemoteMarketplaceRepository(SecureApiClient(config), auth::accessTokenForApiBlocking) else null
     }
-    val callRepo = remember(config) {
-        if (config.isConfigured()) InAppCallRepository(SecureApiClient(config)) {
-            tokenStore.readAccessToken()
-        } else null
+    val callRepo = remember(config, auth) {
+        if (config.isConfigured()) InAppCallRepository(SecureApiClient(config), auth::accessTokenForApiBlocking) else null
     }
     var participantPresence by remember { mutableStateOf<RemoteUserPresence?>(null) }
     var presenceClock by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
@@ -3746,10 +3739,8 @@ fun RemoteCommunicationScreen(
     var reportCategoryExpanded by remember { mutableStateOf(false) }
     var reportDescription by remember { mutableStateOf("") }
     var reporting by remember { mutableStateOf(false) }
-    val protectionRepo = remember(config) {
-        if (config.isConfigured()) RemoteProtectionRepository(SecureApiClient(config)) {
-            tokenStore.readAccessToken()
-        } else null
+    val protectionRepo = remember(config, auth) {
+        if (config.isConfigured()) RemoteProtectionRepository(SecureApiClient(config), auth::accessTokenForApiBlocking) else null
     }
     val scope = rememberCoroutineScope()
     // Activity-result callbacks can arrive after this screen has left composition.
@@ -5245,14 +5236,11 @@ fun RemoteCommunicationScreen(
 
 
 @Composable
-fun RemoteNotificationsScreen(refreshKey: Int = 0) {
+fun RemoteNotificationsScreen(refreshKey: Int = 0, auth: com.freelancehub.app.auth.AuthService) {
     val context = LocalContext.current
     val config = remember { RuntimeBackendConfig.current() }
-    val tokenStore = remember { TokenStore(context.applicationContext) }
-    val repo = remember(config) {
-        if (config.isConfigured()) RemoteCommunicationRepository(SecureApiClient(config)) {
-            tokenStore.readAccessToken()
-        } else null
+    val repo = remember(config, auth) {
+        if (config.isConfigured()) RemoteCommunicationRepository(SecureApiClient(config), auth::accessTokenForApiBlocking) else null
     }
     var notifications by remember { mutableStateOf<List<RemoteNotification>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
