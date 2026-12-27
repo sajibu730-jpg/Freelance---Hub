@@ -3739,10 +3739,8 @@ fun RemoteCommunicationScreen(
     var reportCategoryExpanded by remember { mutableStateOf(false) }
     var reportDescription by remember { mutableStateOf("") }
     var reporting by remember { mutableStateOf(false) }
-    val protectionRepo = remember(config) {
-        if (config.isConfigured()) RemoteProtectionRepository(SecureApiClient(config)) {
-            tokenStore.readAccessToken()
-        } else null
+    val protectionRepo = remember(config, auth) {
+        if (config.isConfigured()) RemoteProtectionRepository(SecureApiClient(config), auth::accessTokenForApiBlocking) else null
     }
     val scope = rememberCoroutineScope()
     // Activity-result callbacks can arrive after this screen has left composition.
