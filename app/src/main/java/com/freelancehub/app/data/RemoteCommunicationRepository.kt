@@ -15,7 +15,6 @@ class RemoteCommunicationRepository(
     fun listConversations(limit: Int = 50, cursor: String? = null): List<RemoteConversation> {
         require(limit in 1..50)
         val token = requireAccessToken()
-        val userId = currentUserId(token)
         val payload = JSONObject().put("p_limit", limit).toString()
             .toByteArray(StandardCharsets.UTF_8)
         val rows = JSONArray(String(
