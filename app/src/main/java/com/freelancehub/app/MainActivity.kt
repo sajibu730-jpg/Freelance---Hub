@@ -3751,7 +3751,13 @@ fun RemoteCommunicationScreen(
             tokenStore.readAccessToken()
         } else null
     }
-    val scope = rememberCoroutineScope()
+    // Use a stable cancellable scope instead of rememberCoroutineScope: a late Activity-result callback
+    // may retain this screen's callback after composition disposal. Launching into this cancelled scope
+    // is harmless and cannot throw the Compose "coroutine scope left the composition" exception.
+    val scope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
+    DisposableEffect(scope) {
+        onDispose { scope.cancel() }
+    }
     // Activity-result callbacks can arrive after this screen has left composition.
     // Never launch work through a disposed rememberCoroutineScope.
     val screenActive = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
