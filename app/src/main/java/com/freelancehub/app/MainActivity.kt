@@ -4062,7 +4062,12 @@ fun RemoteCommunicationScreen(
                         messages = mergedAfterRead.values.sortedBy { timelineTimestamp(it.createdAt) }
                         runCatching { withContext(Dispatchers.IO) { remote.listConversations() } }
                             .onSuccess { conversations = it }
-                    }.onFailure { error = it.message ?: "Unable to update message read status." }
+                    }.onFailure {
+                        // Leaving this LaunchedEffect when Chat closes cancels its work.
+                        // Do not turn that normal composition cancellation into the red Inbox error banner.
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        error = it.message ?: "Unable to update message read status."
+                    }
                 }
             }.onFailure {
                 if (firstLoad && it !is kotlinx.coroutines.CancellationException) error = it.message ?: "Unable to load messages."
