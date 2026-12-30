@@ -3775,6 +3775,13 @@ fun RemoteCommunicationScreen(
     var inboxPreferenceBusy by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var selectedContract by remember { mutableStateOf<RemoteContract?>(null) }
+    val chatContractCache = remember(myUserId) {
+        context.getSharedPreferences("freelance_hub_chat_contracts_$myUserId", android.content.Context.MODE_PRIVATE)
+    }
+    var cachedSelectedContractId by remember(selected?.jobId, myUserId) {
+        mutableStateOf(selected?.jobId?.let { chatContractCache.getString(it, null) })
+    }
+    val timelineContractId = selectedContract?.id ?: cachedSelectedContractId
     data class ChatTimelineEntry(
         val sortTime: Long,
         val message: RemoteMessage? = null,
@@ -4043,9 +4050,14 @@ fun RemoteCommunicationScreen(
         runCatching {
             withContext(Dispatchers.IO) { marketplace.getContractForJob(conversation.jobId) }
         }.onSuccess { contract ->
-            selectedContract = contract?.takeIf {
+            val validContract = contract?.takeIf {
                 (it.clientId == myUserId || it.freelancerId == myUserId) &&
                     (it.clientId == conversation.participantId || it.freelancerId == conversation.participantId)
+            }
+            selectedContract = validContract
+            if (validContract != null) {
+                cachedSelectedContractId = validContract.id
+                chatContractCache.edit().putString(conversation.jobId, validContract.id).apply()
             }
         }.onFailure { selectedContract = null }
     }
@@ -4763,18 +4775,18 @@ fun RemoteCommunicationScreen(
         } else {
             val conversation = selected!!
             val messageListState = remember(conversation.id) { androidx.compose.foundation.lazy.LazyListState(0, 0) }
-            LaunchedEffect(messages.size, callSessions.size, selectedContract?.id, scrollToLatestRequested) {
-                val timelineSize = messages.size + callSessions.count { it.contractId == selectedContract?.id }
+            LaunchedEffect(messages.size, callSessions.size, timelineContractId, scrollToLatestRequested) {
+                val timelineSize = messages.size + callSessions.count { it.contractId == timelineContractId }
                 if (scrollToLatestRequested && timelineSize > 0) {
                     messageListState.scrollToItem(0)
                     scrollToLatestRequested = false
                 }
             }
             val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
-            val timelineEntries = remember(messages, callSessions, selectedContract?.id) {
+            val timelineEntries = remember(messages, callSessions, timelineContractId) {
                 (messages.map { message ->
                     ChatTimelineEntry(timelineTimestamp(message.createdAt), message = message)
-                } + callSessions.filter { it.contractId == selectedContract?.id }.map { call ->
+                } + callSessions.filter { it.contractId == timelineContractId }.map { call ->
                     ChatTimelineEntry(timelineTimestamp(call.createdAt), call = call)
                 }).sortedWith(compareBy<ChatTimelineEntry> { it.sortTime }.thenBy {
                     it.message?.id ?: it.call?.id.orEmpty()
