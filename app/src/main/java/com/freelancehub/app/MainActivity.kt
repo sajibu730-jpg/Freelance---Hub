@@ -3679,12 +3679,93 @@ fun RemoteCommunicationScreen(
             presenceClock = android.os.SystemClock.elapsedRealtime()
         }
     }
-    var myUserId by remember { mutableStateOf("") }
+    var myUserId by remember {
+        mutableStateOf(runCatching {
+            val payload = tokenStore.readAccessToken()?.split(".")?.getOrNull(1)
+            val decoded = android.util.Base64.decode(
+                payload,
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+            )
+            org.json.JSONObject(String(decoded, Charsets.UTF_8)).optString("sub")
+        }.getOrDefault(""))
+    }
     var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
+    val inboxPhotoCache = remember(myUserId) {
+        context.getSharedPreferences("freelance_hub_inbox_photos_$myUserId", android.content.Context.MODE_PRIVATE)
+    }
+    fun decodeCachedInboxPhoto(key: String): android.graphics.Bitmap? = runCatching {
+        val encoded = inboxPhotoCache.getString(key, null) ?: return@runCatching null
+        val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }.getOrNull()
+    fun cacheInboxPhoto(key: String, bitmap: android.graphics.Bitmap) {
+        runCatching {
+            val output = java.io.ByteArrayOutputStream()
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, output)
+            inboxPhotoCache.edit().putString(key, android.util.Base64.encodeToString(output.toByteArray(), android.util.Base64.NO_WRAP)).apply()
+        }
+    }
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var resolvedParticipantNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
+    val inboxConversationCache = remember(myUserId) {
+        context.getSharedPreferences(
+            "freelance_hub_inbox_conversations_$myUserId",
+            android.content.Context.MODE_PRIVATE
+        )
+    }
+    fun readInboxConversationCache(): List<RemoteConversation> = runCatching {
+        val raw = inboxConversationCache.getString("items", null) ?: return@runCatching emptyList()
+        val array = org.json.JSONArray(raw)
+        buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                add(RemoteConversation(
+                    id = id,
+                    jobId = item.optString("jobId"),
+                    participantId = item.optString("participantId"),
+                    participantName = item.optString("participantName"),
+                    lastMessage = item.optString("lastMessage"),
+                    lastMessageAt = item.optString("lastMessageAt"),
+                    unreadCount = item.optInt("unreadCount"),
+                    messageCount = item.optInt("messageCount"),
+                    participantPhotoPath = item.optString("participantPhotoPath")
+                        .takeIf { it.isNotBlank() && it != "null" }
+                ))
+            }
+        }
+    }.getOrDefault(emptyList())
+    fun cacheInboxConversations(items: List<RemoteConversation>) {
+        runCatching {
+            val array = org.json.JSONArray()
+            items.forEach { item ->
+                array.put(org.json.JSONObject().apply {
+                    put("id", item.id)
+                    put("jobId", item.jobId)
+                    put("participantId", item.participantId)
+                    put("participantName", item.participantName)
+                    put("lastMessage", item.lastMessage)
+                    put("lastMessageAt", item.lastMessageAt)
+                    put("unreadCount", item.unreadCount)
+                    put("messageCount", item.messageCount)
+                    put("participantPhotoPath", item.participantPhotoPath ?: "")
+                })
+            }
+            inboxConversationCache.edit().putString("items", array.toString()).apply()
+        }
+    }
+    var conversations by remember(myUserId) {
+        mutableStateOf(readInboxConversationCache())
+    }
+    LaunchedEffect(conversations, myUserId) {
+        val cachedPhotos = withContext(Dispatchers.IO) {
+            conversations.mapNotNull { item ->
+                decodeCachedInboxPhoto("inbox_${item.id}")?.let { item.id to it }
+            }.toMap()
+        }
+        if (cachedPhotos.isNotEmpty()) conversationPhotos = conversationPhotos + cachedPhotos
+    }
     var inboxSearchQuery by remember { mutableStateOf("") }
     var inboxMessageSearchResults by remember { mutableStateOf<List<RemoteCommunicationRepository.InboxMessageSearchResult>>(emptyList()) }
     var inboxMessageSearchBusy by remember { mutableStateOf(false) }
@@ -3694,6 +3775,13 @@ fun RemoteCommunicationScreen(
     var inboxPreferenceBusy by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
     var selectedContract by remember { mutableStateOf<RemoteContract?>(null) }
+    val chatContractCache = remember(myUserId) {
+        context.getSharedPreferences("freelance_hub_chat_contracts_$myUserId", android.content.Context.MODE_PRIVATE)
+    }
+    var cachedSelectedContractId by remember(selected?.jobId, myUserId) {
+        mutableStateOf(selected?.jobId?.let { chatContractCache.getString(it, null) })
+    }
+    val timelineContractId = selectedContract?.id ?: cachedSelectedContractId
     data class ChatTimelineEntry(
         val sortTime: Long,
         val message: RemoteMessage? = null,
@@ -3704,8 +3792,115 @@ fun RemoteCommunicationScreen(
     }.getOrElse {
         runCatching { java.time.Instant.parse(value).toEpochMilli() }.getOrDefault(0L)
     }
-    var callSessions by remember { mutableStateOf<List<InAppCallRepository.CallSession>>(emptyList()) }
-    var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
+    val callHistoryCache = remember(myUserId) {
+        context.getSharedPreferences("freelance_hub_call_history_$myUserId", android.content.Context.MODE_PRIVATE)
+    }
+    fun readCachedCallHistory(): List<InAppCallRepository.CallSession> = runCatching {
+        val raw = callHistoryCache.getString("items", null) ?: return@runCatching emptyList()
+        val array = org.json.JSONArray(raw)
+        buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optString("id")
+                if (id.isNotBlank()) add(InAppCallRepository.CallSession(
+                    id = id,
+                    contractId = item.optString("contractId"),
+                    callerId = item.optString("callerId"),
+                    recipientId = item.optString("recipientId"),
+                    mediaType = item.optString("mediaType"),
+                    status = item.optString("status"),
+                    expiresAt = item.optString("expiresAt"),
+                    createdAt = item.optString("createdAt"),
+                    acceptedAt = item.optString("acceptedAt").takeIf { it.isNotBlank() },
+                    endedAt = item.optString("endedAt").takeIf { it.isNotBlank() }
+                ))
+            }
+        }
+    }.getOrDefault(emptyList())
+    fun cacheCallHistory(items: List<InAppCallRepository.CallSession>) {
+        runCatching {
+            val array = org.json.JSONArray()
+            items.take(50).forEach { call ->
+                array.put(org.json.JSONObject().apply {
+                    put("id", call.id); put("contractId", call.contractId)
+                    put("callerId", call.callerId); put("recipientId", call.recipientId)
+                    put("mediaType", call.mediaType); put("status", call.status)
+                    put("expiresAt", call.expiresAt); put("createdAt", call.createdAt)
+                    put("acceptedAt", call.acceptedAt ?: ""); put("endedAt", call.endedAt ?: "")
+                })
+            }
+            callHistoryCache.edit().putString("items", array.toString()).apply()
+        }
+    }
+    var callSessions by remember(myUserId) {
+        mutableStateOf(readCachedCallHistory())
+    }
+    val chatMessageCache = remember(myUserId) {
+        context.getSharedPreferences("freelance_hub_chat_messages_$myUserId", android.content.Context.MODE_PRIVATE)
+    }
+    fun readCachedChatMessages(conversationId: String): List<RemoteMessage> = runCatching {
+        val raw = chatMessageCache.getString(conversationId, null) ?: return@runCatching emptyList()
+        val array = org.json.JSONArray(raw)
+        buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val reactionJson = item.optJSONObject("reactions") ?: org.json.JSONObject()
+                val reactions = buildMap {
+                    val keys = reactionJson.keys()
+                    while (keys.hasNext()) { val key = keys.next(); put(key, reactionJson.optInt(key)) }
+                }
+                val attachmentJson = item.optJSONArray("attachments") ?: org.json.JSONArray()
+                val attachments = (0 until attachmentJson.length()).mapNotNull { attachmentIndex ->
+                    val attachment = attachmentJson.optJSONObject(attachmentIndex) ?: return@mapNotNull null
+                    RemoteMessageAttachment(
+                        attachment.optString("id"), attachment.optString("fileName"),
+                        attachment.optString("mimeType"), attachment.optLong("sizeBytes"),
+                        attachment.optString("storagePath"), attachment.optString("createdAt")
+                    )
+                }
+                val id = item.optString("id")
+                if (id.isNotBlank()) add(RemoteMessage(
+                    id = id, conversationId = item.optString("conversationId"),
+                    senderId = item.optString("senderId"), senderName = item.optString("senderName"),
+                    body = item.optString("body"), createdAt = item.optString("createdAt"),
+                    read = item.optBoolean("read"), deleted = item.optBoolean("deleted"),
+                    replyToMessageId = item.optString("replyToMessageId").takeIf { it.isNotBlank() },
+                    reactions = reactions, editedAt = item.optString("editedAt").takeIf { it.isNotBlank() },
+                    attachments = attachments
+                ))
+            }
+        }
+    }.getOrDefault(emptyList())
+    fun cacheChatMessages(conversationId: String, items: List<RemoteMessage>) {
+        runCatching {
+            val array = org.json.JSONArray()
+            items.takeLast(200).forEach { message ->
+                val reactions = org.json.JSONObject()
+                message.reactions.forEach { (emoji, count) -> reactions.put(emoji, count) }
+                val attachments = org.json.JSONArray()
+                message.attachments.forEach { attachment ->
+                    attachments.put(org.json.JSONObject().apply {
+                        put("id", attachment.id); put("fileName", attachment.fileName)
+                        put("mimeType", attachment.mimeType); put("sizeBytes", attachment.sizeBytes)
+                        put("storagePath", attachment.storagePath); put("createdAt", attachment.createdAt)
+                    })
+                }
+                array.put(org.json.JSONObject().apply {
+                    put("id", message.id); put("conversationId", message.conversationId)
+                    put("senderId", message.senderId); put("senderName", message.senderName)
+                    put("body", message.body); put("createdAt", message.createdAt)
+                    put("read", message.read); put("deleted", message.deleted)
+                    put("replyToMessageId", message.replyToMessageId ?: "")
+                    put("reactions", reactions); put("editedAt", message.editedAt ?: "")
+                    put("attachments", attachments)
+                })
+            }
+            chatMessageCache.edit().putString(conversationId, array.toString()).apply()
+        }
+    }
+    var messages by remember(selected?.id, myUserId) {
+        mutableStateOf(selected?.let { readCachedChatMessages(it.id) } ?: emptyList())
+    }
     val messageLanguagePreferences = remember {
         context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
     }
@@ -3738,7 +3933,6 @@ fun RemoteCommunicationScreen(
     var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var messageActionBusy by remember { mutableStateOf(false) }
     var reactionEmojiDraft by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var reportTarget by remember { mutableStateOf<RemoteConversation?>(null) }
@@ -3830,7 +4024,7 @@ fun RemoteCommunicationScreen(
                     }.onSuccess { messages = it }
                     runCatching {
                         withContext(Dispatchers.IO) { requireNotNull(repo).listConversations() }
-                    }.onSuccess { conversations = it }
+                    }.onSuccess { conversations = it; cacheInboxConversations(it) }
                 } catch (failure: Throwable) {
                     error = failure.message ?: "Unable to send attachment."
                 } finally {
@@ -3856,9 +4050,14 @@ fun RemoteCommunicationScreen(
         runCatching {
             withContext(Dispatchers.IO) { marketplace.getContractForJob(conversation.jobId) }
         }.onSuccess { contract ->
-            selectedContract = contract?.takeIf {
+            val validContract = contract?.takeIf {
                 (it.clientId == myUserId || it.freelancerId == myUserId) &&
                     (it.clientId == conversation.participantId || it.freelancerId == conversation.participantId)
+            }
+            selectedContract = validContract
+            if (validContract != null) {
+                cachedSelectedContractId = validContract.id
+                chatContractCache.edit().putString(conversation.jobId, validContract.id).apply()
             }
         }.onFailure { selectedContract = null }
     }
@@ -3868,10 +4067,14 @@ fun RemoteCommunicationScreen(
         if (selected == null) return@LaunchedEffect
         val userId = myUserId.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val calls = callRepo ?: return@LaunchedEffect
-        callSessions = emptyList()
+        // Keep the locally cached call timeline visible immediately; refresh it silently.
         while (true) {
             runCatching { withContext(Dispatchers.IO) { calls.listCallHistory(userId, 50) } }
-                .onSuccess { history -> callSessions = history.sortedBy { it.createdAt } }
+                .onSuccess { history ->
+                    val refreshed = history.sortedBy { it.createdAt }
+                    callSessions = refreshed
+                    cacheCallHistory(refreshed)
+                }
             delay(5_000L)
         }
     }
@@ -3881,11 +4084,11 @@ fun RemoteCommunicationScreen(
     LaunchedEffect(repo, initialConversationId) {
         if (repo == null) return@LaunchedEffect
         MessageTranslator.prepareForBengali()
-        loading = true
         error = ""
         runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
             .onSuccess { loadedConversations ->
                 conversations = loadedConversations
+                cacheInboxConversations(loadedConversations)
                 runCatching { withContext(Dispatchers.IO) { repo.listConversationPreferences() } }
                     .onSuccess { inboxPreferences = it }
                 runCatching { withContext(Dispatchers.IO) { repo.listArchivedConversationIds() } }
@@ -3894,11 +4097,9 @@ fun RemoteCommunicationScreen(
                     selected = loadedConversations.firstOrNull { it.id == initialConversationId }
                     if (selected == null) error = "That conversation is not available for this account."
                 }
-                loading = false
             }
             .onFailure {
                 if (it !is kotlinx.coroutines.CancellationException) error = it.message ?: "Unable to load communication data."
-                loading = false
             }
     }
 
@@ -3909,7 +4110,7 @@ fun RemoteCommunicationScreen(
         while (true) {
             delay(5_000L)
             runCatching { withContext(Dispatchers.IO) { remote.listConversations() } }
-                .onSuccess { conversations = it }
+                .onSuccess { conversations = it; cacheInboxConversations(it) }
                 .onFailure {
                     if (it !is kotlinx.coroutines.CancellationException && conversations.isEmpty()) {
                         error = it.message ?: "Unable to refresh conversations."
@@ -3957,12 +4158,20 @@ fun RemoteCommunicationScreen(
                             val bytes = account.downloadProfilePhoto(path)
                             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                         }.getOrNull()
-                        bitmap?.let { conversation.id to it }
+                        bitmap?.let {
+                    cacheInboxPhoto("inbox_${conversation.id}", it)
+                    conversation.id to it
+                }
                     }
                 }.mapNotNull { it.await() }.toMap()
             }
         }
         if (photos.isNotEmpty()) conversationPhotos = conversationPhotos + photos
+    }
+
+    LaunchedEffect(selected?.id, messages, myUserId) {
+        val conversationId = selected?.id ?: return@LaunchedEffect
+        if (messages.isNotEmpty()) cacheChatMessages(conversationId, messages)
     }
 
     LaunchedEffect(selected?.id) {
@@ -3973,17 +4182,22 @@ fun RemoteCommunicationScreen(
     var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(selected?.id, accountRepo) {
         participantProfile = null
-        participantPhoto = null
+        participantPhoto = selected?.let { decodeCachedInboxPhoto("chat_${it.id}") }
         timeVisibleForMessageId = null
         val conversation = selected ?: return@LaunchedEffect
         val path = conversation.participantPhotoPath?.takeIf { it.isNotBlank() }
             ?: return@LaunchedEffect
         val account = accountRepo ?: return@LaunchedEffect
-        participantPhoto = withContext(Dispatchers.IO) {
+        val refreshedPhoto = withContext(Dispatchers.IO) {
             runCatching {
                 val bytes = account.downloadProfilePhoto(path)
                 android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }.getOrNull()
+        }
+        if (refreshedPhoto != null && selected?.id == conversation.id) {
+            participantPhoto = refreshedPhoto
+            cacheInboxPhoto("chat_${conversation.id}", refreshedPhoto)
+            conversationPhotos = conversationPhotos + (conversation.id to refreshedPhoto)
         }
     }
 
@@ -4017,8 +4231,9 @@ fun RemoteCommunicationScreen(
         while (true) {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    if (firstLoad) remote.listMessages(conversation.id)
-                    else remote.listRecentMessages(conversation.id)
+                    // Render the newest page first so the first chat frame is already at
+                    // the latest message. Older history is fetched in the background below.
+                    remote.listRecentMessages(conversation.id)
                 }
             }.onSuccess { loaded ->
                 // Merge server refreshes with messages already accepted from the send response.
@@ -4039,7 +4254,28 @@ fun RemoteCommunicationScreen(
                 // Request the initial position after the first server response is rendered.
                 if (firstLoad || latestChanged) scrollToLatestRequested = true
                 messages = refreshedTimeline
-                firstLoad = false
+                if (firstLoad) {
+                    firstLoad = false
+                    // Keep the latest page visible immediately, then expand history quietly.
+                    launch {
+                        val fullHistory = runCatching {
+                            withContext(Dispatchers.IO) { remote.listMessages(conversation.id) }
+                        }.getOrNull()
+                        if (fullHistory != null && selected?.id == conversation.id) {
+                            val expandedById = LinkedHashMap<String, RemoteMessage>()
+                            messages.forEach { expandedById[it.id] = it }
+                            fullHistory.forEach { incoming ->
+                                val previous = expandedById[incoming.id]
+                                expandedById[incoming.id] = if (previous == null) incoming else incoming.copy(
+                                    reactions = (previous.reactions.keys + incoming.reactions.keys).associateWith { emoji ->
+                                        maxOf(previous.reactions[emoji] ?: 0, incoming.reactions[emoji] ?: 0)
+                                    }
+                                )
+                            }
+                            messages = expandedById.values.sortedBy { timelineTimestamp(it.createdAt) }
+                        }
+                    }
+                }
 
                 // Newly received messages are marked read while the conversation stays open.
                 if (loaded.any { it.senderId != myUserId && !it.read }) {
@@ -4061,7 +4297,7 @@ fun RemoteCommunicationScreen(
                         }
                         messages = mergedAfterRead.values.sortedBy { timelineTimestamp(it.createdAt) }
                         runCatching { withContext(Dispatchers.IO) { remote.listConversations() } }
-                            .onSuccess { conversations = it }
+                            .onSuccess { conversations = it; cacheInboxConversations(it) }
                     }.onFailure {
                         // Leaving this LaunchedEffect when Chat closes cancels its work.
                         // Do not turn that normal composition cancellation into the red Inbox error banner.
@@ -4162,13 +4398,15 @@ fun RemoteCommunicationScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                     )
-                    Text(
-                        formatPresenceStatus(participantPresence, presenceClock),
-                        color = if (participantPresence?.isOnline == true)
-                            androidx.compose.ui.graphics.Color(0xFF16834A)
-                        else androidx.compose.ui.graphics.Color(0xFF718096),
-                        style = MaterialTheme.typography.labelSmall
-                    )
+                    if (participantPresence != null) {
+                        Text(
+                            formatPresenceStatus(participantPresence, presenceClock),
+                            color = if (participantPresence?.isOnline == true)
+                                androidx.compose.ui.graphics.Color(0xFF16834A)
+                            else androidx.compose.ui.graphics.Color(0xFF718096),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
                 IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
                     Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
@@ -4441,7 +4679,7 @@ fun RemoteCommunicationScreen(
                                     Column(Modifier.weight(1f)) {
                                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                             Text(resolvedParticipantNames[conversation.participantId] ?: conversation.participantName.takeUnless { it.matches(Regex("(?i)^[0-9a-f-]{36}$")) }?.ifBlank { "Freelance Hub member" } ?: "Freelance Hub member",
-                                                modifier = Modifier.weight(1f).clickable { selected = conversation; error = "" }, maxLines = 1,
+                                                modifier = Modifier.weight(1f), maxLines = 1,
                                                 color = navy, style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = if (conversation.unreadCount > 0 || isManuallyUnread)
                                                     androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.SemiBold)
@@ -4539,18 +4777,18 @@ fun RemoteCommunicationScreen(
         } else {
             val conversation = selected!!
             val messageListState = remember(conversation.id) { androidx.compose.foundation.lazy.LazyListState(0, 0) }
-            LaunchedEffect(messages.size, callSessions.size, selectedContract?.id, scrollToLatestRequested) {
-                val timelineSize = messages.size + callSessions.count { it.contractId == selectedContract?.id }
+            LaunchedEffect(messages.size, callSessions.size, timelineContractId, scrollToLatestRequested) {
+                val timelineSize = messages.size + callSessions.count { it.contractId == timelineContractId }
                 if (scrollToLatestRequested && timelineSize > 0) {
                     messageListState.scrollToItem(0)
                     scrollToLatestRequested = false
                 }
             }
             val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
-            val timelineEntries = remember(messages, callSessions, selectedContract?.id) {
+            val timelineEntries = remember(messages, callSessions, timelineContractId) {
                 (messages.map { message ->
                     ChatTimelineEntry(timelineTimestamp(message.createdAt), message = message)
-                } + callSessions.filter { it.contractId == selectedContract?.id }.map { call ->
+                } + callSessions.filter { it.contractId == timelineContractId }.map { call ->
                     ChatTimelineEntry(timelineTimestamp(call.createdAt), call = call)
                 }).sortedWith(compareBy<ChatTimelineEntry> { it.sortTime }.thenBy {
                     it.message?.id ?: it.call?.id.orEmpty()
@@ -4794,7 +5032,7 @@ fun RemoteCommunicationScreen(
                         OutlinedTextField(
                             value = body, onValueChange = { if (canReply) body = it },
                             enabled = canReply,
-                            placeholder = { Text(if (replyTarget == null) "Write a message…" else "Write a reply…") },
+                            placeholder = { Text("Message") },
                             minLines = 1, maxLines = 2,
                             modifier = Modifier.weight(1f).heightIn(min = 42.dp, max = 64.dp)
                                 .focusRequester(composerFocusRequester),
@@ -8023,7 +8261,7 @@ private fun parsePresenceInstant(value: String): java.time.Instant? =
         .getOrNull()
 
 private fun formatPresenceStatus(presence: RemoteUserPresence?, nowElapsedRealtimeMs: Long): String {
-    if (presence == null) return "Checking status…"
+    if (presence == null) return ""
     if (presence.isOnline) return "Online"
     val lastSeen = presence.lastSeenAt ?: return "Offline"
     val serverNow = presence.serverNowAt ?: return "Last seen time unavailable"
