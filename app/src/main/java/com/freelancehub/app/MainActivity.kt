@@ -4398,13 +4398,15 @@ fun RemoteCommunicationScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                     )
-                    Text(
-                        formatPresenceStatus(participantPresence, presenceClock),
-                        color = if (participantPresence?.isOnline == true)
-                            androidx.compose.ui.graphics.Color(0xFF16834A)
-                        else androidx.compose.ui.graphics.Color(0xFF718096),
-                        style = MaterialTheme.typography.labelSmall
-                    )
+                    if (participantPresence != null) {
+                        Text(
+                            formatPresenceStatus(participantPresence, presenceClock),
+                            color = if (participantPresence?.isOnline == true)
+                                androidx.compose.ui.graphics.Color(0xFF16834A)
+                            else androidx.compose.ui.graphics.Color(0xFF718096),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
                 IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
                     Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
@@ -8259,7 +8261,7 @@ private fun parsePresenceInstant(value: String): java.time.Instant? =
         .getOrNull()
 
 private fun formatPresenceStatus(presence: RemoteUserPresence?, nowElapsedRealtimeMs: Long): String {
-    if (presence == null) return "Checking status…"
+    if (presence == null) return ""
     if (presence.isOnline) return "Online"
     val lastSeen = presence.lastSeenAt ?: return "Offline"
     val serverNow = presence.serverNowAt ?: return "Last seen time unavailable"
