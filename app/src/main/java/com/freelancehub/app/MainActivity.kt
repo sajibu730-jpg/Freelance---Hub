@@ -3754,9 +3754,31 @@ fun RemoteCommunicationScreen(
     // Use a stable cancellable scope instead of rememberCoroutineScope: a late Activity-result callback
     // may retain this screen's callback after composition disposal. Launching into this cancelled scope
     // is harmless and cannot throw the Compose "coroutine scope left the composition" exception.
-    val scope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
+    val inboxExceptionHandler = remember {
+        kotlinx.coroutines.CoroutineExceptionHandler { _, throwable ->
+            InboxLifecycleDiagnostics.failure("uncaught_inbox_coroutine_failure", throwable)
+        }
+    }
+    val scope = remember {
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + inboxExceptionHandler)
+    }
     DisposableEffect(scope) {
-        onDispose { scope.cancel() }
+        val scopeJob = scope.coroutineContext[CoroutineJob]
+        InboxLifecycleDiagnostics.event(
+            "inbox_composed",
+            "scopeActive=${scopeJob?.isActive}"
+        )
+        scopeJob?.invokeOnCompletion { cause ->
+            if (cause != null) {
+                InboxLifecycleDiagnostics.failure("inbox_scope_completed_with_cause", cause)
+            } else {
+                InboxLifecycleDiagnostics.event("inbox_scope_completed")
+            }
+        }
+        onDispose {
+            InboxLifecycleDiagnostics.event("inbox_disposed")
+            scope.cancel()
+        }
     }
     // Activity-result callbacks can arrive after this screen has left composition.
     // Never launch work through a disposed rememberCoroutineScope.
@@ -3987,7 +4009,10 @@ fun RemoteCommunicationScreen(
         }
     }
 
-    LaunchedEffect(selected?.id) { onConversationOpenChange?.invoke(selected != null) }
+    LaunchedEffect(selected?.id) {
+        InboxLifecycleDiagnostics.event(if (selected == null) "chat_closed" else "chat_opened")
+        onConversationOpenChange?.invoke(selected != null)
+    }
 
     LaunchedEffect(selected?.id, presenceRepo) {
         val conversation = selected
