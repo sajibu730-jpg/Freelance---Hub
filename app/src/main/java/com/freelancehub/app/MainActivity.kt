@@ -2211,6 +2211,7 @@ fun RemoteHomeScreen(
     var me by remember { mutableStateOf<RemoteAccount?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
     var jobs by remember { mutableStateOf<List<RemoteJob>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     fun reload() {
@@ -2221,6 +2222,7 @@ fun RemoteHomeScreen(
             withContext(Dispatchers.Main) {
                 accountResult.onSuccess { me = it }.onFailure { error = it.message ?: "Unable to load account." }
                 jobsResult.onSuccess { jobs = it }.onFailure { error = it.message ?: "Unable to load jobs." }
+                loading = false
             }
         }
     }
