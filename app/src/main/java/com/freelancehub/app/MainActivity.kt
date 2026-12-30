@@ -5018,7 +5018,7 @@ fun RemoteCommunicationScreen(
                         OutlinedTextField(
                             value = body, onValueChange = { if (canReply) body = it },
                             enabled = canReply,
-                            placeholder = { Text(if (replyTarget == null) "Write your message here" else "Write your reply here") },
+                            placeholder = { Text("Message") },
                             minLines = 1, maxLines = 2,
                             modifier = Modifier.weight(1f).heightIn(min = 42.dp, max = 64.dp)
                                 .focusRequester(composerFocusRequester),
