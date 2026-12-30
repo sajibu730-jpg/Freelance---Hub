@@ -2211,8 +2211,8 @@ fun RemoteHomeScreen(
     var me by remember { mutableStateOf<RemoteAccount?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
     var jobs by remember { mutableStateOf<List<RemoteJob>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
     fun reload() {
         loading = true; error = ""
