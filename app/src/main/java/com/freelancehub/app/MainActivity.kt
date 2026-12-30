@@ -3794,7 +3794,6 @@ fun RemoteCommunicationScreen(
     var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var messageActionBusy by remember { mutableStateOf(false) }
     var reactionEmojiDraft by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var reportTarget by remember { mutableStateOf<RemoteConversation?>(null) }
@@ -3950,11 +3949,9 @@ fun RemoteCommunicationScreen(
                     selected = loadedConversations.firstOrNull { it.id == initialConversationId }
                     if (selected == null) error = "That conversation is not available for this account."
                 }
-                loading = false
             }
             .onFailure {
                 if (it !is kotlinx.coroutines.CancellationException) error = it.message ?: "Unable to load communication data."
-                loading = false
             }
     }
 
