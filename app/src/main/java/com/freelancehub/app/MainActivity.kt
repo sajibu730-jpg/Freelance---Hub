@@ -3679,12 +3679,70 @@ fun RemoteCommunicationScreen(
             presenceClock = android.os.SystemClock.elapsedRealtime()
         }
     }
-    var myUserId by remember { mutableStateOf("") }
+    var myUserId by remember {
+        mutableStateOf(runCatching {
+            val payload = tokenStore.readAccessToken()?.split(".")?.getOrNull(1)
+            val decoded = android.util.Base64.decode(
+                payload,
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+            )
+            org.json.JSONObject(String(decoded, Charsets.UTF_8)).optString("sub")
+        }.getOrDefault(""))
+    }
     var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
     var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var resolvedParticipantNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var conversations by remember { mutableStateOf<List<RemoteConversation>>(emptyList()) }
+    val inboxConversationCache = remember(myUserId) {
+        context.getSharedPreferences(
+            "freelance_hub_inbox_conversations_$myUserId",
+            android.content.Context.MODE_PRIVATE
+        )
+    }
+    fun readInboxConversationCache(): List<RemoteConversation> = runCatching {
+        val raw = inboxConversationCache.getString("items", null) ?: return@runCatching emptyList()
+        val array = org.json.JSONArray(raw)
+        buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                add(RemoteConversation(
+                    id = id,
+                    jobId = item.optString("jobId"),
+                    participantId = item.optString("participantId"),
+                    participantName = item.optString("participantName"),
+                    lastMessage = item.optString("lastMessage"),
+                    lastMessageAt = item.optString("lastMessageAt"),
+                    unreadCount = item.optInt("unreadCount"),
+                    messageCount = item.optInt("messageCount"),
+                    participantPhotoPath = item.optString("participantPhotoPath")
+                        .takeIf { it.isNotBlank() && it != "null" }
+                ))
+            }
+        }
+    }.getOrDefault(emptyList())
+    fun cacheInboxConversations(items: List<RemoteConversation>) {
+        runCatching {
+            val array = org.json.JSONArray()
+            items.forEach { item ->
+                array.put(org.json.JSONObject().apply {
+                    put("id", item.id)
+                    put("jobId", item.jobId)
+                    put("participantId", item.participantId)
+                    put("participantName", item.participantName)
+                    put("lastMessage", item.lastMessage)
+                    put("lastMessageAt", item.lastMessageAt)
+                    put("unreadCount", item.unreadCount)
+                    put("messageCount", item.messageCount)
+                    put("participantPhotoPath", item.participantPhotoPath ?: "")
+                })
+            }
+            inboxConversationCache.edit().putString("items", array.toString()).apply()
+        }
+    }
+    var conversations by remember(myUserId) {
+        mutableStateOf(readInboxConversationCache())
+    }
     var inboxSearchQuery by remember { mutableStateOf("") }
     var inboxMessageSearchResults by remember { mutableStateOf<List<RemoteCommunicationRepository.InboxMessageSearchResult>>(emptyList()) }
     var inboxMessageSearchBusy by remember { mutableStateOf(false) }
@@ -3705,7 +3763,7 @@ fun RemoteCommunicationScreen(
         runCatching { java.time.Instant.parse(value).toEpochMilli() }.getOrDefault(0L)
     }
     var callSessions by remember { mutableStateOf<List<InAppCallRepository.CallSession>>(emptyList()) }
-    var messages by remember { mutableStateOf<List<RemoteMessage>>(emptyList()) }
+    var messages by remember(selected?.id) { mutableStateOf<List<RemoteMessage>>(emptyList()) }
     val messageLanguagePreferences = remember {
         context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
     }
@@ -3830,7 +3888,7 @@ fun RemoteCommunicationScreen(
                     }.onSuccess { messages = it }
                     runCatching {
                         withContext(Dispatchers.IO) { requireNotNull(repo).listConversations() }
-                    }.onSuccess { conversations = it }
+                    }.onSuccess { conversations = it; cacheInboxConversations(it) }
                 } catch (failure: Throwable) {
                     error = failure.message ?: "Unable to send attachment."
                 } finally {
@@ -3886,6 +3944,7 @@ fun RemoteCommunicationScreen(
         runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
             .onSuccess { loadedConversations ->
                 conversations = loadedConversations
+                cacheInboxConversations(loadedConversations)
                 runCatching { withContext(Dispatchers.IO) { repo.listConversationPreferences() } }
                     .onSuccess { inboxPreferences = it }
                 runCatching { withContext(Dispatchers.IO) { repo.listArchivedConversationIds() } }
@@ -3909,7 +3968,7 @@ fun RemoteCommunicationScreen(
         while (true) {
             delay(5_000L)
             runCatching { withContext(Dispatchers.IO) { remote.listConversations() } }
-                .onSuccess { conversations = it }
+                .onSuccess { conversations = it; cacheInboxConversations(it) }
                 .onFailure {
                     if (it !is kotlinx.coroutines.CancellationException && conversations.isEmpty()) {
                         error = it.message ?: "Unable to refresh conversations."
@@ -4061,7 +4120,7 @@ fun RemoteCommunicationScreen(
                         }
                         messages = mergedAfterRead.values.sortedBy { timelineTimestamp(it.createdAt) }
                         runCatching { withContext(Dispatchers.IO) { remote.listConversations() } }
-                            .onSuccess { conversations = it }
+                            .onSuccess { conversations = it; cacheInboxConversations(it) }
                     }.onFailure {
                         // Leaving this LaunchedEffect when Chat closes cancels its work.
                         // Do not turn that normal composition cancellation into the red Inbox error banner.
