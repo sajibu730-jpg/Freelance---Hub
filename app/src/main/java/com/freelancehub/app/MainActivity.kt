@@ -2212,7 +2212,6 @@ fun RemoteHomeScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var jobs by remember { mutableStateOf<List<RemoteJob>>(emptyList()) }
     var error by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
     fun reload() {
         loading = true; error = ""
@@ -2222,7 +2221,6 @@ fun RemoteHomeScreen(
             withContext(Dispatchers.Main) {
                 accountResult.onSuccess { me = it }.onFailure { error = it.message ?: "Unable to load account." }
                 jobsResult.onSuccess { jobs = it }.onFailure { error = it.message ?: "Unable to load jobs." }
-                loading = false
             }
         }
     }
@@ -3939,7 +3937,6 @@ fun RemoteCommunicationScreen(
     LaunchedEffect(repo, initialConversationId) {
         if (repo == null) return@LaunchedEffect
         MessageTranslator.prepareForBengali()
-        loading = true
         error = ""
         runCatching { withContext(Dispatchers.IO) { repo.listConversations() } }
             .onSuccess { loadedConversations ->
@@ -4076,8 +4073,9 @@ fun RemoteCommunicationScreen(
         while (true) {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    if (firstLoad) remote.listMessages(conversation.id)
-                    else remote.listRecentMessages(conversation.id)
+                    // Render the newest page first so the first chat frame is already at
+                    // the latest message. Older history is fetched in the background below.
+                    remote.listRecentMessages(conversation.id)
                 }
             }.onSuccess { loaded ->
                 // Merge server refreshes with messages already accepted from the send response.
@@ -4098,7 +4096,28 @@ fun RemoteCommunicationScreen(
                 // Request the initial position after the first server response is rendered.
                 if (firstLoad || latestChanged) scrollToLatestRequested = true
                 messages = refreshedTimeline
-                firstLoad = false
+                if (firstLoad) {
+                    firstLoad = false
+                    // Keep the latest page visible immediately, then expand history quietly.
+                    launch {
+                        val fullHistory = runCatching {
+                            withContext(Dispatchers.IO) { remote.listMessages(conversation.id) }
+                        }.getOrNull()
+                        if (fullHistory != null && selected?.id == conversation.id) {
+                            val expandedById = LinkedHashMap<String, RemoteMessage>()
+                            messages.forEach { expandedById[it.id] = it }
+                            fullHistory.forEach { incoming ->
+                                val previous = expandedById[incoming.id]
+                                expandedById[incoming.id] = if (previous == null) incoming else incoming.copy(
+                                    reactions = (previous.reactions.keys + incoming.reactions.keys).associateWith { emoji ->
+                                        maxOf(previous.reactions[emoji] ?: 0, incoming.reactions[emoji] ?: 0)
+                                    }
+                                )
+                            }
+                            messages = expandedById.values.sortedBy { timelineTimestamp(it.createdAt) }
+                        }
+                    }
+                }
 
                 // Newly received messages are marked read while the conversation stays open.
                 if (loaded.any { it.senderId != myUserId && !it.read }) {
