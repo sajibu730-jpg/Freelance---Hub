@@ -3705,14 +3705,8 @@ fun RemoteCommunicationScreen(
             inboxPhotoCache.edit().putString(key, android.util.Base64.encodeToString(output.toByteArray(), android.util.Base64.NO_WRAP)).apply()
         }
     }
-    var participantPhoto by remember(selected?.id, myUserId) {
-        mutableStateOf(selected?.let { decodeCachedInboxPhoto("chat_${it.id}") })
-    }
-    var conversationPhotos by remember(myUserId) {
-        mutableStateOf(conversations.mapNotNull { item ->
-            decodeCachedInboxPhoto("inbox_${item.id}")?.let { item.id to it }
-        }.toMap())
-    }
+    var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
     var resolvedParticipantNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val inboxConversationCache = remember(myUserId) {
         context.getSharedPreferences(
@@ -3763,6 +3757,14 @@ fun RemoteCommunicationScreen(
     }
     var conversations by remember(myUserId) {
         mutableStateOf(readInboxConversationCache())
+    }
+    LaunchedEffect(conversations, myUserId) {
+        val cachedPhotos = withContext(Dispatchers.IO) {
+            conversations.mapNotNull { item ->
+                decodeCachedInboxPhoto("inbox_${item.id}")?.let { item.id to it }
+            }.toMap()
+        }
+        if (cachedPhotos.isNotEmpty()) conversationPhotos = conversationPhotos + cachedPhotos
     }
     var inboxSearchQuery by remember { mutableStateOf("") }
     var inboxMessageSearchResults by remember { mutableStateOf<List<RemoteCommunicationRepository.InboxMessageSearchResult>>(emptyList()) }
