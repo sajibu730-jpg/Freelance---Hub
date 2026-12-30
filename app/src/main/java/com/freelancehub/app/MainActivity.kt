@@ -3690,8 +3690,29 @@ fun RemoteCommunicationScreen(
         }.getOrDefault(""))
     }
     var participantProfile by remember { mutableStateOf<RemotePublicProfile?>(null) }
-    var participantPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var conversationPhotos by remember { mutableStateOf<Map<String, android.graphics.Bitmap>>(emptyMap()) }
+    val inboxPhotoCache = remember(myUserId) {
+        context.getSharedPreferences("freelance_hub_inbox_photos_$myUserId", android.content.Context.MODE_PRIVATE)
+    }
+    fun decodeCachedInboxPhoto(key: String): android.graphics.Bitmap? = runCatching {
+        val encoded = inboxPhotoCache.getString(key, null) ?: return@runCatching null
+        val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }.getOrNull()
+    fun cacheInboxPhoto(key: String, bitmap: android.graphics.Bitmap) {
+        runCatching {
+            val output = java.io.ByteArrayOutputStream()
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, output)
+            inboxPhotoCache.edit().putString(key, android.util.Base64.encodeToString(output.toByteArray(), android.util.Base64.NO_WRAP)).apply()
+        }
+    }
+    var participantPhoto by remember(selected?.id, myUserId) {
+        mutableStateOf(selected?.let { decodeCachedInboxPhoto("chat_${it.id}") })
+    }
+    var conversationPhotos by remember(myUserId) {
+        mutableStateOf(conversations.mapNotNull { item ->
+            decodeCachedInboxPhoto("inbox_${item.id}")?.let { item.id to it }
+        }.toMap())
+    }
     var resolvedParticipantNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val inboxConversationCache = remember(myUserId) {
         context.getSharedPreferences(
@@ -3763,7 +3784,72 @@ fun RemoteCommunicationScreen(
         runCatching { java.time.Instant.parse(value).toEpochMilli() }.getOrDefault(0L)
     }
     var callSessions by remember { mutableStateOf<List<InAppCallRepository.CallSession>>(emptyList()) }
-    var messages by remember(selected?.id) { mutableStateOf<List<RemoteMessage>>(emptyList()) }
+    val chatMessageCache = remember(myUserId) {
+        context.getSharedPreferences("freelance_hub_chat_messages_$myUserId", android.content.Context.MODE_PRIVATE)
+    }
+    fun readCachedChatMessages(conversationId: String): List<RemoteMessage> = runCatching {
+        val raw = chatMessageCache.getString(conversationId, null) ?: return@runCatching emptyList()
+        val array = org.json.JSONArray(raw)
+        buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val reactionJson = item.optJSONObject("reactions") ?: org.json.JSONObject()
+                val reactions = buildMap {
+                    val keys = reactionJson.keys()
+                    while (keys.hasNext()) { val key = keys.next(); put(key, reactionJson.optInt(key)) }
+                }
+                val attachmentJson = item.optJSONArray("attachments") ?: org.json.JSONArray()
+                val attachments = (0 until attachmentJson.length()).mapNotNull { attachmentIndex ->
+                    val attachment = attachmentJson.optJSONObject(attachmentIndex) ?: return@mapNotNull null
+                    RemoteMessageAttachment(
+                        attachment.optString("id"), attachment.optString("fileName"),
+                        attachment.optString("mimeType"), attachment.optLong("sizeBytes"),
+                        attachment.optString("storagePath"), attachment.optString("createdAt")
+                    )
+                }
+                val id = item.optString("id")
+                if (id.isNotBlank()) add(RemoteMessage(
+                    id = id, conversationId = item.optString("conversationId"),
+                    senderId = item.optString("senderId"), senderName = item.optString("senderName"),
+                    body = item.optString("body"), createdAt = item.optString("createdAt"),
+                    read = item.optBoolean("read"), deleted = item.optBoolean("deleted"),
+                    replyToMessageId = item.optString("replyToMessageId").takeIf { it.isNotBlank() },
+                    reactions = reactions, editedAt = item.optString("editedAt").takeIf { it.isNotBlank() },
+                    attachments = attachments
+                ))
+            }
+        }
+    }.getOrDefault(emptyList())
+    fun cacheChatMessages(conversationId: String, items: List<RemoteMessage>) {
+        runCatching {
+            val array = org.json.JSONArray()
+            items.takeLast(200).forEach { message ->
+                val reactions = org.json.JSONObject()
+                message.reactions.forEach { (emoji, count) -> reactions.put(emoji, count) }
+                val attachments = org.json.JSONArray()
+                message.attachments.forEach { attachment ->
+                    attachments.put(org.json.JSONObject().apply {
+                        put("id", attachment.id); put("fileName", attachment.fileName)
+                        put("mimeType", attachment.mimeType); put("sizeBytes", attachment.sizeBytes)
+                        put("storagePath", attachment.storagePath); put("createdAt", attachment.createdAt)
+                    })
+                }
+                array.put(org.json.JSONObject().apply {
+                    put("id", message.id); put("conversationId", message.conversationId)
+                    put("senderId", message.senderId); put("senderName", message.senderName)
+                    put("body", message.body); put("createdAt", message.createdAt)
+                    put("read", message.read); put("deleted", message.deleted)
+                    put("replyToMessageId", message.replyToMessageId ?: "")
+                    put("reactions", reactions); put("editedAt", message.editedAt ?: "")
+                    put("attachments", attachments)
+                })
+            }
+            chatMessageCache.edit().putString(conversationId, array.toString()).apply()
+        }
+    }
+    var messages by remember(selected?.id, myUserId) {
+        mutableStateOf(selected?.let { readCachedChatMessages(it.id) } ?: emptyList())
+    }
     val messageLanguagePreferences = remember {
         context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
     }
@@ -4012,12 +4098,20 @@ fun RemoteCommunicationScreen(
                             val bytes = account.downloadProfilePhoto(path)
                             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                         }.getOrNull()
-                        bitmap?.let { conversation.id to it }
+                        bitmap?.let {
+                    cacheInboxPhoto("inbox_${conversation.id}", it)
+                    conversation.id to it
+                }
                     }
                 }.mapNotNull { it.await() }.toMap()
             }
         }
         if (photos.isNotEmpty()) conversationPhotos = conversationPhotos + photos
+    }
+
+    LaunchedEffect(selected?.id, messages, myUserId) {
+        val conversationId = selected?.id ?: return@LaunchedEffect
+        if (messages.isNotEmpty()) cacheChatMessages(conversationId, messages)
     }
 
     LaunchedEffect(selected?.id) {
@@ -4028,17 +4122,22 @@ fun RemoteCommunicationScreen(
     var timeVisibleForMessageId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(selected?.id, accountRepo) {
         participantProfile = null
-        participantPhoto = null
+        participantPhoto = selected?.let { decodeCachedInboxPhoto("chat_${it.id}") }
         timeVisibleForMessageId = null
         val conversation = selected ?: return@LaunchedEffect
         val path = conversation.participantPhotoPath?.takeIf { it.isNotBlank() }
             ?: return@LaunchedEffect
         val account = accountRepo ?: return@LaunchedEffect
-        participantPhoto = withContext(Dispatchers.IO) {
+        val refreshedPhoto = withContext(Dispatchers.IO) {
             runCatching {
                 val bytes = account.downloadProfilePhoto(path)
                 android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }.getOrNull()
+        }
+        if (refreshedPhoto != null && selected?.id == conversation.id) {
+            participantPhoto = refreshedPhoto
+            cacheInboxPhoto("chat_${conversation.id}", refreshedPhoto)
+            conversationPhotos = conversationPhotos + (conversation.id to refreshedPhoto)
         }
     }
 
@@ -4518,7 +4617,7 @@ fun RemoteCommunicationScreen(
                                     Column(Modifier.weight(1f)) {
                                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                             Text(resolvedParticipantNames[conversation.participantId] ?: conversation.participantName.takeUnless { it.matches(Regex("(?i)^[0-9a-f-]{36}$")) }?.ifBlank { "Freelance Hub member" } ?: "Freelance Hub member",
-                                                modifier = Modifier.weight(1f).clickable { selected = conversation; error = "" }, maxLines = 1,
+                                                modifier = Modifier.weight(1f), maxLines = 1,
                                                 color = navy, style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = if (conversation.unreadCount > 0 || isManuallyUnread)
                                                     androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.SemiBold)
