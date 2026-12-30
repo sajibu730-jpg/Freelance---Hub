@@ -3785,7 +3785,49 @@ fun RemoteCommunicationScreen(
     }.getOrElse {
         runCatching { java.time.Instant.parse(value).toEpochMilli() }.getOrDefault(0L)
     }
-    var callSessions by remember { mutableStateOf<List<InAppCallRepository.CallSession>>(emptyList()) }
+    val callHistoryCache = remember(myUserId) {
+        context.getSharedPreferences("freelance_hub_call_history_$myUserId", android.content.Context.MODE_PRIVATE)
+    }
+    fun readCachedCallHistory(): List<InAppCallRepository.CallSession> = runCatching {
+        val raw = callHistoryCache.getString("items", null) ?: return@runCatching emptyList()
+        val array = org.json.JSONArray(raw)
+        buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optString("id")
+                if (id.isNotBlank()) add(InAppCallRepository.CallSession(
+                    id = id,
+                    contractId = item.optString("contractId"),
+                    callerId = item.optString("callerId"),
+                    recipientId = item.optString("recipientId"),
+                    mediaType = item.optString("mediaType"),
+                    status = item.optString("status"),
+                    expiresAt = item.optString("expiresAt"),
+                    createdAt = item.optString("createdAt"),
+                    acceptedAt = item.optString("acceptedAt").takeIf { it.isNotBlank() },
+                    endedAt = item.optString("endedAt").takeIf { it.isNotBlank() }
+                ))
+            }
+        }
+    }.getOrDefault(emptyList())
+    fun cacheCallHistory(items: List<InAppCallRepository.CallSession>) {
+        runCatching {
+            val array = org.json.JSONArray()
+            items.take(50).forEach { call ->
+                array.put(org.json.JSONObject().apply {
+                    put("id", call.id); put("contractId", call.contractId)
+                    put("callerId", call.callerId); put("recipientId", call.recipientId)
+                    put("mediaType", call.mediaType); put("status", call.status)
+                    put("expiresAt", call.expiresAt); put("createdAt", call.createdAt)
+                    put("acceptedAt", call.acceptedAt ?: ""); put("endedAt", call.endedAt ?: "")
+                })
+            }
+            callHistoryCache.edit().putString("items", array.toString()).apply()
+        }
+    }
+    var callSessions by remember(myUserId) {
+        mutableStateOf(readCachedCallHistory())
+    }
     val chatMessageCache = remember(myUserId) {
         context.getSharedPreferences("freelance_hub_chat_messages_$myUserId", android.content.Context.MODE_PRIVATE)
     }
@@ -4013,10 +4055,14 @@ fun RemoteCommunicationScreen(
         if (selected == null) return@LaunchedEffect
         val userId = myUserId.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val calls = callRepo ?: return@LaunchedEffect
-        callSessions = emptyList()
+        // Keep the locally cached call timeline visible immediately; refresh it silently.
         while (true) {
             runCatching { withContext(Dispatchers.IO) { calls.listCallHistory(userId, 50) } }
-                .onSuccess { history -> callSessions = history.sortedBy { it.createdAt } }
+                .onSuccess { history ->
+                    val refreshed = history.sortedBy { it.createdAt }
+                    callSessions = refreshed
+                    cacheCallHistory(refreshed)
+                }
             delay(5_000L)
         }
     }
@@ -4972,7 +5018,7 @@ fun RemoteCommunicationScreen(
                         OutlinedTextField(
                             value = body, onValueChange = { if (canReply) body = it },
                             enabled = canReply,
-                            placeholder = { Text(if (replyTarget == null) "Write a message…" else "Write a reply…") },
+                            placeholder = { Text(if (replyTarget == null) "Write your message here" else "Write your reply here") },
                             minLines = 1, maxLines = 2,
                             modifier = Modifier.weight(1f).heightIn(min = 42.dp, max = 64.dp)
                                 .focusRequester(composerFocusRequester),
