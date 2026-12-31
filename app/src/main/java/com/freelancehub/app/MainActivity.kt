@@ -3935,6 +3935,7 @@ fun RemoteCommunicationScreen(
     var messageActionBusy by remember { mutableStateOf(false) }
     var showAllReactionEmojis by remember(messageActionTarget?.id) { mutableStateOf(false) }
     var reactionEmojiCategory by remember(messageActionTarget?.id) { mutableStateOf("All") }
+    var reactionEmojiSearch by remember(messageActionTarget?.id) { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var reportTarget by remember { mutableStateOf<RemoteConversation?>(null) }
@@ -5166,104 +5167,7 @@ fun RemoteCommunicationScreen(
                         style = MaterialTheme.typography.labelMedium
                     )
                     val reactionEmojis = listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉", "👏", "🥰", "💯", "🤔")
-                    val allReactionEmojis = listOf(
-                        "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "🥲", "😊", "😇", "🙂", "🙃", "😉", "😌", "😍", "🥰",
-                        "😘", "😗", "😙", "😚", "😋", "😛", "😜", "🤪", "😝", "🤑", "🤗", "🤭", "🫢", "🫣", "🤫", "🤔",
-                        "🫡", "🤐", "🤨", "😐", "😑", "😶", "🫥", "😏", "😒", "🙄", "😬", "😮‍💨", "🤥", "😔", "😪", "🤤",
-                        "😴", "😷", "🤒", "🤕", "🤢", "🤮", "🤧", "🥵", "🥶", "🥴", "😵", "🤯", "🤠", "🥳", "🥸", "😎",
-                        "🤓", "🧐", "😕", "🫤", "😟", "🙁", "☹️", "😮", "😯", "😲", "😳", "🥺", "🥹", "😦", "😧", "😨",
-                        "😰", "😥", "😢", "😭", "😱", "😖", "😣", "😞", "😓", "😩", "😫", "🥱", "😤", "😡", "😠", "🤬",
-                        "😈", "👿", "💀", "☠️", "💩", "🤡", "👹", "👺", "👻", "👽", "👾", "🤖", "🎃", "😺", "😸", "😹",
-                        "😻", "😼", "😽", "🙀", "😿", "😾", "🙈", "🙉", "🙊", "💋", "💌", "💘", "💝", "💖", "💗", "💓",
-                        "💞", "💕", "💟", "❣️", "💔", "❤️‍🔥", "❤️‍🩹", "🩷", "🧡", "💛", "💚", "💙", "🩵", "💜", "🤎", "🖤",
-                        "🩶", "🤍", "💯", "💢", "💥", "💫", "💦", "💨", "🕳️", "💬", "👋", "🤚", "🖐️", "✋", "🖖", "👌",
-                        "🤌", "🤏", "✌️", "🤞", "🫰", "🤟", "🤘", "🤙", "👈", "👉", "👆", "👇", "☝️", "👍", "👎", "✊",
-                        "👊", "🤛", "🤜", "👏", "🙌", "🫶", "👐", "🤲", "🤝", "🙏", "✍️", "💅", "🤳", "💪", "🦾", "🦿",
-                        "🦵", "🦶", "👂", "🦻", "👃", "🧠", "🫀", "🫁", "🦷", "🦴", "👀", "👁️", "👅", "👄", "🫦", "👶",
-                        "🧒", "👦", "👧", "🧑", "👨", "👩", "🧔", "👴", "👵", "🙍", "🙎", "🙅", "🙆", "💁", "🙋", "🧏",
-                        "🙇", "🤦", "🤷", "👮", "🕵️", "💂", "🥷", "👷", "🤴", "👸", "👳", "👲", "🧕", "🤵", "👰", "🤰",
-                        "🫃", "🫄", "🤱", "👼", "🎅", "🤶", "🧑‍🎄", "🦸", "🦹", "🧙", "🧚", "🧛", "🧜", "🧝", "🧞", "🧟",
-                        "💆", "💇", "🚶", "🧍", "🧎", "🏃", "💃", "🕺", "🕴️", "👯", "🧖", "🧗", "🤺", "🏇", "⛷️", "🏂",
-                        "🏌️", "🏄", "🚣", "🏊", "⛹️", "🏋️", "🚴", "🚵", "🤸", "🤼", "🤽", "🤾", "🤹", "🧘", "🛀", "🛌",
-                        "🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐻‍❄️", "🐨", "🐯", "🦁", "🐮", "🐷", "🐸", "🐵",
-                        "🙊", "🐔", "🐧", "🐦", "🐤", "🦆", "🦅", "🦉", "🦇", "🐺", "🐗", "🐴", "🦄", "🐝", "🪱", "🐛",
-                        "🦋", "🐌", "🐞", "🐜", "🪰", "🪲", "🦟", "🦗", "🕷️", "🦂", "🐢", "🐍", "🦎", "🦖", "🦕", "🐙",
-                        "🦑", "🦐", "🦞", "🦀", "🐡", "🐠", "🐟", "🐬", "🐳", "🐋", "🦈", "🐊", "🐅", "🐆", "🦓", "🦍",
-                        "🦧", "🐘", "🦛", "🦏", "🐪", "🐫", "🦒", "🦘", "🦬", "🐃", "🐂", "🐄", "🐎", "🐖", "🐏", "🐑",
-                        "🦙", "🐐", "🦌", "🐕", "🐩", "🦮", "🐈", "🐓", "🦃", "🦚", "🦜", "🦢", "🦩", "🕊️", "🐇", "🦝",
-                        "🦨", "🦡", "🦦", "🦥", "🐁", "🐀", "🐿️", "🦔", "🌵", "🎄", "🌲", "🌳", "🌴", "🌱", "🌿", "☘️",
-                        "🍀", "🎍", "🪴", "🎋", "🍃", "🍂", "🍁", "🍄", "🐚", "🌾", "💐", "🌷", "🌹", "🥀", "🌺", "🌸",
-                        "🌼", "🌻", "🌞", "🌝", "🌛", "🌜", "🌚", "🌕", "🌖", "🌗", "🌘", "🌑", "🌒", "🌓", "🌔", "🌙",
-                        "🌎", "🌍", "🌏", "🪐", "💫", "⭐", "🌟", "✨", "⚡", "☄️", "💥", "🔥", "🌪️", "🌈", "☀️", "🌤️",
-                        "⛅", "🌥️", "☁️", "🌦️", "🌧️", "⛈️", "🌩️", "🌨️", "❄️", "☃️", "⛄", "🌬️", "💨", "💧", "💦", "☔",
-                        "🍏", "🍎", "🍐", "🍊", "🍋", "🍌", "🍉", "🍇", "🍓", "🫐", "🍈", "🍒", "🍑", "🥭", "🍍", "🥥",
-                        "🥝", "🍅", "🍆", "🥑", "🥦", "🥬", "🥒", "🌶️", "🫑", "🌽", "🥕", "🫒", "🧄", "🧅", "🥔", "🍠",
-                        "🥐", "🥯", "🍞", "🥖", "🥨", "🧀", "🥚", "🍳", "🧈", "🥞", "🧇", "🥓", "🥩", "🍗", "🍖", "🦴",
-                        "🌭", "🍔", "🍟", "🍕", "🫓", "🥪", "🥙", "🧆", "🌮", "🌯", "🫔", "🥗", "🥘", "🫕", "🍝", "🍜",
-                        "🍲", "🍛", "🍣", "🍱", "🥟", "🦪", "🍤", "🍙", "🍚", "🍘", "🍥", "🥠", "🥮", "🍢", "🍡", "🍧",
-                        "🍨", "🍦", "🥧", "🧁", "🍰", "🎂", "🍮", "🍭", "🍬", "🍫", "🍿", "🍩", "🍪", "🌰", "🥜", "🍯",
-                        "🍼", "🥛", "☕", "🫖", "🍵", "🧃", "🥤", "🧋", "🍶", "🍺", "🍻", "🥂", "🍷", "🥃", "🍸", "🍹",
-                        "🧉", "🍾", "🧊", "🥄", "🍴", "🍽️", "🥣", "🥡", "🥢", "🧂", "⚽", "🏀", "🏈", "⚾", "🥎", "🎾",
-                        "🏐", "🏉", "🥏", "🎱", "🪀", "🏓", "🏸", "🏒", "🏑", "🥍", "🏏", "🪃", "🥅", "⛳", "🪁", "🏹",
-                        "🎣", "🤿", "🥊", "🥋", "🎽", "🛹", "🛼", "🛷", "⛸️", "🥌", "🎿", "⛷️", "🏂", "🎯", "🪄", "🎮",
-                        "🕹️", "🎲", "♟️", "🧩", "🧸", "🪅", "🪩", "🎭", "🎨", "🧵", "🪡", "🧶", "🪢", "🎼", "🎤", "🎧",
-                        "🎷", "🪗", "🎸", "🎹", "🎺", "🎻", "🪕", "🥁", "🪘", "📱", "💻", "⌨️", "🖥️", "🖨️", "🖱️", "🕹️",
-                        "💡", "🔦", "🕯️", "🪔", "📷", "📸", "📹", "🎥", "📺", "📻", "⏰", "⌚", "📅", "📌", "📎", "✂️",
-                        "🖊️", "✏️", "📝", "📚", "📖", "🔒", "🔑", "🔨", "🛠️", "⚙️", "🧰", "🧲", "💊", "🩹", "🩺", "🚗",
-                        "🚕", "🚙", "🚌", "🚎", "🏎️", "🚓", "🚑", "🚒", "🚚", "🚛", "🚜", "🛵", "🏍️", "🚲", "🛴", "🚂",
-                        "🚆", "🚇", "✈️", "🛫", "🛬", "🚀", "🛸", "🚁", "⛵", "🚤", "🛳️", "⚓", "🏝️", "🏖️", "🏕️", "🏠",
-                        "🏡", "🏢", "🏬", "🏥", "🏦", "🏫", "🏰", "🗼", "🗽", "⛪", "🕌", "🛕", "⛩️", "🌁", "🌃", "🌆",
-                        "🌇", "🌉", "🎠", "🎡", "🎢", "🎪", "🎟️", "🎫", "🏆", "🥇", "🥈", "🥉", "🏅", "🎖️", "🏵️", "🎗️",
-                        "🎁", "🎈", "🎉", "🎊", "🎀", "🎐", "🪄", "🪅", "🧧", "🎆", "🎇", "🧨", "✨", "🎃", "🎄", "🎋",
-                        "🎍", "🎎", "🎏", "🎐", "🎑", "🧨", "🎀", "🎁", "🎗️", "🎟️", "🎫", "🎖️", "🏆", "🥇", "🥈", "🥉",
-                        "⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🏉", "🎱", "🏓", "🏸", "🥊", "🥋", "🎯", "🎮", "🎲", "♟️",
-                        "❤️", "🩷", "🧡", "💛", "💚", "💙", "🩵", "💜", "🤎", "🖤", "🩶", "🤍", "💔", "❣️", "💕", "💞",
-                        "💓", "💗", "💖", "💘", "💝", "💟", "☮️", "✝️", "☪️", "🕉️", "☸️", "✡️", "🔯", "🕎", "☯️", "☦️",
-                        "🛐", "⛎", "♈", "♉", "♊", "♋", "♌", "♍", "♎", "♏", "♐", "♑", "♒", "♓", "🆔", "⚛️", "🉑",
-                        "☢️", "☣️", "📴", "📳", "🈶", "🈚", "🈸", "🈺", "🈷️", "✴️", "🆚", "💮", "🉐", "㊙️", "㊗️", "🈴",
-                        "🈵", "🈹", "🈲", "🅰️", "🅱️", "🆎", "🅾️", "🆑", "🆒", "🆓", "ℹ️", "🆕", "🆖", "🆗", "🆙", "🆘",
-                        "🆛", "🆜", "🆝", "🆞", "🆟", "🆠", "🆡", "🆢", "🆣", "🆤", "🆥", "🆦", "🆧", "🆨", "🆩", "🆪",
-                        "🆫", "🆬", "🆭", "🆮", "🆯", "🆰", "🆱", "🆲", "🆳", "🆴", "🆵", "🆶", "🆷", "🆸", "🆹", "🆺",
-                        "🆻", "🆼", "🆽", "🆾", "🆿", "🆀", "🆁", "🆂", "🆃", "🆄", "🆅", "🆆", "🆇", "🆈", "🆉", "🔴",
-                        "🟠", "🟡", "🟢", "🔵", "🟣", "🟤", "⚫", "⚪", "🟥", "🟧", "🟨", "🟩", "🟦", "🟪", "🟫", "⬛",
-                        "⬜", "◼️", "◻️", "🔶", "🔷", "🔸", "🔹", "🔺", "🔻", "💠", "🔘", "🔳", "🔲", "🏁", "🚩", "🎌",
-                        "🏴", "🏳️", "🏳️‍🌈", "🏳️‍⚧️", "🇦🇪", "🇧🇩", "🇺🇸", "🇬🇧", "🇨🇦", "🇦🇺", "🇮🇳", "🇵🇰", "🇸🇦"
-                    ) + run {
-                        val countryCodes = ("AC AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ " +
-                            "CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY " +
-                            "HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ " +
-                            "NA NC NE NF NG NI NL NO NP NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW EU UN XK").split(" ")
-                        val flags = countryCodes.map { code ->
-                            buildString {
-                                code.forEach { letter -> appendCodePoint(0x1F1E6 + (letter - 'A')) }
-                            }
-                        }
-                        val toneBases = listOf(
-                            "👋", "🤚", "🖐️", "✋", "🖖", "👌", "🤌", "🤏", "✌️", "🤞",
-                            "🫰", "🤟", "🤘", "🤙", "👈", "👉", "👆", "👇", "☝️", "👍",
-                            "👎", "✊", "👊", "🤛", "🤜", "👏", "🙌", "🫶", "👐", "🤲",
-                            "🙏", "💪", "🦵", "🦶", "🫱", "🫲", "🫳", "🫴", "🫷", "🫸"
-                        )
-                        val skinTones = toneBases.flatMap { base ->
-                            (0x1F3FB..0x1F3FF).map { tone ->
-                                base + String(Character.toChars(tone))
-                            }
-                        }
-                        flags + skinTones + listOf(
-                            "🧑‍🦰", "🧑‍🦱", "🧑‍🦳", "🧑‍🦲", "👨‍🦰", "👨‍🦱", "👨‍🦳", "👨‍🦲",
-                            "👩‍🦰", "👩‍🦱", "👩‍🦳", "👩‍🦲", "👨‍⚕️", "👩‍⚕️", "🧑‍⚕️",
-                            "👨‍🎓", "👩‍🎓", "🧑‍🎓", "👨‍🏫", "👩‍🏫", "🧑‍🏫", "👨‍⚖️", "👩‍⚖️",
-                            "🧑‍⚖️", "👨‍🌾", "👩‍🌾", "🧑‍🌾", "👨‍🍳", "👩‍🍳", "🧑‍🍳",
-                            "👨‍🔧", "👩‍🔧", "🧑‍🔧", "👨‍🏭", "👩‍🏭", "🧑‍🏭", "👨‍💼", "👩‍💼",
-                            "🧑‍💼", "👨‍🔬", "👩‍🔬", "🧑‍🔬", "👨‍💻", "👩‍💻", "🧑‍💻",
-                            "👨‍🎤", "👩‍🎤", "🧑‍🎤", "👨‍🎨", "👩‍🎨", "🧑‍🎨", "👨‍✈️", "👩‍✈️",
-                            "🧑‍✈️", "👨‍🚀", "👩‍🚀", "🧑‍🚀", "👨‍🚒", "👩‍🚒", "🧑‍🚒",
-                            "🧑‍🍼", "👨‍🍼", "👩‍🍼", "🫨", "🫩", "🫪", "🫯", "🪿", "🫎",
-                            "🫏", "🪼", "🪸", "🪻", "🫚", "🫛", "🫜", "🪇", "🪈", "🪉",
-                            "🪏", "🪾", "🪭", "🪮", "🪯", "🫟", "🪬", "🪧", "🪪", "🪫",
-                            "🫗", "🫙", "🛜", "🪩"
-                        )
-                    }.distinct()
+                    val allReactionEmojis = EmojiCatalog.all
                     fun applyReaction(emoji: String) {
                         messageActionBusy = true
                         messageActionTarget = null
@@ -5313,34 +5217,6 @@ fun RemoteCommunicationScreen(
                         }
                     }
                     if (showAllReactionEmojis) {
-                        val emojiCategories = listOf(
-                            "All", "Smileys", "People", "Animals", "Food", "Travel",
-                            "Activities", "Objects", "Symbols", "Flags"
-                        )
-                        fun belongsToEmojiCategory(emoji: String, category: String): Boolean {
-                            if (category == "All") return true
-                            val codePoint = emoji.codePointAt(0)
-                            return when (category) {
-                                "Smileys" -> codePoint in 0x1F600..0x1F64F ||
-                                    codePoint in 0x1F910..0x1F92F || codePoint in 0x1F970..0x1F97F
-                                "People" -> codePoint in 0x1F440..0x1F4FF ||
-                                    codePoint in 0x1F9B0..0x1F9BF || codePoint in 0x1F9D1..0x1F9DD
-                                "Animals" -> codePoint in 0x1F400..0x1F43F ||
-                                    codePoint in 0x1F980..0x1F9AE
-                                "Food" -> codePoint in 0x1F330..0x1F37F ||
-                                    codePoint in 0x1F950..0x1F96F || codePoint in 0x1F9C0..0x1F9CB
-                                "Travel" -> codePoint in 0x1F300..0x1F320 ||
-                                    codePoint in 0x1F680..0x1F6FF || codePoint in 0x1F3D0..0x1F3F0
-                                "Activities" -> codePoint in 0x1F3A0..0x1F3CF ||
-                                    codePoint in 0x1F93C..0x1F945 || codePoint in 0x1F947..0x1F94F
-                                "Objects" -> codePoint in 0x1F4A0..0x1F5FF ||
-                                    codePoint in 0x1F9E0..0x1F9FF
-                                "Symbols" -> codePoint in 0x2300..0x23FF ||
-                                    codePoint in 0x2600..0x27BF || codePoint in 0x2B00..0x2BFF
-                                "Flags" -> codePoint in 0x1F1E6..0x1F1FF || codePoint == 0x1F3F4
-                                else -> true
-                            }
-                        }
                         Column(
                             modifier = Modifier.fillMaxWidth()
                                 .background(androidx.compose.ui.graphics.Color(0xFFF5F8FE),
@@ -5356,7 +5232,7 @@ fun RemoteCommunicationScreen(
                                     Text("Emoji reactions", style = MaterialTheme.typography.titleSmall,
                                         color = androidx.compose.ui.graphics.Color(0xFF102A56),
                                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                                    Text("Choose one reaction for this message",
+                                    Text("Choose one emoji for this message",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = androidx.compose.ui.graphics.Color(0xFF718096))
                                 }
@@ -5364,10 +5240,18 @@ fun RemoteCommunicationScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = androidx.compose.ui.graphics.Color(0xFF246BFD))
                             }
+                            OutlinedTextField(
+                                value = reactionEmojiSearch,
+                                onValueChange = { reactionEmojiSearch = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                placeholder = { Text("Search emoji by name") },
+                                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) }
+                            )
                             androidx.compose.foundation.lazy.LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                items(emojiCategories) { category ->
+                                items(listOf("All") + EmojiCatalog.groups) { category ->
                                     FilterChip(
                                         selected = reactionEmojiCategory == category,
                                         onClick = { reactionEmojiCategory = category },
@@ -5375,8 +5259,11 @@ fun RemoteCommunicationScreen(
                                     )
                                 }
                             }
-                            val visibleEmojis = allReactionEmojis.filter {
-                                belongsToEmojiCategory(it, reactionEmojiCategory)
+                            val visibleEmojis = allReactionEmojis.filter { item ->
+                                (reactionEmojiCategory == "All" || item.group == reactionEmojiCategory) &&
+                                    (reactionEmojiSearch.isBlank() ||
+                                        item.name.contains(reactionEmojiSearch.trim(), ignoreCase = true) ||
+                                        item.emoji.contains(reactionEmojiSearch.trim()))
                             }
                             androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
                                 columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 40.dp),
@@ -5384,11 +5271,11 @@ fun RemoteCommunicationScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                items(visibleEmojis) { emoji ->
+                                items(visibleEmojis, key = { it.emoji }) { item ->
                                     Surface(
                                         modifier = Modifier.size(40.dp).clickable(
                                             enabled = !messageActionBusy && !target.deleted
-                                        ) { applyReaction(emoji) },
+                                        ) { applyReaction(item.emoji) },
                                         shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
                                         color = androidx.compose.ui.graphics.Color.White,
                                         border = androidx.compose.foundation.BorderStroke(
@@ -5396,10 +5283,15 @@ fun RemoteCommunicationScreen(
                                         )
                                     ) {
                                         Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                            Text(emoji, fontSize = 23.sp)
+                                            Text(item.emoji, fontSize = 23.sp)
                                         }
                                     }
                                 }
+                            }
+                            if (visibleEmojis.isEmpty()) {
+                                Text("No emoji found. Try another search.",
+                                    color = androidx.compose.ui.graphics.Color(0xFF718096),
+                                    style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
