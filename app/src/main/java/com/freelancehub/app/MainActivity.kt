@@ -4058,9 +4058,12 @@ fun RemoteCommunicationScreen(
                     (it.clientId == conversation.participantId || it.freelancerId == conversation.participantId)
             }
             selectedContract = validContract
-            if (validContract != null) {
+            if (validContract?.status == "active") {
                 cachedSelectedContractId = validContract.id
                 chatContractCache.edit().putString(conversation.jobId, validContract.id).apply()
+            } else {
+                cachedSelectedContractId = null
+                chatContractCache.edit().remove(conversation.jobId).apply()
             }
         }.onFailure { selectedContract = null }
     }
@@ -4385,16 +4388,19 @@ fun RemoteCommunicationScreen(
                     }
                 }
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f).clickable {
-                    onOpenParticipantProfile?.invoke(
-                        conversationHeader.participantId,
-                        if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
-                        conversationHeader.participantName,
-                        participantPhoto,
-                        conversationHeader.id,
-                        conversationHeader.id
-                    )
-                }) {
+                Column(
+                    Modifier.weight(1f).height(42.dp).clickable {
+                        onOpenParticipantProfile?.invoke(
+                            conversationHeader.participantId,
+                            if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
+                            conversationHeader.participantName,
+                            participantPhoto,
+                            conversationHeader.id,
+                            conversationHeader.id
+                        )
+                    },
+                    verticalArrangement = Arrangement.Top
+                ) {
                     Text(
                         participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
                             ?: resolvedParticipantNames[conversationHeader.participantId]
@@ -4402,44 +4408,63 @@ fun RemoteCommunicationScreen(
                             ?: "Freelance Hub member",
                         color = androidx.compose.ui.graphics.Color(0xFF102A56),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        maxLines = 1
                     )
-                    if (participantPresence != null) {
-                        Text(
-                            formatPresenceStatus(participantPresence, presenceClock),
-                            color = if (participantPresence?.isOnline == true)
-                                androidx.compose.ui.graphics.Color(0xFF16834A)
-                            else androidx.compose.ui.graphics.Color(0xFF718096),
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
+                    Text(
+                        if (participantPresence?.isOnline == true) "Online" else "Offline",
+                        color = if (participantPresence?.isOnline == true)
+                            androidx.compose.ui.graphics.Color(0xFF16834A)
+                        else androidx.compose.ui.graphics.Color(0xFF718096),
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
                 IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
                     Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
                 }
-                if (selectedContract?.status == "active") {
-                    IconButton(onClick = {
-                        context.startActivity(
-                            InAppCallActivity.outgoingIntent(
-                                context, selectedContract!!.id, conversationHeader.participantName,
-                                "audio", conversationHeader.id
+                val activeCallContractId = selectedContract?.takeIf { it.status == "active" }?.id
+                    ?: cachedSelectedContractId
+                IconButton(
+                    enabled = !activeCallContractId.isNullOrBlank(),
+                    onClick = {
+                        activeCallContractId?.let { contractId ->
+                            context.startActivity(
+                                InAppCallActivity.outgoingIntent(
+                                    context, contractId, conversationHeader.participantName,
+                                    "audio", conversationHeader.id
+                                )
                             )
-                        )
-                    }) {
-                        Icon(Icons.Filled.Call, contentDescription = "Start audio call",
-                            tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                        }
                     }
-                    IconButton(onClick = {
-                        context.startActivity(
-                            InAppCallActivity.outgoingIntent(
-                                context, selectedContract!!.id, conversationHeader.participantName,
-                                "video", conversationHeader.id
+                ) {
+                    Icon(
+                        Icons.Filled.Call,
+                        contentDescription = "Start audio call",
+                        tint = if (activeCallContractId.isNullOrBlank())
+                            androidx.compose.ui.graphics.Color(0xFF9AA7B8)
+                        else androidx.compose.ui.graphics.Color(0xFF246BFD)
+                    )
+                }
+                IconButton(
+                    enabled = !activeCallContractId.isNullOrBlank(),
+                    onClick = {
+                        activeCallContractId?.let { contractId ->
+                            context.startActivity(
+                                InAppCallActivity.outgoingIntent(
+                                    context, contractId, conversationHeader.participantName,
+                                    "video", conversationHeader.id
+                                )
                             )
-                        )
-                    }) {
-                        Icon(Icons.Filled.Videocam, contentDescription = "Start video call",
-                            tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                        }
                     }
+                ) {
+                    Icon(
+                        Icons.Filled.Videocam,
+                        contentDescription = "Start video call",
+                        tint = if (activeCallContractId.isNullOrBlank())
+                            androidx.compose.ui.graphics.Color(0xFF9AA7B8)
+                        else androidx.compose.ui.graphics.Color(0xFF246BFD)
+                    )
                 }
             }
         }
@@ -5035,19 +5060,36 @@ fun RemoteCommunicationScreen(
                                 keyboardController?.show()
                             }
                         ) { Text("😊") }
-                        OutlinedTextField(
-                            value = body, onValueChange = { if (canReply) body = it },
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = body,
+                            onValueChange = { if (canReply) body = it },
                             enabled = canReply,
-                            placeholder = { Text("Message") },
-                            minLines = 1, maxLines = 2,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = androidx.compose.ui.graphics.Color(0xFF102A56)
+                            ),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(
+                                androidx.compose.ui.graphics.Color(0xFF246BFD)
+                            ),
                             modifier = Modifier.weight(1f).height(48.dp)
+                                .padding(horizontal = 4.dp)
                                 .focusRequester(composerFocusRequester),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-                                focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-                                unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
-                                focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent
-                            )
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                                    contentAlignment = androidx.compose.ui.Alignment.CenterStart
+                                ) {
+                                    if (body.isEmpty()) {
+                                        Text(
+                                            "Message",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = androidx.compose.ui.graphics.Color(0xFF718096),
+                                            maxLines = 1
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            }
                         )
                         TextButton(onClick = {
                             val text = body.trim()
