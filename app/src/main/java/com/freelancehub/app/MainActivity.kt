@@ -5295,20 +5295,20 @@ fun RemoteCommunicationScreen(
                                         item.emoji.contains(reactionEmojiSearch.trim()))
                             }
                             androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 40.dp),
+                                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 42.dp),
                                 modifier = Modifier.fillMaxWidth().heightIn(max = 264.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 items(visibleEmojis, key = { it.emoji }) { item ->
                                     Surface(
-                                        modifier = Modifier.size(44.dp).clickable(
+                                        modifier = Modifier.size(42.dp).clickable(
                                             enabled = !messageActionBusy && !target.deleted
                                         ) { applyReaction(item.emoji) },
-                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                                        color = androidx.compose.ui.graphics.Color.White,
+                                        shape = androidx.compose.foundation.shape.CircleShape,
+                                        color = androidx.compose.ui.graphics.Color(0xFFEEF4FF),
                                         border = androidx.compose.foundation.BorderStroke(
-                                            1.dp, androidx.compose.ui.graphics.Color(0xFFE1E8F2)
+                                            1.dp, androidx.compose.ui.graphics.Color(0xFFD8E5F8)
                                         ),
                                         shadowElevation = 0.5.dp
                                     ) {
