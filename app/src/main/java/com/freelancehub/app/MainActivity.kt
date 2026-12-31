@@ -4412,7 +4412,11 @@ fun RemoteCommunicationScreen(
                         maxLines = 1
                     )
                     Text(
-                        if (participantPresence?.isOnline == true) "Online" else "Offline",
+                        when (participantPresence?.isOnline) {
+                            true -> "Online"
+                            false -> "Offline"
+                            null -> ""
+                        },
                         color = if (participantPresence?.isOnline == true)
                             androidx.compose.ui.graphics.Color(0xFF16834A)
                         else androidx.compose.ui.graphics.Color(0xFF718096),
