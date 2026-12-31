@@ -1,10 +1,8 @@
 package com.freelancehub.app
 
-/**
- * Unicode Emoji 18.0 fully-qualified emoji keyboard data.
+/** Unicode Emoji 18.0 fully-qualified emoji keyboard data.
  * Source: Unicode Consortium, UTS #51 emoji-test.txt.
- * Unicode data is subject to the Unicode Terms of Use:
- * https://www.unicode.org/terms_of_use.html
+ * Unicode terms: https://www.unicode.org/terms_of_use.html
  */
 internal data class EmojiCatalogItem(val emoji: String, val name: String, val group: String)
 
@@ -21,7 +19,11 @@ internal object EmojiCatalog {
         "Flags"
     )
 
-    val all = listOf(
+    val all: List<EmojiCatalogItem> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        listOf(emojiChunk00(), emojiChunk01(), emojiChunk02(), emojiChunk03(), emojiChunk04(), emojiChunk05(), emojiChunk06(), emojiChunk07(), emojiChunk08(), emojiChunk09(), emojiChunk10(), emojiChunk11(), emojiChunk12(), emojiChunk13(), emojiChunk14(), emojiChunk15(), emojiChunk16(), emojiChunk17(), emojiChunk18(), emojiChunk19(), emojiChunk20(), emojiChunk21(), emojiChunk22(), emojiChunk23(), emojiChunk24(), emojiChunk25(), emojiChunk26(), emojiChunk27(), emojiChunk28(), emojiChunk29(), emojiChunk30(), emojiChunk31(), emojiChunk32(), emojiChunk33(), emojiChunk34(), emojiChunk35(), emojiChunk36(), emojiChunk37(), emojiChunk38(), emojiChunk39()).flatten()
+    }
+
+    private fun emojiChunk00() = listOf(
         EmojiCatalogItem("😀", "grinning face", "Smileys & Emotion"),
         EmojiCatalogItem("😃", "grinning face with big eyes", "Smileys & Emotion"),
         EmojiCatalogItem("😄", "grinning face with smiling eyes", "Smileys & Emotion"),
@@ -121,7 +123,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("😱", "face screaming in fear", "Smileys & Emotion"),
         EmojiCatalogItem("😖", "confounded face", "Smileys & Emotion"),
         EmojiCatalogItem("😣", "persevering face", "Smileys & Emotion"),
-        EmojiCatalogItem("😞", "disappointed face", "Smileys & Emotion"),
+        EmojiCatalogItem("😞", "disappointed face", "Smileys & Emotion")
+    )
+
+    private fun emojiChunk01() = listOf(
         EmojiCatalogItem("😓", "downcast face with sweat", "Smileys & Emotion"),
         EmojiCatalogItem("😩", "weary face", "Smileys & Emotion"),
         EmojiCatalogItem("😫", "tired face", "Smileys & Emotion"),
@@ -221,7 +226,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🖖", "vulcan salute", "People & Body"),
         EmojiCatalogItem("🖖🏻", "vulcan salute: light skin tone", "People & Body"),
         EmojiCatalogItem("🖖🏼", "vulcan salute: medium-light skin tone", "People & Body"),
-        EmojiCatalogItem("🖖🏽", "vulcan salute: medium skin tone", "People & Body"),
+        EmojiCatalogItem("🖖🏽", "vulcan salute: medium skin tone", "People & Body")
+    )
+
+    private fun emojiChunk02() = listOf(
         EmojiCatalogItem("🖖🏾", "vulcan salute: medium-dark skin tone", "People & Body"),
         EmojiCatalogItem("🖖🏿", "vulcan salute: dark skin tone", "People & Body"),
         EmojiCatalogItem("🫱", "rightwards hand", "People & Body"),
@@ -321,7 +329,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("👈🏾", "backhand index pointing left: medium-dark skin tone", "People & Body"),
         EmojiCatalogItem("👈🏿", "backhand index pointing left: dark skin tone", "People & Body"),
         EmojiCatalogItem("👉", "backhand index pointing right", "People & Body"),
-        EmojiCatalogItem("👉🏻", "backhand index pointing right: light skin tone", "People & Body"),
+        EmojiCatalogItem("👉🏻", "backhand index pointing right: light skin tone", "People & Body")
+    )
+
+    private fun emojiChunk03() = listOf(
         EmojiCatalogItem("👉🏼", "backhand index pointing right: medium-light skin tone", "People & Body"),
         EmojiCatalogItem("👉🏽", "backhand index pointing right: medium skin tone", "People & Body"),
         EmojiCatalogItem("👉🏾", "backhand index pointing right: medium-dark skin tone", "People & Body"),
@@ -421,7 +432,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🫶🏼", "heart hands: medium-light skin tone", "People & Body"),
         EmojiCatalogItem("🫶🏽", "heart hands: medium skin tone", "People & Body"),
         EmojiCatalogItem("🫶🏾", "heart hands: medium-dark skin tone", "People & Body"),
-        EmojiCatalogItem("🫶🏿", "heart hands: dark skin tone", "People & Body"),
+        EmojiCatalogItem("🫶🏿", "heart hands: dark skin tone", "People & Body")
+    )
+
+    private fun emojiChunk04() = listOf(
         EmojiCatalogItem("👐", "open hands", "People & Body"),
         EmojiCatalogItem("👐🏻", "open hands: light skin tone", "People & Body"),
         EmojiCatalogItem("👐🏼", "open hands: medium-light skin tone", "People & Body"),
@@ -521,7 +535,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("👃🏼", "nose: medium-light skin tone", "People & Body"),
         EmojiCatalogItem("👃🏽", "nose: medium skin tone", "People & Body"),
         EmojiCatalogItem("👃🏾", "nose: medium-dark skin tone", "People & Body"),
-        EmojiCatalogItem("👃🏿", "nose: dark skin tone", "People & Body"),
+        EmojiCatalogItem("👃🏿", "nose: dark skin tone", "People & Body")
+    )
+
+    private fun emojiChunk05() = listOf(
         EmojiCatalogItem("🧠", "brain", "People & Body"),
         EmojiCatalogItem("🫀", "anatomical heart", "People & Body"),
         EmojiCatalogItem("🫁", "lungs", "People & Body"),
@@ -621,7 +638,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("👩🏼", "woman: medium-light skin tone", "People & Body"),
         EmojiCatalogItem("👩🏽", "woman: medium skin tone", "People & Body"),
         EmojiCatalogItem("👩🏾", "woman: medium-dark skin tone", "People & Body"),
-        EmojiCatalogItem("👩🏿", "woman: dark skin tone", "People & Body"),
+        EmojiCatalogItem("👩🏿", "woman: dark skin tone", "People & Body")
+    )
+
+    private fun emojiChunk06() = listOf(
         EmojiCatalogItem("👩‍🦰", "woman: red hair", "People & Body"),
         EmojiCatalogItem("👩🏻‍🦰", "woman: light skin tone, red hair", "People & Body"),
         EmojiCatalogItem("👩🏼‍🦰", "woman: medium-light skin tone, red hair", "People & Body"),
@@ -721,7 +741,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🙎", "person pouting", "People & Body"),
         EmojiCatalogItem("🙎🏻", "person pouting: light skin tone", "People & Body"),
         EmojiCatalogItem("🙎🏼", "person pouting: medium-light skin tone", "People & Body"),
-        EmojiCatalogItem("🙎🏽", "person pouting: medium skin tone", "People & Body"),
+        EmojiCatalogItem("🙎🏽", "person pouting: medium skin tone", "People & Body")
+    )
+
+    private fun emojiChunk07() = listOf(
         EmojiCatalogItem("🙎🏾", "person pouting: medium-dark skin tone", "People & Body"),
         EmojiCatalogItem("🙎🏿", "person pouting: dark skin tone", "People & Body"),
         EmojiCatalogItem("🙎‍♂️", "man pouting", "People & Body"),
@@ -821,7 +844,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🧏🏾‍♂️", "deaf man: medium-dark skin tone", "People & Body"),
         EmojiCatalogItem("🧏🏿‍♂️", "deaf man: dark skin tone", "People & Body"),
         EmojiCatalogItem("🧏‍♀️", "deaf woman", "People & Body"),
-        EmojiCatalogItem("🧏🏻‍♀️", "deaf woman: light skin tone", "People & Body"),
+        EmojiCatalogItem("🧏🏻‍♀️", "deaf woman: light skin tone", "People & Body")
+    )
+
+    private fun emojiChunk08() = listOf(
         EmojiCatalogItem("🧏🏼‍♀️", "deaf woman: medium-light skin tone", "People & Body"),
         EmojiCatalogItem("🧏🏽‍♀️", "deaf woman: medium skin tone", "People & Body"),
         EmojiCatalogItem("🧏🏾‍♀️", "deaf woman: medium-dark skin tone", "People & Body"),
@@ -921,7 +947,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🧑🏼‍🏫", "teacher: medium-light skin tone", "People & Body"),
         EmojiCatalogItem("🧑🏽‍🏫", "teacher: medium skin tone", "People & Body"),
         EmojiCatalogItem("🧑🏾‍🏫", "teacher: medium-dark skin tone", "People & Body"),
-        EmojiCatalogItem("🧑🏿‍🏫", "teacher: dark skin tone", "People & Body"),
+        EmojiCatalogItem("🧑🏿‍🏫", "teacher: dark skin tone", "People & Body")
+    )
+
+    private fun emojiChunk09() = listOf(
         EmojiCatalogItem("👨‍🏫", "man teacher", "People & Body"),
         EmojiCatalogItem("👨🏻‍🏫", "man teacher: light skin tone", "People & Body"),
         EmojiCatalogItem("👨🏼‍🏫", "man teacher: medium-light skin tone", "People & Body"),
@@ -1021,7 +1050,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("👩‍🏭", "woman factory worker", "People & Body"),
         EmojiCatalogItem("👩🏻‍🏭", "woman factory worker: light skin tone", "People & Body"),
         EmojiCatalogItem("👩🏼‍🏭", "woman factory worker: medium-light skin tone", "People & Body"),
-        EmojiCatalogItem("👩🏽‍🏭", "woman factory worker: medium skin tone", "People & Body"),
+        EmojiCatalogItem("👩🏽‍🏭", "woman factory worker: medium skin tone", "People & Body")
+    )
+
+    private fun emojiChunk10() = listOf(
         EmojiCatalogItem("👩🏾‍🏭", "woman factory worker: medium-dark skin tone", "People & Body"),
         EmojiCatalogItem("👩🏿‍🏭", "woman factory worker: dark skin tone", "People & Body"),
         EmojiCatalogItem("🧑‍💼", "office worker", "People & Body"),
@@ -1121,7 +1153,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🧑🏾‍✈️", "pilot: medium-dark skin tone", "People & Body"),
         EmojiCatalogItem("🧑🏿‍✈️", "pilot: dark skin tone", "People & Body"),
         EmojiCatalogItem("👨‍✈️", "man pilot", "People & Body"),
-        EmojiCatalogItem("👨🏻‍✈️", "man pilot: light skin tone", "People & Body"),
+        EmojiCatalogItem("👨🏻‍✈️", "man pilot: light skin tone", "People & Body")
+    )
+
+    private fun emojiChunk11() = listOf(
         EmojiCatalogItem("👨🏼‍✈️", "man pilot: medium-light skin tone", "People & Body"),
         EmojiCatalogItem("👨🏽‍✈️", "man pilot: medium skin tone", "People & Body"),
         EmojiCatalogItem("👨🏾‍✈️", "man pilot: medium-dark skin tone", "People & Body"),
@@ -1221,7 +1256,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("💂🏼‍♀️", "woman guard: medium-light skin tone", "People & Body"),
         EmojiCatalogItem("💂🏽‍♀️", "woman guard: medium skin tone", "People & Body"),
         EmojiCatalogItem("💂🏾‍♀️", "woman guard: medium-dark skin tone", "People & Body"),
-        EmojiCatalogItem("💂🏿‍♀️", "woman guard: dark skin tone", "People & Body"),
+        EmojiCatalogItem("💂🏿‍♀️", "woman guard: dark skin tone", "People & Body")
+    )
+
+    private fun emojiChunk12() = listOf(
         EmojiCatalogItem("🥷", "ninja", "People & Body"),
         EmojiCatalogItem("🥷🏻", "ninja: light skin tone", "People & Body"),
         EmojiCatalogItem("🥷🏼", "ninja: medium-light skin tone", "People & Body"),
@@ -1321,7 +1359,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("👰‍♂️", "man with veil", "People & Body"),
         EmojiCatalogItem("👰🏻‍♂️", "man with veil: light skin tone", "People & Body"),
         EmojiCatalogItem("👰🏼‍♂️", "man with veil: medium-light skin tone", "People & Body"),
-        EmojiCatalogItem("👰🏽‍♂️", "man with veil: medium skin tone", "People & Body"),
+        EmojiCatalogItem("👰🏽‍♂️", "man with veil: medium skin tone", "People & Body")
+    )
+
+    private fun emojiChunk13() = listOf(
         EmojiCatalogItem("👰🏾‍♂️", "man with veil: medium-dark skin tone", "People & Body"),
         EmojiCatalogItem("👰🏿‍♂️", "man with veil: dark skin tone", "People & Body"),
         EmojiCatalogItem("👰‍♀️", "woman with veil", "People & Body"),
@@ -1421,7 +1462,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🦹🏾", "supervillain: medium-dark skin tone", "People & Body"),
         EmojiCatalogItem("🦹🏿", "supervillain: dark skin tone", "People & Body"),
         EmojiCatalogItem("🦹‍♂️", "man supervillain", "People & Body"),
-        EmojiCatalogItem("🦹🏻‍♂️", "man supervillain: light skin tone", "People & Body"),
+        EmojiCatalogItem("🦹🏻‍♂️", "man supervillain: light skin tone", "People & Body")
+    )
+
+    private fun emojiChunk14() = listOf(
         EmojiCatalogItem("🦹🏼‍♂️", "man supervillain: medium-light skin tone", "People & Body"),
         EmojiCatalogItem("🦹🏽‍♂️", "man supervillain: medium skin tone", "People & Body"),
         EmojiCatalogItem("🦹🏾‍♂️", "man supervillain: medium-dark skin tone", "People & Body"),
@@ -1521,7 +1565,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🧝🏼‍♀️", "woman elf: medium-light skin tone", "People & Body"),
         EmojiCatalogItem("🧝🏽‍♀️", "woman elf: medium skin tone", "People & Body"),
         EmojiCatalogItem("🧝🏾‍♀️", "woman elf: medium-dark skin tone", "People & Body"),
-        EmojiCatalogItem("🧝🏿‍♀️", "woman elf: dark skin tone", "People & Body"),
+        EmojiCatalogItem("🧝🏿‍♀️", "woman elf: dark skin tone", "People & Body")
+    )
+
+    private fun emojiChunk15() = listOf(
         EmojiCatalogItem("🧞", "genie", "People & Body"),
         EmojiCatalogItem("🧞‍♂️", "man genie", "People & Body"),
         EmojiCatalogItem("🧞‍♀️", "woman genie", "People & Body"),
@@ -1621,7 +1668,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🧍🏾‍♀️", "woman standing: medium-dark skin tone", "People & Body"),
         EmojiCatalogItem("🧍🏿‍♀️", "woman standing: dark skin tone", "People & Body"),
         EmojiCatalogItem("🧎", "person kneeling", "People & Body"),
-        EmojiCatalogItem("🧎🏻", "person kneeling: light skin tone", "People & Body"),
+        EmojiCatalogItem("🧎🏻", "person kneeling: light skin tone", "People & Body")
+    )
+
+    private fun emojiChunk16() = listOf(
         EmojiCatalogItem("🧎🏼", "person kneeling: medium-light skin tone", "People & Body"),
         EmojiCatalogItem("🧎🏽", "person kneeling: medium skin tone", "People & Body"),
         EmojiCatalogItem("🧎🏾", "person kneeling: medium-dark skin tone", "People & Body"),
@@ -1721,7 +1771,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("👩🏼‍🦼", "woman in motorized wheelchair: medium-light skin tone", "People & Body"),
         EmojiCatalogItem("👩🏽‍🦼", "woman in motorized wheelchair: medium skin tone", "People & Body"),
         EmojiCatalogItem("👩🏾‍🦼", "woman in motorized wheelchair: medium-dark skin tone", "People & Body"),
-        EmojiCatalogItem("👩🏿‍🦼", "woman in motorized wheelchair: dark skin tone", "People & Body"),
+        EmojiCatalogItem("👩🏿‍🦼", "woman in motorized wheelchair: dark skin tone", "People & Body")
+    )
+
+    private fun emojiChunk17() = listOf(
         EmojiCatalogItem("👩‍🦼‍➡️", "woman in motorized wheelchair facing right", "People & Body"),
         EmojiCatalogItem("👩🏻‍🦼‍➡️", "woman in motorized wheelchair facing right: light skin tone", "People & Body"),
         EmojiCatalogItem("👩🏼‍🦼‍➡️", "woman in motorized wheelchair facing right: medium-light skin tone", "People & Body"),
@@ -1821,7 +1874,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🕴️", "person in suit levitating", "People & Body"),
         EmojiCatalogItem("🕴🏻", "person in suit levitating: light skin tone", "People & Body"),
         EmojiCatalogItem("🕴🏼", "person in suit levitating: medium-light skin tone", "People & Body"),
-        EmojiCatalogItem("🕴🏽", "person in suit levitating: medium skin tone", "People & Body"),
+        EmojiCatalogItem("🕴🏽", "person in suit levitating: medium skin tone", "People & Body")
+    )
+
+    private fun emojiChunk18() = listOf(
         EmojiCatalogItem("🕴🏾", "person in suit levitating: medium-dark skin tone", "People & Body"),
         EmojiCatalogItem("🕴🏿", "person in suit levitating: dark skin tone", "People & Body"),
         EmojiCatalogItem("👯", "people with bunny ears", "People & Body"),
@@ -1921,7 +1977,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🧖🏾‍♀️", "woman in steamy room: medium-dark skin tone", "People & Body"),
         EmojiCatalogItem("🧖🏿‍♀️", "woman in steamy room: dark skin tone", "People & Body"),
         EmojiCatalogItem("🧗", "person climbing", "People & Body"),
-        EmojiCatalogItem("🧗🏻", "person climbing: light skin tone", "People & Body"),
+        EmojiCatalogItem("🧗🏻", "person climbing: light skin tone", "People & Body")
+    )
+
+    private fun emojiChunk19() = listOf(
         EmojiCatalogItem("🧗🏼", "person climbing: medium-light skin tone", "People & Body"),
         EmojiCatalogItem("🧗🏽", "person climbing: medium skin tone", "People & Body"),
         EmojiCatalogItem("🧗🏾", "person climbing: medium-dark skin tone", "People & Body"),
@@ -2021,7 +2080,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🏊‍♀️", "woman swimming", "People & Body"),
         EmojiCatalogItem("🏊🏻‍♀️", "woman swimming: light skin tone", "People & Body"),
         EmojiCatalogItem("🏊🏼‍♀️", "woman swimming: medium-light skin tone", "People & Body"),
-        EmojiCatalogItem("🏊🏽‍♀️", "woman swimming: medium skin tone", "People & Body"),
+        EmojiCatalogItem("🏊🏽‍♀️", "woman swimming: medium skin tone", "People & Body")
+    )
+
+    private fun emojiChunk20() = listOf(
         EmojiCatalogItem("🏊🏾‍♀️", "woman swimming: medium-dark skin tone", "People & Body"),
         EmojiCatalogItem("🏊🏿‍♀️", "woman swimming: dark skin tone", "People & Body"),
         EmojiCatalogItem("⛹️", "person bouncing ball", "People & Body"),
@@ -2121,7 +2183,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🤼🏾", "people wrestling: medium-dark skin tone", "People & Body"),
         EmojiCatalogItem("🤼🏿", "people wrestling: dark skin tone", "People & Body"),
         EmojiCatalogItem("🤼‍♂️", "men wrestling", "People & Body"),
-        EmojiCatalogItem("🤼🏻‍♂️", "men wrestling: light skin tone", "People & Body"),
+        EmojiCatalogItem("🤼🏻‍♂️", "men wrestling: light skin tone", "People & Body")
+    )
+
+    private fun emojiChunk21() = listOf(
         EmojiCatalogItem("🤼🏼‍♂️", "men wrestling: medium-light skin tone", "People & Body"),
         EmojiCatalogItem("🤼🏽‍♂️", "men wrestling: medium skin tone", "People & Body"),
         EmojiCatalogItem("🤼🏾‍♂️", "men wrestling: medium-dark skin tone", "People & Body"),
@@ -2221,7 +2286,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🤾🏼‍♂️", "man playing handball: medium-light skin tone", "People & Body"),
         EmojiCatalogItem("🤾🏽‍♂️", "man playing handball: medium skin tone", "People & Body"),
         EmojiCatalogItem("🤾🏾‍♂️", "man playing handball: medium-dark skin tone", "People & Body"),
-        EmojiCatalogItem("🤾🏿‍♂️", "man playing handball: dark skin tone", "People & Body"),
+        EmojiCatalogItem("🤾🏿‍♂️", "man playing handball: dark skin tone", "People & Body")
+    )
+
+    private fun emojiChunk22() = listOf(
         EmojiCatalogItem("🤾‍♀️", "woman playing handball", "People & Body"),
         EmojiCatalogItem("🤾🏻‍♀️", "woman playing handball: light skin tone", "People & Body"),
         EmojiCatalogItem("🤾🏼‍♀️", "woman playing handball: medium-light skin tone", "People & Body"),
@@ -2321,7 +2389,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("👩🏾‍🤝‍👩🏻", "women holding hands: medium-dark skin tone, light skin tone", "People & Body"),
         EmojiCatalogItem("👩🏾‍🤝‍👩🏼", "women holding hands: medium-dark skin tone, medium-light skin tone", "People & Body"),
         EmojiCatalogItem("👩🏾‍🤝‍👩🏽", "women holding hands: medium-dark skin tone, medium skin tone", "People & Body"),
-        EmojiCatalogItem("👭🏾", "women holding hands: medium-dark skin tone", "People & Body"),
+        EmojiCatalogItem("👭🏾", "women holding hands: medium-dark skin tone", "People & Body")
+    )
+
+    private fun emojiChunk23() = listOf(
         EmojiCatalogItem("👩🏾‍🤝‍👩🏿", "women holding hands: medium-dark skin tone, dark skin tone", "People & Body"),
         EmojiCatalogItem("👩🏿‍🤝‍👩🏻", "women holding hands: dark skin tone, light skin tone", "People & Body"),
         EmojiCatalogItem("👩🏿‍🤝‍👩🏼", "women holding hands: dark skin tone, medium-light skin tone", "People & Body"),
@@ -2421,7 +2492,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("👩🏽‍❤️‍💋‍👨🏼", "kiss: woman, man, medium skin tone, medium-light skin tone", "People & Body"),
         EmojiCatalogItem("👩🏽‍❤️‍💋‍👨🏽", "kiss: woman, man, medium skin tone", "People & Body"),
         EmojiCatalogItem("👩🏽‍❤️‍💋‍👨🏾", "kiss: woman, man, medium skin tone, medium-dark skin tone", "People & Body"),
-        EmojiCatalogItem("👩🏽‍❤️‍💋‍👨🏿", "kiss: woman, man, medium skin tone, dark skin tone", "People & Body"),
+        EmojiCatalogItem("👩🏽‍❤️‍💋‍👨🏿", "kiss: woman, man, medium skin tone, dark skin tone", "People & Body")
+    )
+
+    private fun emojiChunk24() = listOf(
         EmojiCatalogItem("👩🏾‍❤️‍💋‍👨🏻", "kiss: woman, man, medium-dark skin tone, light skin tone", "People & Body"),
         EmojiCatalogItem("👩🏾‍❤️‍💋‍👨🏼", "kiss: woman, man, medium-dark skin tone, medium-light skin tone", "People & Body"),
         EmojiCatalogItem("👩🏾‍❤️‍💋‍👨🏽", "kiss: woman, man, medium-dark skin tone, medium skin tone", "People & Body"),
@@ -2521,7 +2595,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("👩🏼‍❤️‍👨🏽", "couple with heart: woman, man, medium-light skin tone, medium skin tone", "People & Body"),
         EmojiCatalogItem("👩🏼‍❤️‍👨🏾", "couple with heart: woman, man, medium-light skin tone, medium-dark skin tone", "People & Body"),
         EmojiCatalogItem("👩🏼‍❤️‍👨🏿", "couple with heart: woman, man, medium-light skin tone, dark skin tone", "People & Body"),
-        EmojiCatalogItem("👩🏽‍❤️‍👨🏻", "couple with heart: woman, man, medium skin tone, light skin tone", "People & Body"),
+        EmojiCatalogItem("👩🏽‍❤️‍👨🏻", "couple with heart: woman, man, medium skin tone, light skin tone", "People & Body")
+    )
+
+    private fun emojiChunk25() = listOf(
         EmojiCatalogItem("👩🏽‍❤️‍👨🏼", "couple with heart: woman, man, medium skin tone, medium-light skin tone", "People & Body"),
         EmojiCatalogItem("👩🏽‍❤️‍👨🏽", "couple with heart: woman, man, medium skin tone", "People & Body"),
         EmojiCatalogItem("👩🏽‍❤️‍👨🏾", "couple with heart: woman, man, medium skin tone, medium-dark skin tone", "People & Body"),
@@ -2621,7 +2698,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🧑‍🧑‍🧒", "family: adult, adult, child", "People & Body"),
         EmojiCatalogItem("🧑‍🧑‍🧒‍🧒", "family: adult, adult, child, child", "People & Body"),
         EmojiCatalogItem("🧑‍🧒", "family: adult, child", "People & Body"),
-        EmojiCatalogItem("🧑‍🧒‍🧒", "family: adult, child, child", "People & Body"),
+        EmojiCatalogItem("🧑‍🧒‍🧒", "family: adult, child, child", "People & Body")
+    )
+
+    private fun emojiChunk26() = listOf(
         EmojiCatalogItem("👣", "footprints", "People & Body"),
         EmojiCatalogItem("🫆", "fingerprint", "People & Body"),
         EmojiCatalogItem("🐵", "monkey face", "Animals & Nature"),
@@ -2721,7 +2801,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🐉", "dragon", "Animals & Nature"),
         EmojiCatalogItem("🦕", "sauropod", "Animals & Nature"),
         EmojiCatalogItem("🦖", "T-Rex", "Animals & Nature"),
-        EmojiCatalogItem("🐳", "spouting whale", "Animals & Nature"),
+        EmojiCatalogItem("🐳", "spouting whale", "Animals & Nature")
+    )
+
+    private fun emojiChunk27() = listOf(
         EmojiCatalogItem("🐋", "whale", "Animals & Nature"),
         EmojiCatalogItem("🐬", "dolphin", "Animals & Nature"),
         EmojiCatalogItem("🫍", "orca", "Animals & Nature"),
@@ -2821,7 +2904,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🥜", "peanuts", "Food & Drink"),
         EmojiCatalogItem("🫘", "beans", "Food & Drink"),
         EmojiCatalogItem("🌰", "chestnut", "Food & Drink"),
-        EmojiCatalogItem("🫚", "ginger root", "Food & Drink"),
+        EmojiCatalogItem("🫚", "ginger root", "Food & Drink")
+    )
+
+    private fun emojiChunk28() = listOf(
         EmojiCatalogItem("🫛", "pea pod", "Food & Drink"),
         EmojiCatalogItem("🍄‍🟫", "brown mushroom", "Food & Drink"),
         EmojiCatalogItem("🫜", "root vegetable", "Food & Drink"),
@@ -2921,7 +3007,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🌎", "globe showing Americas", "Travel & Places"),
         EmojiCatalogItem("🌏", "globe showing Asia-Australia", "Travel & Places"),
         EmojiCatalogItem("🌐", "globe with meridians", "Travel & Places"),
-        EmojiCatalogItem("🗺️", "world map", "Travel & Places"),
+        EmojiCatalogItem("🗺️", "world map", "Travel & Places")
+    )
+
+    private fun emojiChunk29() = listOf(
         EmojiCatalogItem("🗾", "map of Japan", "Travel & Places"),
         EmojiCatalogItem("🧭", "compass", "Travel & Places"),
         EmojiCatalogItem("🏔️", "snow-capped mountain", "Travel & Places"),
@@ -3021,7 +3110,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🛺", "auto rickshaw", "Travel & Places"),
         EmojiCatalogItem("🚲", "bicycle", "Travel & Places"),
         EmojiCatalogItem("🛴", "kick scooter", "Travel & Places"),
-        EmojiCatalogItem("🛹", "skateboard", "Travel & Places"),
+        EmojiCatalogItem("🛹", "skateboard", "Travel & Places")
+    )
+
+    private fun emojiChunk30() = listOf(
         EmojiCatalogItem("🛼", "roller skate", "Travel & Places"),
         EmojiCatalogItem("🚏", "bus stop", "Travel & Places"),
         EmojiCatalogItem("🛣️", "motorway", "Travel & Places"),
@@ -3121,7 +3213,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🌨️", "cloud with snow", "Travel & Places"),
         EmojiCatalogItem("🌩️", "cloud with lightning", "Travel & Places"),
         EmojiCatalogItem("🌪️", "tornado", "Travel & Places"),
-        EmojiCatalogItem("🌫️", "fog", "Travel & Places"),
+        EmojiCatalogItem("🌫️", "fog", "Travel & Places")
+    )
+
+    private fun emojiChunk31() = listOf(
         EmojiCatalogItem("🌬️", "wind face", "Travel & Places"),
         EmojiCatalogItem("🌀", "cyclone", "Travel & Places"),
         EmojiCatalogItem("🌈", "rainbow", "Travel & Places"),
@@ -3221,7 +3316,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🎨", "artist palette", "Activities"),
         EmojiCatalogItem("🧵", "thread", "Activities"),
         EmojiCatalogItem("🪡", "sewing needle", "Activities"),
-        EmojiCatalogItem("🧶", "yarn", "Activities"),
+        EmojiCatalogItem("🧶", "yarn", "Activities")
+    )
+
+    private fun emojiChunk32() = listOf(
         EmojiCatalogItem("🪢", "knot", "Activities"),
         EmojiCatalogItem("👓", "glasses", "Objects"),
         EmojiCatalogItem("🕶️", "sunglasses", "Objects"),
@@ -3321,7 +3419,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("💿", "optical disk", "Objects"),
         EmojiCatalogItem("📀", "dvd", "Objects"),
         EmojiCatalogItem("🧮", "abacus", "Objects"),
-        EmojiCatalogItem("🎥", "movie camera", "Objects"),
+        EmojiCatalogItem("🎥", "movie camera", "Objects")
+    )
+
+    private fun emojiChunk33() = listOf(
         EmojiCatalogItem("🎞️", "film frames", "Objects"),
         EmojiCatalogItem("📽️", "film projector", "Objects"),
         EmojiCatalogItem("🎬", "clapper board", "Objects"),
@@ -3421,7 +3522,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("⛏️", "pick", "Objects"),
         EmojiCatalogItem("⚒️", "hammer and pick", "Objects"),
         EmojiCatalogItem("🛠️", "hammer and wrench", "Objects"),
-        EmojiCatalogItem("🗡️", "dagger", "Objects"),
+        EmojiCatalogItem("🗡️", "dagger", "Objects")
+    )
+
+    private fun emojiChunk34() = listOf(
         EmojiCatalogItem("⚔️", "crossed swords", "Objects"),
         EmojiCatalogItem("💣", "bomb", "Objects"),
         EmojiCatalogItem("🪃", "boomerang", "Objects"),
@@ -3521,7 +3625,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("↗️", "up-right arrow", "Symbols"),
         EmojiCatalogItem("➡️", "right arrow", "Symbols"),
         EmojiCatalogItem("↘️", "down-right arrow", "Symbols"),
-        EmojiCatalogItem("⬇️", "down arrow", "Symbols"),
+        EmojiCatalogItem("⬇️", "down arrow", "Symbols")
+    )
+
+    private fun emojiChunk35() = listOf(
         EmojiCatalogItem("↙️", "down-left arrow", "Symbols"),
         EmojiCatalogItem("⬅️", "left arrow", "Symbols"),
         EmojiCatalogItem("↖️", "up-left arrow", "Symbols"),
@@ -3621,7 +3728,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("❎", "cross mark button", "Symbols"),
         EmojiCatalogItem("➰", "curly loop", "Symbols"),
         EmojiCatalogItem("➿", "double curly loop", "Symbols"),
-        EmojiCatalogItem("〽️", "part alternation mark", "Symbols"),
+        EmojiCatalogItem("〽️", "part alternation mark", "Symbols")
+    )
+
+    private fun emojiChunk36() = listOf(
         EmojiCatalogItem("✳️", "eight-spoked asterisk", "Symbols"),
         EmojiCatalogItem("✴️", "eight-pointed star", "Symbols"),
         EmojiCatalogItem("❇️", "sparkle", "Symbols"),
@@ -3721,7 +3831,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🏴", "black flag", "Flags"),
         EmojiCatalogItem("🏳️", "white flag", "Flags"),
         EmojiCatalogItem("🏳️‍🌈", "rainbow flag", "Flags"),
-        EmojiCatalogItem("🏳️‍⚧️", "transgender flag", "Flags"),
+        EmojiCatalogItem("🏳️‍⚧️", "transgender flag", "Flags")
+    )
+
+    private fun emojiChunk37() = listOf(
         EmojiCatalogItem("🏴‍☠️", "pirate flag", "Flags"),
         EmojiCatalogItem("🇦🇨", "flag: Ascension Island", "Flags"),
         EmojiCatalogItem("🇦🇩", "flag: Andorra", "Flags"),
@@ -3821,7 +3934,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🇬🇸", "flag: South Georgia & South Sandwich Islands", "Flags"),
         EmojiCatalogItem("🇬🇹", "flag: Guatemala", "Flags"),
         EmojiCatalogItem("🇬🇺", "flag: Guam", "Flags"),
-        EmojiCatalogItem("🇬🇼", "flag: Guinea-Bissau", "Flags"),
+        EmojiCatalogItem("🇬🇼", "flag: Guinea-Bissau", "Flags")
+    )
+
+    private fun emojiChunk38() = listOf(
         EmojiCatalogItem("🇬🇾", "flag: Guyana", "Flags"),
         EmojiCatalogItem("🇭🇰", "flag: Hong Kong SAR China", "Flags"),
         EmojiCatalogItem("🇭🇲", "flag: Heard Island & McDonald Islands", "Flags"),
@@ -3921,7 +4037,10 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🇷🇴", "flag: Romania", "Flags"),
         EmojiCatalogItem("🇷🇸", "flag: Serbia", "Flags"),
         EmojiCatalogItem("🇷🇺", "flag: Russia", "Flags"),
-        EmojiCatalogItem("🇷🇼", "flag: Rwanda", "Flags"),
+        EmojiCatalogItem("🇷🇼", "flag: Rwanda", "Flags")
+    )
+
+    private fun emojiChunk39() = listOf(
         EmojiCatalogItem("🇸🇦", "flag: Saudi Arabia", "Flags"),
         EmojiCatalogItem("🇸🇧", "flag: Solomon Islands", "Flags"),
         EmojiCatalogItem("🇸🇨", "flag: Seychelles", "Flags"),
@@ -3986,4 +4105,5 @@ internal object EmojiCatalog {
         EmojiCatalogItem("🏴󠁧󠁢󠁳󠁣󠁴󠁿", "flag: Scotland", "Flags"),
         EmojiCatalogItem("🏴󠁧󠁢󠁷󠁬󠁳󠁿", "flag: Wales", "Flags")
     )
+
 }
