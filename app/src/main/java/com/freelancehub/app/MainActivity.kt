@@ -3932,7 +3932,7 @@ fun RemoteCommunicationScreen(
     var attachmentConversationId by remember { mutableStateOf<String?>(null) }
     var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var messageActionBusy by remember { mutableStateOf(false) }
-    var reactionEmojiDraft by remember { mutableStateOf("") }
+    var showAllReactionEmojis by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var reportTarget by remember { mutableStateOf<RemoteConversation?>(null) }
@@ -4252,7 +4252,7 @@ fun RemoteCommunicationScreen(
                 val latestChanged = refreshedTimeline.lastOrNull()?.id != messages.lastOrNull()?.id
                 // reverseLayout with the newest entry at index 0 must open at the latest message.
                 // Request the initial position after the first server response is rendered.
-                if (firstLoad || latestChanged) scrollToLatestRequested = true
+                // Cached messages already start at the newest item in reverseLayout.\n                // Only reposition when a genuinely newer message arrives; the initial\n                // refresh must not cause the visible list to jump after opening chat.\n                if (latestChanged) scrollToLatestRequested = true
                 messages = refreshedTimeline
                 if (firstLoad) {
                     firstLoad = false
@@ -5161,54 +5161,103 @@ fun RemoteCommunicationScreen(
                         style = MaterialTheme.typography.labelMedium
                     )
                     val reactionEmojis = listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉", "👏", "🥰", "💯", "🤔")
-                    OutlinedTextField(
-                        value = reactionEmojiDraft,
-                        onValueChange = { reactionEmojiDraft = it.take(32) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("Use any emoji from your keyboard") },
-                        placeholder = { Text("Tap here, then choose an emoji") }
-                    )
-                    TextButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !messageActionBusy && reactionEmojiDraft.isNotBlank() && !target.deleted,
-                        onClick = {
-                            val emoji = reactionEmojiDraft.trim()
-                            messageActionBusy = true
-                            val previousMessages = messages
-                            messages = messages.map { item ->
-                                if (item.id == target.id) item.copy(
-                                    reactions = item.reactions + (emoji to ((item.reactions[emoji] ?: 0) + 1))
-                                ) else item
-                            }
-                            reactionEmojiDraft = ""
-                            messageActionTarget = null
-                            scope.launch {
-                                runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).setMessageReaction(target.id, emoji) } }
-                                    .onSuccess {
-                                        activeConversation?.let { conversation ->
-                                            runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversation.id) } }
-                                                .onSuccess { refreshed ->
-                                                    val refreshedById = refreshed.associateBy { it.id }
-                                                    messages = messages.map { current ->
-                                                        val server = refreshedById[current.id]
-                                                        if (server == null) current else server.copy(
-                                                            reactions = (current.reactions.keys + server.reactions.keys).associateWith { key ->
-                                                                maxOf(current.reactions[key] ?: 0, server.reactions[key] ?: 0)
-                                                            }
-                                                        )
-                                                    }
-                                                }
-                                        }
-                                    }
-                                    .onFailure {
-                                        messages = previousMessages
-                                        error = it.message ?: "Unable to add reaction."
-                                    }
-                                messageActionBusy = false
-                            }
+                    val allReactionEmojis = listOf(
+                        "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "🥲", "😊", "😇", "🙂", "🙃", "😉", "😌", "😍", "🥰",
+                        "😘", "😗", "😙", "😚", "😋", "😛", "😜", "🤪", "😝", "🤑", "🤗", "🤭", "🫢", "🫣", "🤫", "🤔",
+                        "🫡", "🤐", "🤨", "😐", "😑", "😶", "🫥", "😏", "😒", "🙄", "😬", "😮‍💨", "🤥", "😔", "😪", "🤤",
+                        "😴", "😷", "🤒", "🤕", "🤢", "🤮", "🤧", "🥵", "🥶", "🥴", "😵", "🤯", "🤠", "🥳", "🥸", "😎",
+                        "🤓", "🧐", "😕", "🫤", "😟", "🙁", "☹️", "😮", "😯", "😲", "😳", "🥺", "🥹", "😦", "😧", "😨",
+                        "😰", "😥", "😢", "😭", "😱", "😖", "😣", "😞", "😓", "😩", "😫", "🥱", "😤", "😡", "😠", "🤬",
+                        "😈", "👿", "💀", "☠️", "💩", "🤡", "👹", "👺", "👻", "👽", "👾", "🤖", "🎃", "😺", "😸", "😹",
+                        "😻", "😼", "😽", "🙀", "😿", "😾", "🙈", "🙉", "🙊", "💋", "💌", "💘", "💝", "💖", "💗", "💓",
+                        "💞", "💕", "💟", "❣️", "💔", "❤️‍🔥", "❤️‍🩹", "🩷", "🧡", "💛", "💚", "💙", "🩵", "💜", "🤎", "🖤",
+                        "🩶", "🤍", "💯", "💢", "💥", "💫", "💦", "💨", "🕳️", "💬", "👋", "🤚", "🖐️", "✋", "🖖", "👌",
+                        "🤌", "🤏", "✌️", "🤞", "🫰", "🤟", "🤘", "🤙", "👈", "👉", "👆", "👇", "☝️", "👍", "👎", "✊",
+                        "👊", "🤛", "🤜", "👏", "🙌", "🫶", "👐", "🤲", "🤝", "🙏", "✍️", "💅", "🤳", "💪", "🦾", "🦿",
+                        "🦵", "🦶", "👂", "🦻", "👃", "🧠", "🫀", "🫁", "🦷", "🦴", "👀", "👁️", "👅", "👄", "🫦", "👶",
+                        "🧒", "👦", "👧", "🧑", "👨", "👩", "🧔", "👴", "👵", "🙍", "🙎", "🙅", "🙆", "💁", "🙋", "🧏",
+                        "🙇", "🤦", "🤷", "👮", "🕵️", "💂", "🥷", "👷", "🤴", "👸", "👳", "👲", "🧕", "🤵", "👰", "🤰",
+                        "🫃", "🫄", "🤱", "👼", "🎅", "🤶", "🧑‍🎄", "🦸", "🦹", "🧙", "🧚", "🧛", "🧜", "🧝", "🧞", "🧟",
+                        "💆", "💇", "🚶", "🧍", "🧎", "🏃", "💃", "🕺", "🕴️", "👯", "🧖", "🧗", "🤺", "🏇", "⛷️", "🏂",
+                        "🏌️", "🏄", "🚣", "🏊", "⛹️", "🏋️", "🚴", "🚵", "🤸", "🤼", "🤽", "🤾", "🤹", "🧘", "🛀", "🛌",
+                        "🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐻‍❄️", "🐨", "🐯", "🦁", "🐮", "🐷", "🐸", "🐵",
+                        "🙊", "🐔", "🐧", "🐦", "🐤", "🦆", "🦅", "🦉", "🦇", "🐺", "🐗", "🐴", "🦄", "🐝", "🪱", "🐛",
+                        "🦋", "🐌", "🐞", "🐜", "🪰", "🪲", "🦟", "🦗", "🕷️", "🦂", "🐢", "🐍", "🦎", "🦖", "🦕", "🐙",
+                        "🦑", "🦐", "🦞", "🦀", "🐡", "🐠", "🐟", "🐬", "🐳", "🐋", "🦈", "🐊", "🐅", "🐆", "🦓", "🦍",
+                        "🦧", "🐘", "🦛", "🦏", "🐪", "🐫", "🦒", "🦘", "🦬", "🐃", "🐂", "🐄", "🐎", "🐖", "🐏", "🐑",
+                        "🦙", "🐐", "🦌", "🐕", "🐩", "🦮", "🐈", "🐓", "🦃", "🦚", "🦜", "🦢", "🦩", "🕊️", "🐇", "🦝",
+                        "🦨", "🦡", "🦦", "🦥", "🐁", "🐀", "🐿️", "🦔", "🌵", "🎄", "🌲", "🌳", "🌴", "🌱", "🌿", "☘️",
+                        "🍀", "🎍", "🪴", "🎋", "🍃", "🍂", "🍁", "🍄", "🐚", "🌾", "💐", "🌷", "🌹", "🥀", "🌺", "🌸",
+                        "🌼", "🌻", "🌞", "🌝", "🌛", "🌜", "🌚", "🌕", "🌖", "🌗", "🌘", "🌑", "🌒", "🌓", "🌔", "🌙",
+                        "🌎", "🌍", "🌏", "🪐", "💫", "⭐", "🌟", "✨", "⚡", "☄️", "💥", "🔥", "🌪️", "🌈", "☀️", "🌤️",
+                        "⛅", "🌥️", "☁️", "🌦️", "🌧️", "⛈️", "🌩️", "🌨️", "❄️", "☃️", "⛄", "🌬️", "💨", "💧", "💦", "☔",
+                        "🍏", "🍎", "🍐", "🍊", "🍋", "🍌", "🍉", "🍇", "🍓", "🫐", "🍈", "🍒", "🍑", "🥭", "🍍", "🥥",
+                        "🥝", "🍅", "🍆", "🥑", "🥦", "🥬", "🥒", "🌶️", "🫑", "🌽", "🥕", "🫒", "🧄", "🧅", "🥔", "🍠",
+                        "🥐", "🥯", "🍞", "🥖", "🥨", "🧀", "🥚", "🍳", "🧈", "🥞", "🧇", "🥓", "🥩", "🍗", "🍖", "🦴",
+                        "🌭", "🍔", "🍟", "🍕", "🫓", "🥪", "🥙", "🧆", "🌮", "🌯", "🫔", "🥗", "🥘", "🫕", "🍝", "🍜",
+                        "🍲", "🍛", "🍣", "🍱", "🥟", "🦪", "🍤", "🍙", "🍚", "🍘", "🍥", "🥠", "🥮", "🍢", "🍡", "🍧",
+                        "🍨", "🍦", "🥧", "🧁", "🍰", "🎂", "🍮", "🍭", "🍬", "🍫", "🍿", "🍩", "🍪", "🌰", "🥜", "🍯",
+                        "🍼", "🥛", "☕", "🫖", "🍵", "🧃", "🥤", "🧋", "🍶", "🍺", "🍻", "🥂", "🍷", "🥃", "🍸", "🍹",
+                        "🧉", "🍾", "🧊", "🥄", "🍴", "🍽️", "🥣", "🥡", "🥢", "🧂", "⚽", "🏀", "🏈", "⚾", "🥎", "🎾",
+                        "🏐", "🏉", "🥏", "🎱", "🪀", "🏓", "🏸", "🏒", "🏑", "🥍", "🏏", "🪃", "🥅", "⛳", "🪁", "🏹",
+                        "🎣", "🤿", "🥊", "🥋", "🎽", "🛹", "🛼", "🛷", "⛸️", "🥌", "🎿", "⛷️", "🏂", "🎯", "🪄", "🎮",
+                        "🕹️", "🎲", "♟️", "🧩", "🧸", "🪅", "🪩", "🎭", "🎨", "🧵", "🪡", "🧶", "🪢", "🎼", "🎤", "🎧",
+                        "🎷", "🪗", "🎸", "🎹", "🎺", "🎻", "🪕", "🥁", "🪘", "📱", "💻", "⌨️", "🖥️", "🖨️", "🖱️", "🕹️",
+                        "💡", "🔦", "🕯️", "🪔", "📷", "📸", "📹", "🎥", "📺", "📻", "⏰", "⌚", "📅", "📌", "📎", "✂️",
+                        "🖊️", "✏️", "📝", "📚", "📖", "🔒", "🔑", "🔨", "🛠️", "⚙️", "🧰", "🧲", "💊", "🩹", "🩺", "🚗",
+                        "🚕", "🚙", "🚌", "🚎", "🏎️", "🚓", "🚑", "🚒", "🚚", "🚛", "🚜", "🛵", "🏍️", "🚲", "🛴", "🚂",
+                        "🚆", "🚇", "✈️", "🛫", "🛬", "🚀", "🛸", "🚁", "⛵", "🚤", "🛳️", "⚓", "🏝️", "🏖️", "🏕️", "🏠",
+                        "🏡", "🏢", "🏬", "🏥", "🏦", "🏫", "🏰", "🗼", "🗽", "⛪", "🕌", "🛕", "⛩️", "🌁", "🌃", "🌆",
+                        "🌇", "🌉", "🎠", "🎡", "🎢", "🎪", "🎟️", "🎫", "🏆", "🥇", "🥈", "🥉", "🏅", "🎖️", "🏵️", "🎗️",
+                        "🎁", "🎈", "🎉", "🎊", "🎀", "🎐", "🪄", "🪅", "🧧", "🎆", "🎇", "🧨", "✨", "🎃", "🎄", "🎋",
+                        "🎍", "🎎", "🎏", "🎐", "🎑", "🧨", "🎀", "🎁", "🎗️", "🎟️", "🎫", "🎖️", "🏆", "🥇", "🥈", "🥉",
+                        "⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🏉", "🎱", "🏓", "🏸", "🥊", "🥋", "🎯", "🎮", "🎲", "♟️",
+                        "❤️", "🩷", "🧡", "💛", "💚", "💙", "🩵", "💜", "🤎", "🖤", "🩶", "🤍", "💔", "❣️", "💕", "💞",
+                        "💓", "💗", "💖", "💘", "💝", "💟", "☮️", "✝️", "☪️", "🕉️", "☸️", "✡️", "🔯", "🕎", "☯️", "☦️",
+                        "🛐", "⛎", "♈", "♉", "♊", "♋", "♌", "♍", "♎", "♏", "♐", "♑", "♒", "♓", "🆔", "⚛️", "🉑",
+                        "☢️", "☣️", "📴", "📳", "🈶", "🈚", "🈸", "🈺", "🈷️", "✴️", "🆚", "💮", "🉐", "㊙️", "㊗️", "🈴",
+                        "🈵", "🈹", "🈲", "🅰️", "🅱️", "🆎", "🅾️", "🆑", "🆒", "🆓", "ℹ️", "🆕", "🆖", "🆗", "🆙", "🆘",
+                        "🆛", "🆜", "🆝", "🆞", "🆟", "🆠", "🆡", "🆢", "🆣", "🆤", "🆥", "🆦", "🆧", "🆨", "🆩", "🆪",
+                        "🆫", "🆬", "🆭", "🆮", "🆯", "🆰", "🆱", "🆲", "🆳", "🆴", "🆵", "🆶", "🆷", "🆸", "🆹", "🆺",
+                        "🆻", "🆼", "🆽", "🆾", "🆿", "🆀", "🆁", "🆂", "🆃", "🆄", "🆅", "🆆", "🆇", "🆈", "🆉", "🔴",
+                        "🟠", "🟡", "🟢", "🔵", "🟣", "🟤", "⚫", "⚪", "🟥", "🟧", "🟨", "🟩", "🟦", "🟪", "🟫", "⬛",
+                        "⬜", "◼️", "◻️", "🔶", "🔷", "🔸", "🔹", "🔺", "🔻", "💠", "🔘", "🔳", "🔲", "🏁", "🚩", "🎌",
+                        "🏴", "🏳️", "🏳️‍🌈", "🏳️‍⚧️", "🇦🇪", "🇧🇩", "🇺🇸", "🇬🇧", "🇨🇦", "🇦🇺", "🇮🇳", "🇵🇰", "🇸🇦"
+                    ).distinct()
+                    fun applyReaction(emoji: String) {
+                        messageActionBusy = true
+                        val previousMessages = messages
+                        messages = messages.map { item ->
+                            if (item.id == target.id) item.copy(
+                                reactions = item.reactions + (emoji to ((item.reactions[emoji] ?: 0) + 1))
+                            ) else item
                         }
-                    ) { Text("Add selected emoji") }
+                        messageActionTarget = null
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).setMessageReaction(target.id, emoji) } }
+                                .onSuccess {
+                                    activeConversation?.let { conversation ->
+                                        runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversation.id) } }
+                                            .onSuccess { refreshed ->
+                                                val refreshedById = refreshed.associateBy { it.id }
+                                                messages = messages.map { current ->
+                                                    val server = refreshedById[current.id]
+                                                    if (server == null) current else server.copy(
+                                                        reactions = (current.reactions.keys + server.reactions.keys).associateWith { key ->
+                                                            maxOf(current.reactions[key] ?: 0, server.reactions[key] ?: 0)
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                    }
+                                }
+                                .onFailure {
+                                    messages = previousMessages
+                                    error = it.message ?: "Unable to add reaction."
+                                }
+                            messageActionBusy = false
+                        }
+                    }
                     androidx.compose.foundation.lazy.LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -5216,41 +5265,29 @@ fun RemoteCommunicationScreen(
                         items(reactionEmojis) { emoji ->
                             TextButton(
                                 enabled = !messageActionBusy && !target.deleted,
-                                onClick = {
-                                    messageActionBusy = true
-                                    val previousMessages = messages
-                                    messages = messages.map { item ->
-                                        if (item.id == target.id) item.copy(
-                                            reactions = item.reactions + (emoji to ((item.reactions[emoji] ?: 0) + 1))
-                                        ) else item
-                                    }
-                                    messageActionTarget = null
-                                    scope.launch {
-                                        runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).setMessageReaction(target.id, emoji) } }
-                                            .onSuccess {
-                                                activeConversation?.let { conversation ->
-                                                    runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversation.id) } }
-                                                        .onSuccess { refreshed ->
-                                                    val refreshedById = refreshed.associateBy { it.id }
-                                                    messages = messages.map { current ->
-                                                        val server = refreshedById[current.id]
-                                                        if (server == null) current else server.copy(
-                                                            reactions = (current.reactions.keys + server.reactions.keys).associateWith { key ->
-                                                                maxOf(current.reactions[key] ?: 0, server.reactions[key] ?: 0)
-                                                            }
-                                                        )
-                                                    }
-                                                }
-                                                }
-                                            }
-                                            .onFailure {
-                                                messages = previousMessages
-                                                error = it.message ?: "Unable to add reaction."
-                                            }
-                                        messageActionBusy = false
-                                    }
-                                }
+                                onClick = { applyReaction(emoji) }
                             ) { Text(emoji, fontSize = 24.sp) }
+                        }
+                        item {
+                            TextButton(
+                                enabled = !messageActionBusy && !target.deleted,
+                                onClick = { showAllReactionEmojis = !showAllReactionEmojis }
+                            ) { Text(if (showAllReactionEmojis) "See less" else "See more...") }
+                        }
+                    }
+                    if (showAllReactionEmojis) {
+                        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                            columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(6),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            items(allReactionEmojis) { emoji ->
+                                TextButton(
+                                    enabled = !messageActionBusy && !target.deleted,
+                                    onClick = { applyReaction(emoji) }
+                                ) { Text(emoji, fontSize = 22.sp) }
+                            }
                         }
                     }
                     if (!target.deleted) {
