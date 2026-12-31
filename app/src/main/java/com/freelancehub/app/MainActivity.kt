@@ -4255,13 +4255,12 @@ fun RemoteCommunicationScreen(
                     )
                 }
                 val refreshedTimeline = mergedById.values.sortedBy { timelineTimestamp(it.createdAt) }
+                val hadVisibleMessages = messages.isNotEmpty()
                 val latestChanged = refreshedTimeline.lastOrNull()?.id != messages.lastOrNull()?.id
-                // reverseLayout with the newest entry at index 0 must open at the latest message.
-                // Request the initial position after the first server response is rendered.
-                // Cached messages already start at the newest item in reverseLayout.
-                // Only reposition when a genuinely newer message arrives; the initial
-                // refresh must not cause the visible list to jump after opening chat.
-                if (latestChanged) scrollToLatestRequested = true
+                // reverseLayout already places the newest entry at index 0. Do not issue
+                // a redundant scroll on the first server response: that caused a visible
+                // nudge while the chat list was settling. Reposition only for later arrivals.
+                if (hadVisibleMessages && latestChanged) scrollToLatestRequested = true
                 messages = refreshedTimeline
                 if (firstLoad) {
                     firstLoad = false
@@ -4951,7 +4950,7 @@ fun RemoteCommunicationScreen(
                     }
                     if (message.reactions.isNotEmpty()) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().offset(y = (-7).dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                             horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
                         ) {
                             Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), color = androidx.compose.ui.graphics.Color.White, shadowElevation = 1.dp) {
@@ -5265,9 +5264,11 @@ fun RemoteCommunicationScreen(
                     if (showAllReactionEmojis) {
                         Column(
                             modifier = Modifier.fillMaxWidth()
-                                .background(androidx.compose.ui.graphics.Color(0xFFF5F8FE),
-                                    androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
-                                .padding(10.dp),
+                                .background(androidx.compose.ui.graphics.Color(0xFFF2F6FC),
+                                    androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                                .border(1.dp, androidx.compose.ui.graphics.Color(0xFFDCE6F4),
+                                    androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                                .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
@@ -5313,20 +5314,21 @@ fun RemoteCommunicationScreen(
                             }
                             androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
                                 columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 40.dp),
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 248.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 256.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 items(visibleEmojis, key = { it.emoji }) { item ->
                                     Surface(
-                                        modifier = Modifier.size(40.dp).clickable(
+                                        modifier = Modifier.size(42.dp).clickable(
                                             enabled = !messageActionBusy && !target.deleted
                                         ) { applyReaction(item.emoji) },
-                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(13.dp),
                                         color = androidx.compose.ui.graphics.Color.White,
                                         border = androidx.compose.foundation.BorderStroke(
-                                            1.dp, androidx.compose.ui.graphics.Color(0xFFE1E9F5)
-                                        )
+                                            1.dp, androidx.compose.ui.graphics.Color(0xFFDCE6F4)
+                                        ),
+                                        shadowElevation = 1.dp
                                     ) {
                                         Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
                                             Text(item.emoji, fontSize = 23.sp)
