@@ -4253,7 +4253,10 @@ fun RemoteCommunicationScreen(
                 val latestChanged = refreshedTimeline.lastOrNull()?.id != messages.lastOrNull()?.id
                 // reverseLayout with the newest entry at index 0 must open at the latest message.
                 // Request the initial position after the first server response is rendered.
-                // Cached messages already start at the newest item in reverseLayout.\n                // Only reposition when a genuinely newer message arrives; the initial\n                // refresh must not cause the visible list to jump after opening chat.\n                if (latestChanged) scrollToLatestRequested = true
+                // Cached messages already start at the newest item in reverseLayout.
+                // Only reposition when a genuinely newer message arrives; the initial
+                // refresh must not cause the visible list to jump after opening chat.
+                if (latestChanged) scrollToLatestRequested = true
                 messages = refreshedTimeline
                 if (firstLoad) {
                     firstLoad = false
