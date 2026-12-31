@@ -4238,9 +4238,11 @@ fun RemoteCommunicationScreen(
         while (true) {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    // Render the newest page first so the first chat frame is already at
-                    // the latest message. Older history is fetched in the background below.
-                    remote.listRecentMessages(conversation.id)
+                    // Load the complete conversation on first entry so the visible
+                    // timeline is composed once, instead of jumping when older history
+                    // is appended after the recent-message preview.
+                    if (firstLoad) remote.listMessages(conversation.id)
+                    else remote.listRecentMessages(conversation.id)
                 }
             }.onSuccess { loaded ->
                 // Merge server refreshes with messages already accepted from the send response.
@@ -4263,28 +4265,7 @@ fun RemoteCommunicationScreen(
                 // nudge while the chat list was settling. Reposition only for later arrivals.
                 if (!firstLoad && hadVisibleMessages && latestChanged) scrollToLatestRequested = true
                 messages = refreshedTimeline
-                if (firstLoad) {
-                    firstLoad = false
-                    // Keep the latest page visible immediately, then expand history quietly.
-                    launch {
-                        val fullHistory = runCatching {
-                            withContext(Dispatchers.IO) { remote.listMessages(conversation.id) }
-                        }.getOrNull()
-                        if (fullHistory != null && selected?.id == conversation.id) {
-                            val expandedById = LinkedHashMap<String, RemoteMessage>()
-                            messages.forEach { expandedById[it.id] = it }
-                            fullHistory.forEach { incoming ->
-                                val previous = expandedById[incoming.id]
-                                expandedById[incoming.id] = if (previous == null) incoming else incoming.copy(
-                                    reactions = (previous.reactions.keys + incoming.reactions.keys).associateWith { emoji ->
-                                        maxOf(previous.reactions[emoji] ?: 0, incoming.reactions[emoji] ?: 0)
-                                    }
-                                )
-                            }
-                            messages = expandedById.values.sortedBy { timelineTimestamp(it.createdAt) }
-                        }
-                    }
-                }
+                if (firstLoad) firstLoad = false
 
                 // Newly received messages are marked read while the conversation stays open.
                 if (loaded.any { it.senderId != myUserId && !it.read }) {
