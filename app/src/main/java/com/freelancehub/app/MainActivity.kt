@@ -4795,9 +4795,15 @@ fun RemoteCommunicationScreen(
         } else {
             val conversation = selected!!
             val messageListState = remember(conversation.id) { androidx.compose.foundation.lazy.LazyListState(0, 0) }
+            // A conversation always opens at the newest item. With reverseLayout the
+            // newest timeline row is index zero; do not wait for a later message-count
+            // change before correcting a restored/cached list position.
+            LaunchedEffect(conversation.id) {
+                messageListState.scrollToItem(0)
+            }
             LaunchedEffect(messages.size, callSessions.size, timelineContractId, scrollToLatestRequested) {
                 val timelineSize = messages.size + callSessions.count { it.contractId == timelineContractId }
-                if (scrollToLatestRequested && timelineSize > 0) {
+                if (timelineSize > 0 && scrollToLatestRequested) {
                     messageListState.scrollToItem(0)
                     scrollToLatestRequested = false
                 }
@@ -5206,28 +5212,14 @@ fun RemoteCommunicationScreen(
                                 reactions = current.reactions + (emoji to ((current.reactions[emoji] ?: 0) + 1))
                             ) else current
                         }
-                        messageActionBusy = true
+                        // Close the picker and keep the optimistic reaction interactive;
+                        // persistence must never hold the composer or picker behind a busy state.
+                        messageActionBusy = false
                         messageActionTarget = null
                         scope.launch {
                             runCatching {
                                 withContext(Dispatchers.IO) {
                                     requireNotNull(repo).setMessageReaction(target.id, emoji)
-                                }
-                            }.onSuccess {
-                                activeConversation?.let { conversation ->
-                                    runCatching {
-                                        withContext(Dispatchers.IO) {
-                                            requireNotNull(repo).listMessages(conversation.id)
-                                        }
-                                    }.onSuccess { refreshed ->
-                                        // Replace the optimistic state with the server's exact reaction rows.
-                                        val refreshedById = refreshed.associateBy { it.id }
-                                        messages = messages.map { current ->
-                                            refreshedById[current.id] ?: current
-                                        }
-                                    }.onFailure {
-                                        error = it.message ?: "Reaction saved, but the message could not be refreshed."
-                                    }
                                 }
                             }.onFailure {
                                 messages = messages.map { current ->
@@ -5235,7 +5227,6 @@ fun RemoteCommunicationScreen(
                                 }
                                 error = it.message ?: "Unable to add reaction."
                             }
-                            messageActionBusy = false
                         }
                     }
                     androidx.compose.foundation.lazy.LazyRow(
