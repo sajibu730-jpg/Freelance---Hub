@@ -4254,12 +4254,14 @@ fun RemoteCommunicationScreen(
                 val refreshedTimeline = mergedById.values.sortedBy { timelineTimestamp(it.createdAt) }
                 val hadVisibleMessages = messages.isNotEmpty()
                 val latestChanged = refreshedTimeline.lastOrNull()?.id != messages.lastOrNull()?.id
-                // reverseLayout places the newest entry at index 0. Explicitly restore
-                // index 0 after the first server response as well: cached rows can otherwise
-                // preserve an older keyed position while the authoritative timeline replaces them.
-                if ((firstLoad && refreshedTimeline.isNotEmpty()) ||
-                    (!firstLoad && hadVisibleMessages && latestChanged)
-                ) scrollToLatestRequested = true
+                // The cached timeline already starts at the newest message (reverseLayout index 0).
+                // Do not issue a second scroll on the first server snapshot: it can move the
+                // viewport while cached rows are being reconciled with the authoritative history.
+                // Only follow the latest item on subsequent refreshes when a genuinely newer
+                // message arrives while the conversation is already open.
+                if (!firstLoad && hadVisibleMessages && latestChanged) {
+                    scrollToLatestRequested = true
+                }
                 messages = refreshedTimeline
                 if (firstLoad) firstLoad = false
 
@@ -4860,11 +4862,16 @@ fun RemoteCommunicationScreen(
                             color = if (mine) androidx.compose.ui.graphics.Color(0xFF246BFD) else androidx.compose.ui.graphics.Color(0xFFEAF0F8),
                             modifier = Modifier.widthIn(max = 280.dp).wrapContentWidth().combinedClickable(
                                 onClick = {
-                                    // A normal tap opens this message's actions, including its emoji reactions.
-                                    // Keep timestamp visibility available through the message time label.
-                                    messageActionTarget = message
+                                    // A single tap only toggles this message's timestamp.
+                                    timeVisibleForMessageId =
+                                        if (timeVisibleForMessageId == message.id) null else message.id
                                 },
-                                onLongClick = { if (!message.deleted) messageActionTarget = message }
+                                onLongClick = {
+                                    if (!message.deleted) {
+                                        timeVisibleForMessageId = null
+                                        messageActionTarget = message
+                                    }
+                                }
                             )
                         ) {
                             Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
@@ -5097,7 +5104,7 @@ fun RemoteCommunicationScreen(
                                         val mergedSentMessages = LinkedHashMap<String, RemoteMessage>()
                                         messages.forEach { mergedSentMessages[it.id] = it }
                                         mergedSentMessages[sent.id] = sent
-                                        messages = mergedSentMessages.values.sortedBy { it.createdAt }
+                                        messages = mergedSentMessages.values.sortedBy { timelineTimestamp(it.createdAt) }
                                         conversations = conversations.map { item ->
                                             if (item.id == conversation.id) item.copy(
                                                 lastMessage = sent.body,
