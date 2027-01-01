@@ -4260,10 +4260,12 @@ fun RemoteCommunicationScreen(
                 val refreshedTimeline = mergedById.values.sortedBy { timelineTimestamp(it.createdAt) }
                 val hadVisibleMessages = messages.isNotEmpty()
                 val latestChanged = refreshedTimeline.lastOrNull()?.id != messages.lastOrNull()?.id
-                // reverseLayout already places the newest entry at index 0. Do not issue
-                // a redundant scroll on the first server response: that caused a visible
-                // nudge while the chat list was settling. Reposition only for later arrivals.
-                if (!firstLoad && hadVisibleMessages && latestChanged) scrollToLatestRequested = true
+                // reverseLayout places the newest entry at index 0. Explicitly restore
+                // index 0 after the first server response as well: cached rows can otherwise
+                // preserve an older keyed position while the authoritative timeline replaces them.
+                if ((firstLoad && refreshedTimeline.isNotEmpty()) ||
+                    (!firstLoad && hadVisibleMessages && latestChanged)
+                ) scrollToLatestRequested = true
                 messages = refreshedTimeline
                 if (firstLoad) firstLoad = false
 
@@ -5196,6 +5198,14 @@ fun RemoteCommunicationScreen(
                     val reactionEmojis = listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉", "👏", "🥰", "💯", "🤔")
                     val allReactionEmojis = EmojiCatalog.all
                     fun applyReaction(emoji: String) {
+                        val previousMessage = messages.firstOrNull { it.id == target.id } ?: target
+                        // Optimistically show the reaction on the local timeline before the
+                        // network request starts, so a tap never waits for a server round trip.
+                        messages = messages.map { current ->
+                            if (current.id == target.id) current.copy(
+                                reactions = current.reactions + (emoji to ((current.reactions[emoji] ?: 0) + 1))
+                            ) else current
+                        }
                         messageActionBusy = true
                         messageActionTarget = null
                         scope.launch {
@@ -5210,8 +5220,7 @@ fun RemoteCommunicationScreen(
                                             requireNotNull(repo).listMessages(conversation.id)
                                         }
                                     }.onSuccess { refreshed ->
-                                        // Use the server's exact reaction rows. Merging old and new
-                                        // emoji counts kept a user's previous reaction visible after replacement.
+                                        // Replace the optimistic state with the server's exact reaction rows.
                                         val refreshedById = refreshed.associateBy { it.id }
                                         messages = messages.map { current ->
                                             refreshedById[current.id] ?: current
@@ -5221,6 +5230,9 @@ fun RemoteCommunicationScreen(
                                     }
                                 }
                             }.onFailure {
+                                messages = messages.map { current ->
+                                    if (current.id == previousMessage.id) previousMessage else current
+                                }
                                 error = it.message ?: "Unable to add reaction."
                             }
                             messageActionBusy = false
