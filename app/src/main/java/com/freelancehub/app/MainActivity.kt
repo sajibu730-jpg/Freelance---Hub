@@ -5205,15 +5205,15 @@ fun RemoteCommunicationScreen(
                     val allReactionEmojis = EmojiCatalog.all
                     fun applyReaction(emoji: String) {
                         val previousMessage = messages.firstOrNull { it.id == target.id } ?: target
-                        // Optimistically show the reaction on the local timeline before the
-                        // network request starts, so a tap never waits for a server round trip.
+                        val previousEmoji = previousMessage.reactions.keys.singleOrNull()
+                        // One reaction per message: replace the previous visible reaction
+                        // immediately, rather than accumulating a second emoji.
                         messages = messages.map { current ->
                             if (current.id == target.id) current.copy(
-                                reactions = current.reactions + (emoji to ((current.reactions[emoji] ?: 0) + 1))
+                                reactions = if (previousEmoji == emoji) emptyMap()
+                                    else mapOf(emoji to 1)
                             ) else current
                         }
-                        // Close the picker and keep the optimistic reaction interactive;
-                        // persistence must never hold the composer or picker behind a busy state.
                         messageActionBusy = false
                         messageActionTarget = null
                         scope.launch {
@@ -5225,25 +5225,50 @@ fun RemoteCommunicationScreen(
                                 messages = messages.map { current ->
                                     if (current.id == previousMessage.id) previousMessage else current
                                 }
-                                error = it.message ?: "Unable to add reaction."
+                                error = it.message ?: "Unable to update reaction."
                             }
                         }
                     }
-                    androidx.compose.foundation.lazy.LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                        color = androidx.compose.ui.graphics.Color(0xFFF4F7FC),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFE0E8F3))
                     ) {
-                        items(reactionEmojis) { emoji ->
-                            TextButton(
-                                enabled = !messageActionBusy && !target.deleted,
-                                onClick = { applyReaction(emoji) }
-                            ) { Text(emoji, fontSize = 24.sp) }
-                        }
-                        item {
-                            TextButton(
-                                enabled = !messageActionBusy && !target.deleted,
-                                onClick = { showAllReactionEmojis = !showAllReactionEmojis }
-                            ) { Text(if (showAllReactionEmojis) "See less" else "See more...") }
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text("Reactions", style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                    color = androidx.compose.ui.graphics.Color(0xFF142B52))
+                                Spacer(Modifier.weight(1f))
+                                TextButton(onClick = { showAllReactionEmojis = !showAllReactionEmojis }) {
+                                    Text(if (showAllReactionEmojis) "Less" else "More")
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                reactionEmojis.forEach { emoji ->
+                                    Surface(
+                                        modifier = Modifier.size(42.dp).clickable(
+                                            enabled = !messageActionBusy && !target.deleted
+                                        ) { applyReaction(emoji) },
+                                        shape = androidx.compose.foundation.shape.CircleShape,
+                                        color = androidx.compose.ui.graphics.Color.White,
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFDCE5F1))
+                                    ) {
+                                        Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                            Text(emoji, fontSize = 24.sp)
+                                        }
+                                    }
+                                }
+                            }
+                            Text("Choose one reaction. Selecting another replaces it.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = androidx.compose.ui.graphics.Color(0xFF66758A))
                         }
                     }
                     if (showAllReactionEmojis) {
@@ -5312,18 +5337,18 @@ fun RemoteCommunicationScreen(
                             ) {
                                 items(visibleEmojis, key = { it.emoji }) { item ->
                                     Surface(
-                                        modifier = Modifier.size(40.dp).clickable(
+                                        modifier = Modifier.size(46.dp).clickable(
                                             enabled = !messageActionBusy && !target.deleted
                                         ) { applyReaction(item.emoji) },
-                                        shape = androidx.compose.foundation.shape.CircleShape,
-                                        color = androidx.compose.ui.graphics.Color(0xFFEEF4FF),
+                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(15.dp),
+                                        color = androidx.compose.ui.graphics.Color.White,
                                         border = androidx.compose.foundation.BorderStroke(
-                                            1.dp, androidx.compose.ui.graphics.Color(0xFFD8E5F8)
+                                            1.dp, androidx.compose.ui.graphics.Color(0xFFDCE5F1)
                                         ),
-                                        shadowElevation = 0.5.dp
+                                        shadowElevation = 1.dp
                                     ) {
                                         Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                            Text(item.emoji, fontSize = 23.sp)
+                                            Text(item.emoji, fontSize = 25.sp)
                                         }
                                     }
                                 }
