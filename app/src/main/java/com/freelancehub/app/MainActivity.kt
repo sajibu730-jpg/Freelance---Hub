@@ -5277,9 +5277,16 @@ fun RemoteCommunicationScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = androidx.compose.ui.graphics.Color(0xFF718096))
                                 }
-                                Text("${allReactionEmojis.size} emojis",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                                Surface(
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                                    color = androidx.compose.ui.graphics.Color(0xFFE8F0FF)
+                                ) {
+                                    Text("${allReactionEmojis.size} emojis",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = androidx.compose.ui.graphics.Color(0xFF2459A6),
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                                }
                             }
                             OutlinedTextField(
                                 value = reactionEmojiSearch,
@@ -5307,14 +5314,14 @@ fun RemoteCommunicationScreen(
                                         item.emoji.contains(reactionEmojiSearch.trim()))
                             }
                             androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 42.dp),
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 264.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 40.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 232.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 items(visibleEmojis, key = { it.emoji }) { item ->
                                     Surface(
-                                        modifier = Modifier.size(42.dp).clickable(
+                                        modifier = Modifier.size(40.dp).clickable(
                                             enabled = !messageActionBusy && !target.deleted
                                         ) { applyReaction(item.emoji) },
                                         shape = androidx.compose.foundation.shape.CircleShape,
