@@ -3900,6 +3900,10 @@ fun RemoteCommunicationScreen(
     var messages by remember(selected?.id, myUserId) {
         mutableStateOf(selected?.let { readCachedChatMessages(it.id) } ?: emptyList())
     }
+    // Keep the cached preview out of the visible timeline until the first complete
+    // server snapshot is ready. This prevents stale cached rows being reconciled
+    // into the reverse-layout list and shifting every visible message on entry.
+    var initialChatTimelineReady by remember(selected?.id) { mutableStateOf(false) }
     val messageLanguagePreferences = remember {
         context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
     }
@@ -4263,7 +4267,10 @@ fun RemoteCommunicationScreen(
                     scrollToLatestRequested = true
                 }
                 messages = refreshedTimeline
-                if (firstLoad) firstLoad = false
+                if (firstLoad) {
+                    initialChatTimelineReady = true
+                    firstLoad = false
+                }
 
                 // Newly received messages are marked read while the conversation stays open.
                 if (loaded.any { it.senderId != myUserId && !it.read }) {
@@ -4292,7 +4299,14 @@ fun RemoteCommunicationScreen(
                     }
                 }
             }.onFailure {
-                if (firstLoad && it !is kotlinx.coroutines.CancellationException) error = it.message ?: "Unable to load messages."
+                if (firstLoad) {
+                    // If the server is temporarily unavailable, reveal the cached
+                    // conversation rather than leaving the timeline blank.
+                    initialChatTimelineReady = true
+                    if (it !is kotlinx.coroutines.CancellationException) {
+                        error = it.message ?: "Unable to load messages."
+                    }
+                }
             }
             delay(2_500L)
         }
@@ -4801,14 +4815,18 @@ fun RemoteCommunicationScreen(
                 }
             }
             val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
-            val timelineEntries = remember(messages, callSessions, timelineContractId) {
-                (messages.map { message ->
-                    ChatTimelineEntry(timelineTimestamp(message.createdAt), message = message)
-                } + callSessions.filter { it.contractId == timelineContractId }.map { call ->
-                    ChatTimelineEntry(timelineTimestamp(call.createdAt), call = call)
-                }).sortedWith(compareBy<ChatTimelineEntry> { it.sortTime }.thenBy {
-                    it.message?.id ?: it.call?.id.orEmpty()
-                })
+            val timelineEntries = remember(messages, callSessions, timelineContractId, initialChatTimelineReady) {
+                if (!initialChatTimelineReady) {
+                    emptyList()
+                } else {
+                    (messages.map { message ->
+                        ChatTimelineEntry(timelineTimestamp(message.createdAt), message = message)
+                    } + callSessions.filter { it.contractId == timelineContractId }.map { call ->
+                        ChatTimelineEntry(timelineTimestamp(call.createdAt), call = call)
+                    }).sortedWith(compareBy<ChatTimelineEntry> { it.sortTime }.thenBy {
+                        it.message?.id ?: it.call?.id.orEmpty()
+                    })
+                }
             }
             LazyColumn(
                 state = messageListState,
