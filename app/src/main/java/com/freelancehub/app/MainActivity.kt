@@ -997,8 +997,7 @@ Surface(
                                     onValueChange = { signupCountrySearch = it },
                                     label = { Text("Search country") },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                    modifier = Modifier.fillMaxWidth()                                )
                                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                                     items(profileCountries) { item ->
                                         TextButton(
@@ -1997,8 +1996,7 @@ Surface(
                 }
                 RemoteProfileScreenCache.value = RemoteProfileScreenSnapshot(
                     loaded, reviewsTask.await(), statsTask.await(), photoTask.await(), coverTask.await()
-                )
-            }
+                )            }
         }
     }
 
@@ -2997,8 +2995,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                             }
                         }
                     }
-                }
-            }
+                }            }
         }
         TextButton(onClick=back){Text("Back")}
     }
@@ -3997,8 +3994,7 @@ fun RemoteCommunicationScreen(
                             uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
                             null, null, null
                         )?.use { cursor ->
-                            if (cursor.moveToFirst()) cursor.getString(0) else null
-                        } ?: "attachment"
+                            if (cursor.moveToFirst()) cursor.getString(0) else null                        } ?: "attachment"
                         val input = context.contentResolver.openInputStream(uri)
                             ?: throw IllegalStateException("Unable to read the selected file.")
                         val output = java.io.ByteArrayOutputStream()
@@ -4252,9 +4248,7 @@ fun RemoteCommunicationScreen(
                 loaded.forEach { incoming ->
                     val previous = mergedById[incoming.id]
                     mergedById[incoming.id] = if (previous == null) incoming else incoming.copy(
-                        reactions = (previous.reactions.keys + incoming.reactions.keys).associateWith { emoji ->
-                            maxOf(previous.reactions[emoji] ?: 0, incoming.reactions[emoji] ?: 0)
-                        }
+                        reactions = incoming.reactions
                     )
                 }
                 val refreshedTimeline = mergedById.values.sortedBy { timelineTimestamp(it.createdAt) }
@@ -4282,9 +4276,7 @@ fun RemoteCommunicationScreen(
                         refreshed.forEach { incoming ->
                             val previous = mergedAfterRead[incoming.id]
                             mergedAfterRead[incoming.id] = if (previous == null) incoming else incoming.copy(
-                                reactions = (previous.reactions.keys + incoming.reactions.keys).associateWith { emoji ->
-                                    maxOf(previous.reactions[emoji] ?: 0, incoming.reactions[emoji] ?: 0)
-                                }
+                                reactions = incoming.reactions
                             )
                         }
                         messages = mergedAfterRead.values.sortedBy { timelineTimestamp(it.createdAt) }
@@ -4795,12 +4787,10 @@ fun RemoteCommunicationScreen(
         } else {
             val conversation = selected!!
             val messageListState = remember(conversation.id) { androidx.compose.foundation.lazy.LazyListState(0, 0) }
-            // A conversation always opens at the newest item. With reverseLayout the
-            // newest timeline row is index zero; do not wait for a later message-count
-            // change before correcting a restored/cached list position.
-            LaunchedEffect(conversation.id) {
-                messageListState.scrollToItem(0)
-            }
+            // LazyListState starts at index 0. Avoid a second scroll command during
+            // first composition: the initial cached timeline is replaced/merged by the
+            // first server snapshot, and the refresh effect below handles the final
+            // latest-item position once that snapshot has been applied.
             LaunchedEffect(messages.size, callSessions.size, timelineContractId, scrollToLatestRequested) {
                 val timelineSize = messages.size + callSessions.count { it.contractId == timelineContractId }
                 if (timelineSize > 0 && scrollToLatestRequested) {
@@ -4997,8 +4987,7 @@ fun RemoteCommunicationScreen(
                                 Icon(
                                     if (call.mediaType == "video") Icons.Filled.Videocam else Icons.Filled.Call,
                                     contentDescription = null,
-                                    tint = androidx.compose.ui.graphics.Color(0xFF246BFD),
-                                    modifier = Modifier.size(20.dp)
+                                    tint = androidx.compose.ui.graphics.Color(0xFF246BFD),                                    modifier = Modifier.size(20.dp)
                                 )
                                 Column {
                                     Text("$directionLabel $mediaLabel",
@@ -5997,7 +5986,6 @@ fun RemoteProfileScreen(
     val coverPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) uploadSelected(uri, true)
     }
-
     LaunchedEffect(Unit) { load() }
     LaunchedEffect(profile?.photoPath, profile?.coverPhotoUrl) {
         val current = profile
@@ -6997,8 +6985,7 @@ fun RemoteSettingsScreen(account: RemoteAccountRepository, auth: com.freelancehu
         "Samoa" to "+685",
         "San Marino" to "+378",
         "São Tomé and Príncipe" to "+239",
-        "Saudi Arabia" to "+966",
-        "Senegal" to "+221",
+        "Saudi Arabia" to "+966",        "Senegal" to "+221",
         "Serbia" to "+381",
         "Seychelles" to "+248",
         "Sierra Leone" to "+232",
@@ -7995,7 +7982,6 @@ private fun RemotePasswordChangeScreen(
 }
 
 @Composable fun LegacyProfileEditor(repo:AppRepository,done:()->Unit){ Text("Legacy profile editor is retained only for historical compatibility.") }
-
 
 
 data class FreelancerAnalysis(val readiness:Int,val strengths:List<String>,val gaps:List<String>,val suggestedJobs:List<String>)
