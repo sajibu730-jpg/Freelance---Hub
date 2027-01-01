@@ -3923,6 +3923,7 @@ fun RemoteCommunicationScreen(
     var scrollToLatestRequested by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf("") }
     var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var deleteConfirmationTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var showMessageLanguageDialog by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var editBody by remember { mutableStateOf("") }
@@ -4267,6 +4268,27 @@ fun RemoteCommunicationScreen(
                     scrollToLatestRequested = true
                 }
                 messages = refreshedTimeline
+                // Keep the inbox preview cache synchronized with the latest message
+                // already fetched for this open conversation. When the user returns to
+                // the chat list, the current preview is available synchronously.
+                refreshedTimeline.lastOrNull()?.let { latestMessage ->
+                    val preview = latestMessage.body.ifBlank {
+                        if (latestMessage.attachments.isNotEmpty()) "Attachment"
+                        else ""
+                    }
+                    val refreshedConversations = conversations.map { item ->
+                        if (item.id == conversation.id) item.copy(
+                            lastMessage = preview.ifBlank { item.lastMessage },
+                            lastMessageAt = latestMessage.createdAt,
+                            messageCount = maxOf(item.messageCount, refreshedTimeline.size)
+                        ) else item
+                    }
+                    if (refreshedConversations != conversations) {
+                        conversations = refreshedConversations
+                        cacheInboxConversations(refreshedConversations)
+                    }
+                }
+                cacheChatMessages(conversation.id, refreshedTimeline)
                 if (firstLoad) {
                     initialChatTimelineReady = true
                     firstLoad = false
@@ -5398,16 +5420,8 @@ fun RemoteCommunicationScreen(
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !messageActionBusy,
                             onClick = {
-                                messageActionBusy = true
-                                scope.launch {
-                                    runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).deleteMessage(target.id) } }
-                                        .onSuccess {
-                                            messages = messages.map { item -> if (item.id == target.id) item.copy(deleted = true) else item }
-                                            messageActionTarget = null
-                                        }
-                                        .onFailure { error = it.message ?: "Unable to delete message." }
-                                    messageActionBusy = false
-                                }
+                                deleteConfirmationTarget = target
+                                messageActionTarget = null
                             }
                         ) { Text("Delete", modifier = Modifier.fillMaxWidth()) }
                     }
@@ -5421,6 +5435,47 @@ fun RemoteCommunicationScreen(
             confirmButton = {},
             dismissButton = {}
         )
+        deleteConfirmationTarget?.let { target ->
+            AlertDialog(
+                onDismissRequest = {
+                    if (!messageActionBusy) deleteConfirmationTarget = null
+                },
+                title = { Text("Delete message?") },
+                text = { Text("Are you sure you want to delete this message?") },
+                confirmButton = {
+                    TextButton(
+                        enabled = !messageActionBusy,
+                        onClick = {
+                            messageActionBusy = true
+                            scope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        requireNotNull(repo).deleteMessage(target.id)
+                                    }
+                                }.onSuccess {
+                                    messages = messages.map { item ->
+                                        if (item.id == target.id) item.copy(deleted = true) else item
+                                    }
+                                    selected?.id?.let { conversationId ->
+                                        cacheChatMessages(conversationId, messages)
+                                    }
+                                    deleteConfirmationTarget = null
+                                }.onFailure {
+                                    error = it.message ?: "Unable to delete message."
+                                }
+                                messageActionBusy = false
+                            }
+                        }
+                    ) { Text("Delete") }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !messageActionBusy,
+                        onClick = { deleteConfirmationTarget = null }
+                    ) { Text("Cancel") }
+                }
+            )
+        }
         if (showMessageLanguageDialog) {
             AlertDialog(
                 onDismissRequest = { showMessageLanguageDialog = false },
