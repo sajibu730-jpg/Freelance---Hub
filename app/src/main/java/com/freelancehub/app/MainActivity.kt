@@ -3773,6 +3773,8 @@ fun RemoteCommunicationScreen(
     var showArchivedConversations by remember { mutableStateOf(false) }
     var inboxPreferenceBusy by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
+    // Preserve inbox position while a conversation is opened and closed.
+    val inboxListState = remember(myUserId) { androidx.compose.foundation.lazy.LazyListState() }
     var selectedContract by remember { mutableStateOf<RemoteContract?>(null) }
     val chatContractCache = remember(myUserId) {
         context.getSharedPreferences("freelance_hub_chat_contracts_$myUserId", android.content.Context.MODE_PRIVATE)
@@ -3903,7 +3905,9 @@ fun RemoteCommunicationScreen(
     // Keep the cached preview out of the visible timeline until the first complete
     // server snapshot is ready. This prevents stale cached rows being reconciled
     // into the reverse-layout list and shifting every visible message on entry.
-    var initialChatTimelineReady by remember(selected?.id) { mutableStateOf(false) }
+    var initialChatTimelineReady by remember(selected?.id) {
+        mutableStateOf(selected?.let { readCachedChatMessages(it.id).isNotEmpty() } ?: false)
+    }
     val messageLanguagePreferences = remember {
         context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
     }
@@ -4672,6 +4676,7 @@ fun RemoteCommunicationScreen(
                     }
                 } else {
                     LazyColumn(
+                        state = inboxListState,
                         modifier = Modifier.fillMaxWidth().weight(1f),
                         verticalArrangement = Arrangement.spacedBy(9.dp),
                         contentPadding = PaddingValues(bottom = 14.dp)
@@ -5420,8 +5425,8 @@ fun RemoteCommunicationScreen(
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !messageActionBusy,
                             onClick = {
-                                deleteConfirmationTarget = target
                                 messageActionTarget = null
+                                deleteConfirmationTarget = target
                             }
                         ) { Text("Delete", modifier = Modifier.fillMaxWidth()) }
                     }
@@ -5435,47 +5440,7 @@ fun RemoteCommunicationScreen(
             confirmButton = {},
             dismissButton = {}
         )
-        deleteConfirmationTarget?.let { target ->
-            AlertDialog(
-                onDismissRequest = {
-                    if (!messageActionBusy) deleteConfirmationTarget = null
-                },
-                title = { Text("Delete message?") },
-                text = { Text("Are you sure you want to delete this message?") },
-                confirmButton = {
-                    TextButton(
-                        enabled = !messageActionBusy,
-                        onClick = {
-                            messageActionBusy = true
-                            scope.launch {
-                                runCatching {
-                                    withContext(Dispatchers.IO) {
-                                        requireNotNull(repo).deleteMessage(target.id)
-                                    }
-                                }.onSuccess {
-                                    messages = messages.map { item ->
-                                        if (item.id == target.id) item.copy(deleted = true) else item
-                                    }
-                                    selected?.id?.let { conversationId ->
-                                        cacheChatMessages(conversationId, messages)
-                                    }
-                                    deleteConfirmationTarget = null
-                                }.onFailure {
-                                    error = it.message ?: "Unable to delete message."
-                                }
-                                messageActionBusy = false
-                            }
-                        }
-                    ) { Text("Delete") }
-                },
-                dismissButton = {
-                    TextButton(
-                        enabled = !messageActionBusy,
-                        onClick = { deleteConfirmationTarget = null }
-                    ) { Text("Cancel") }
-                }
-            )
-        }
+
         if (showMessageLanguageDialog) {
             AlertDialog(
                 onDismissRequest = { showMessageLanguageDialog = false },
@@ -5528,6 +5493,47 @@ fun RemoteCommunicationScreen(
                 }
             )
         }
+    }
+    deleteConfirmationTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = {
+                if (!messageActionBusy) deleteConfirmationTarget = null
+            },
+            title = { Text("Delete message?") },
+            text = { Text("Are you sure you want to delete this message?") },
+            confirmButton = {
+                TextButton(
+                    enabled = !messageActionBusy,
+                    onClick = {
+                        messageActionBusy = true
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    requireNotNull(repo).deleteMessage(target.id)
+                                }
+                            }.onSuccess {
+                                messages = messages.map { item ->
+                                    if (item.id == target.id) item.copy(deleted = true) else item
+                                }
+                                selected?.id?.let { conversationId ->
+                                    cacheChatMessages(conversationId, messages)
+                                }
+                                deleteConfirmationTarget = null
+                            }.onFailure {
+                                error = it.message ?: "Unable to delete message."
+                            }
+                            messageActionBusy = false
+                        }
+                    }
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !messageActionBusy,
+                    onClick = { deleteConfirmationTarget = null }
+                ) { Text("Cancel") }
+            }
+        )
     }
 
     editTarget?.let { target ->
