@@ -19,6 +19,7 @@ import androidx.activity.compose.setContent
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -26,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -995,8 +997,7 @@ Surface(
                                     onValueChange = { signupCountrySearch = it },
                                     label = { Text("Search country") },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                    modifier = Modifier.fillMaxWidth()                                )
                                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                                     items(profileCountries) { item ->
                                         TextButton(
@@ -1995,8 +1996,7 @@ Surface(
                 }
                 RemoteProfileScreenCache.value = RemoteProfileScreenSnapshot(
                     loaded, reviewsTask.await(), statsTask.await(), photoTask.await(), coverTask.await()
-                )
-            }
+                )            }
         }
     }
 
@@ -2995,8 +2995,7 @@ private fun java.math.BigDecimal.longValueExactOrNull():Long?=runCatching{longVa
                             }
                         }
                     }
-                }
-            }
+                }            }
         }
         TextButton(onClick=back){Text("Back")}
     }
@@ -3774,6 +3773,8 @@ fun RemoteCommunicationScreen(
     var showArchivedConversations by remember { mutableStateOf(false) }
     var inboxPreferenceBusy by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember { mutableStateOf<RemoteConversation?>(null) }
+    // Preserve inbox position while a conversation is opened and closed.
+    val inboxListState = remember(myUserId) { androidx.compose.foundation.lazy.LazyListState() }
     var selectedContract by remember { mutableStateOf<RemoteContract?>(null) }
     val chatContractCache = remember(myUserId) {
         context.getSharedPreferences("freelance_hub_chat_contracts_$myUserId", android.content.Context.MODE_PRIVATE)
@@ -3901,6 +3902,12 @@ fun RemoteCommunicationScreen(
     var messages by remember(selected?.id, myUserId) {
         mutableStateOf(selected?.let { readCachedChatMessages(it.id) } ?: emptyList())
     }
+    // Keep the cached preview out of the visible timeline until the first complete
+    // server snapshot is ready. This prevents stale cached rows being reconciled
+    // into the reverse-layout list and shifting every visible message on entry.
+    var initialChatTimelineReady by remember(selected?.id) {
+        mutableStateOf(selected?.let { readCachedChatMessages(it.id).isNotEmpty() } ?: false)
+    }
     val messageLanguagePreferences = remember {
         context.getSharedPreferences("freelance_hub_preferences", android.content.Context.MODE_PRIVATE)
     }
@@ -3920,6 +3927,7 @@ fun RemoteCommunicationScreen(
     var scrollToLatestRequested by remember { mutableStateOf(false) }
     var body by remember { mutableStateOf("") }
     var messageActionTarget by remember { mutableStateOf<RemoteMessage?>(null) }
+    var deleteConfirmationTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var showMessageLanguageDialog by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var editBody by remember { mutableStateOf("") }
@@ -3932,7 +3940,9 @@ fun RemoteCommunicationScreen(
     var attachmentConversationId by remember { mutableStateOf<String?>(null) }
     var replyTarget by remember { mutableStateOf<RemoteMessage?>(null) }
     var messageActionBusy by remember { mutableStateOf(false) }
-    var reactionEmojiDraft by remember { mutableStateOf("") }
+    var showAllReactionEmojis by remember(messageActionTarget?.id) { mutableStateOf(false) }
+    var reactionEmojiCategory by remember(messageActionTarget?.id) { mutableStateOf("All") }
+    var reactionEmojiSearch by remember(messageActionTarget?.id) { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var reportTarget by remember { mutableStateOf<RemoteConversation?>(null) }
@@ -3993,8 +4003,7 @@ fun RemoteCommunicationScreen(
                             uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
                             null, null, null
                         )?.use { cursor ->
-                            if (cursor.moveToFirst()) cursor.getString(0) else null
-                        } ?: "attachment"
+                            if (cursor.moveToFirst()) cursor.getString(0) else null                        } ?: "attachment"
                         val input = context.contentResolver.openInputStream(uri)
                             ?: throw IllegalStateException("Unable to read the selected file.")
                         val output = java.io.ByteArrayOutputStream()
@@ -4055,9 +4064,12 @@ fun RemoteCommunicationScreen(
                     (it.clientId == conversation.participantId || it.freelancerId == conversation.participantId)
             }
             selectedContract = validContract
-            if (validContract != null) {
+            if (validContract?.status == "active") {
                 cachedSelectedContractId = validContract.id
                 chatContractCache.edit().putString(conversation.jobId, validContract.id).apply()
+            } else {
+                cachedSelectedContractId = null
+                chatContractCache.edit().remove(conversation.jobId).apply()
             }
         }.onFailure { selectedContract = null }
     }
@@ -4231,9 +4243,11 @@ fun RemoteCommunicationScreen(
         while (true) {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    // Render the newest page first so the first chat frame is already at
-                    // the latest message. Older history is fetched in the background below.
-                    remote.listRecentMessages(conversation.id)
+                    // Load the complete conversation on first entry so the visible
+                    // timeline is composed once, instead of jumping when older history
+                    // is appended after the recent-message preview.
+                    if (firstLoad) remote.listMessages(conversation.id)
+                    else remote.listRecentMessages(conversation.id)
                 }
             }.onSuccess { loaded ->
                 // Merge server refreshes with messages already accepted from the send response.
@@ -4243,38 +4257,45 @@ fun RemoteCommunicationScreen(
                 loaded.forEach { incoming ->
                     val previous = mergedById[incoming.id]
                     mergedById[incoming.id] = if (previous == null) incoming else incoming.copy(
-                        reactions = (previous.reactions.keys + incoming.reactions.keys).associateWith { emoji ->
-                            maxOf(previous.reactions[emoji] ?: 0, incoming.reactions[emoji] ?: 0)
-                        }
+                        reactions = incoming.reactions
                     )
                 }
                 val refreshedTimeline = mergedById.values.sortedBy { timelineTimestamp(it.createdAt) }
+                val hadVisibleMessages = messages.isNotEmpty()
                 val latestChanged = refreshedTimeline.lastOrNull()?.id != messages.lastOrNull()?.id
-                // reverseLayout with the newest entry at index 0 must open at the latest message.
-                // Request the initial position after the first server response is rendered.
-                if (firstLoad || latestChanged) scrollToLatestRequested = true
+                // The cached timeline already starts at the newest message (reverseLayout index 0).
+                // Do not issue a second scroll on the first server snapshot: it can move the
+                // viewport while cached rows are being reconciled with the authoritative history.
+                // Only follow the latest item on subsequent refreshes when a genuinely newer
+                // message arrives while the conversation is already open.
+                if (!firstLoad && hadVisibleMessages && latestChanged) {
+                    scrollToLatestRequested = true
+                }
                 messages = refreshedTimeline
-                if (firstLoad) {
-                    firstLoad = false
-                    // Keep the latest page visible immediately, then expand history quietly.
-                    launch {
-                        val fullHistory = runCatching {
-                            withContext(Dispatchers.IO) { remote.listMessages(conversation.id) }
-                        }.getOrNull()
-                        if (fullHistory != null && selected?.id == conversation.id) {
-                            val expandedById = LinkedHashMap<String, RemoteMessage>()
-                            messages.forEach { expandedById[it.id] = it }
-                            fullHistory.forEach { incoming ->
-                                val previous = expandedById[incoming.id]
-                                expandedById[incoming.id] = if (previous == null) incoming else incoming.copy(
-                                    reactions = (previous.reactions.keys + incoming.reactions.keys).associateWith { emoji ->
-                                        maxOf(previous.reactions[emoji] ?: 0, incoming.reactions[emoji] ?: 0)
-                                    }
-                                )
-                            }
-                            messages = expandedById.values.sortedBy { timelineTimestamp(it.createdAt) }
-                        }
+                // Keep the inbox preview cache synchronized with the latest message
+                // already fetched for this open conversation. When the user returns to
+                // the chat list, the current preview is available synchronously.
+                refreshedTimeline.lastOrNull()?.let { latestMessage ->
+                    val preview = latestMessage.body.ifBlank {
+                        if (latestMessage.attachments.isNotEmpty()) "Attachment"
+                        else ""
                     }
+                    val refreshedConversations = conversations.map { item ->
+                        if (item.id == conversation.id) item.copy(
+                            lastMessage = preview.ifBlank { item.lastMessage },
+                            lastMessageAt = latestMessage.createdAt,
+                            messageCount = maxOf(item.messageCount, refreshedTimeline.size)
+                        ) else item
+                    }
+                    if (refreshedConversations != conversations) {
+                        conversations = refreshedConversations
+                        cacheInboxConversations(refreshedConversations)
+                    }
+                }
+                cacheChatMessages(conversation.id, refreshedTimeline)
+                if (firstLoad) {
+                    initialChatTimelineReady = true
+                    firstLoad = false
                 }
 
                 // Newly received messages are marked read while the conversation stays open.
@@ -4290,9 +4311,7 @@ fun RemoteCommunicationScreen(
                         refreshed.forEach { incoming ->
                             val previous = mergedAfterRead[incoming.id]
                             mergedAfterRead[incoming.id] = if (previous == null) incoming else incoming.copy(
-                                reactions = (previous.reactions.keys + incoming.reactions.keys).associateWith { emoji ->
-                                    maxOf(previous.reactions[emoji] ?: 0, incoming.reactions[emoji] ?: 0)
-                                }
+                                reactions = incoming.reactions
                             )
                         }
                         messages = mergedAfterRead.values.sortedBy { timelineTimestamp(it.createdAt) }
@@ -4306,7 +4325,14 @@ fun RemoteCommunicationScreen(
                     }
                 }
             }.onFailure {
-                if (firstLoad && it !is kotlinx.coroutines.CancellationException) error = it.message ?: "Unable to load messages."
+                if (firstLoad) {
+                    // If the server is temporarily unavailable, reveal the cached
+                    // conversation rather than leaving the timeline blank.
+                    initialChatTimelineReady = true
+                    if (it !is kotlinx.coroutines.CancellationException) {
+                        error = it.message ?: "Unable to load messages."
+                    }
+                }
             }
             delay(2_500L)
         }
@@ -4379,16 +4405,19 @@ fun RemoteCommunicationScreen(
                     }
                 }
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f).clickable {
-                    onOpenParticipantProfile?.invoke(
-                        conversationHeader.participantId,
-                        if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
-                        conversationHeader.participantName,
-                        participantPhoto,
-                        conversationHeader.id,
-                        conversationHeader.id
-                    )
-                }) {
+                Column(
+                    Modifier.weight(1f).height(42.dp).clickable {
+                        onOpenParticipantProfile?.invoke(
+                            conversationHeader.participantId,
+                            if (role == UserRole.CLIENT) UserRole.FREELANCER else UserRole.CLIENT,
+                            conversationHeader.participantName,
+                            participantPhoto,
+                            conversationHeader.id,
+                            conversationHeader.id
+                        )
+                    },
+                    verticalArrangement = Arrangement.Top
+                ) {
                     Text(
                         participantProfile?.displayName?.ifBlank { "Freelance Hub member" }
                             ?: resolvedParticipantNames[conversationHeader.participantId]
@@ -4396,44 +4425,67 @@ fun RemoteCommunicationScreen(
                             ?: "Freelance Hub member",
                         color = androidx.compose.ui.graphics.Color(0xFF102A56),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        maxLines = 1
                     )
-                    if (participantPresence != null) {
-                        Text(
-                            formatPresenceStatus(participantPresence, presenceClock),
-                            color = if (participantPresence?.isOnline == true)
-                                androidx.compose.ui.graphics.Color(0xFF16834A)
-                            else androidx.compose.ui.graphics.Color(0xFF718096),
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
+                    Text(
+                        when (participantPresence?.isOnline) {
+                            true -> "Online"
+                            false -> "Offline"
+                            null -> ""
+                        },
+                        color = if (participantPresence?.isOnline == true)
+                            androidx.compose.ui.graphics.Color(0xFF16834A)
+                        else androidx.compose.ui.graphics.Color(0xFF718096),
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
                 IconButton(onClick = { filesLinksQuery = ""; filesLinksType = "All"; showFilesLinks = true }) {
                     Icon(Icons.Filled.FolderOpen, contentDescription = "Files and links", tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
                 }
-                if (selectedContract?.status == "active") {
-                    IconButton(onClick = {
-                        context.startActivity(
-                            InAppCallActivity.outgoingIntent(
-                                context, selectedContract!!.id, conversationHeader.participantName,
-                                "audio", conversationHeader.id
+                val activeCallContractId = selectedContract?.takeIf { it.status == "active" }?.id
+                    ?: cachedSelectedContractId
+                IconButton(
+                    enabled = !activeCallContractId.isNullOrBlank(),
+                    onClick = {
+                        activeCallContractId?.let { contractId ->
+                            context.startActivity(
+                                InAppCallActivity.outgoingIntent(
+                                    context, contractId, conversationHeader.participantName,
+                                    "audio", conversationHeader.id
+                                )
                             )
-                        )
-                    }) {
-                        Icon(Icons.Filled.Call, contentDescription = "Start audio call",
-                            tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                        }
                     }
-                    IconButton(onClick = {
-                        context.startActivity(
-                            InAppCallActivity.outgoingIntent(
-                                context, selectedContract!!.id, conversationHeader.participantName,
-                                "video", conversationHeader.id
+                ) {
+                    Icon(
+                        Icons.Filled.Call,
+                        contentDescription = "Start audio call",
+                        tint = if (activeCallContractId.isNullOrBlank())
+                            androidx.compose.ui.graphics.Color(0xFF9AA7B8)
+                        else androidx.compose.ui.graphics.Color(0xFF246BFD)
+                    )
+                }
+                IconButton(
+                    enabled = !activeCallContractId.isNullOrBlank(),
+                    onClick = {
+                        activeCallContractId?.let { contractId ->
+                            context.startActivity(
+                                InAppCallActivity.outgoingIntent(
+                                    context, contractId, conversationHeader.participantName,
+                                    "video", conversationHeader.id
+                                )
                             )
-                        )
-                    }) {
-                        Icon(Icons.Filled.Videocam, contentDescription = "Start video call",
-                            tint = androidx.compose.ui.graphics.Color(0xFF246BFD))
+                        }
                     }
+                ) {
+                    Icon(
+                        Icons.Filled.Videocam,
+                        contentDescription = "Start video call",
+                        tint = if (activeCallContractId.isNullOrBlank())
+                            androidx.compose.ui.graphics.Color(0xFF9AA7B8)
+                        else androidx.compose.ui.graphics.Color(0xFF246BFD)
+                    )
                 }
             }
         }
@@ -4624,6 +4676,7 @@ fun RemoteCommunicationScreen(
                     }
                 } else {
                     LazyColumn(
+                        state = inboxListState,
                         modifier = Modifier.fillMaxWidth().weight(1f),
                         verticalArrangement = Arrangement.spacedBy(9.dp),
                         contentPadding = PaddingValues(bottom = 14.dp)
@@ -4777,22 +4830,29 @@ fun RemoteCommunicationScreen(
         } else {
             val conversation = selected!!
             val messageListState = remember(conversation.id) { androidx.compose.foundation.lazy.LazyListState(0, 0) }
+            // The reverse-layout list starts at index 0 (the newest entry).
+            // Do not force a second scroll while cached messages are reconciled with
+            // the first server snapshot; only follow an explicitly requested latest item.
             LaunchedEffect(messages.size, callSessions.size, timelineContractId, scrollToLatestRequested) {
                 val timelineSize = messages.size + callSessions.count { it.contractId == timelineContractId }
-                if (scrollToLatestRequested && timelineSize > 0) {
+                if (timelineSize > 0 && scrollToLatestRequested) {
                     messageListState.scrollToItem(0)
                     scrollToLatestRequested = false
                 }
             }
             val latestOutgoingMessageId = messages.lastOrNull { it.senderId == myUserId }?.id
-            val timelineEntries = remember(messages, callSessions, timelineContractId) {
-                (messages.map { message ->
-                    ChatTimelineEntry(timelineTimestamp(message.createdAt), message = message)
-                } + callSessions.filter { it.contractId == timelineContractId }.map { call ->
-                    ChatTimelineEntry(timelineTimestamp(call.createdAt), call = call)
-                }).sortedWith(compareBy<ChatTimelineEntry> { it.sortTime }.thenBy {
-                    it.message?.id ?: it.call?.id.orEmpty()
-                })
+            val timelineEntries = remember(messages, callSessions, timelineContractId, initialChatTimelineReady) {
+                if (!initialChatTimelineReady) {
+                    emptyList()
+                } else {
+                    (messages.map { message ->
+                        ChatTimelineEntry(timelineTimestamp(message.createdAt), message = message)
+                    } + callSessions.filter { it.contractId == timelineContractId }.map { call ->
+                        ChatTimelineEntry(timelineTimestamp(call.createdAt), call = call)
+                    }).sortedWith(compareBy<ChatTimelineEntry> { it.sortTime }.thenBy {
+                        it.message?.id ?: it.call?.id.orEmpty()
+                    })
+                }
             }
             LazyColumn(
                 state = messageListState,
@@ -4846,11 +4906,16 @@ fun RemoteCommunicationScreen(
                             color = if (mine) androidx.compose.ui.graphics.Color(0xFF246BFD) else androidx.compose.ui.graphics.Color(0xFFEAF0F8),
                             modifier = Modifier.widthIn(max = 280.dp).wrapContentWidth().combinedClickable(
                                 onClick = {
-                                    // A normal tap opens this message's actions, including its emoji reactions.
-                                    // Keep timestamp visibility available through the message time label.
-                                    messageActionTarget = message
+                                    // A single tap only toggles this message's timestamp.
+                                    timeVisibleForMessageId =
+                                        if (timeVisibleForMessageId == message.id) null else message.id
                                 },
-                                onLongClick = { if (!message.deleted) messageActionTarget = message }
+                                onLongClick = {
+                                    if (!message.deleted) {
+                                        timeVisibleForMessageId = null
+                                        messageActionTarget = message
+                                    }
+                                }
                             )
                         ) {
                             Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
@@ -4916,7 +4981,7 @@ fun RemoteCommunicationScreen(
                     }
                     if (message.reactions.isNotEmpty()) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().offset(y = (-7).dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
                             horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
                         ) {
                             Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), color = androidx.compose.ui.graphics.Color.White, shadowElevation = 1.dp) {
@@ -4973,8 +5038,7 @@ fun RemoteCommunicationScreen(
                                 Icon(
                                     if (call.mediaType == "video") Icons.Filled.Videocam else Icons.Filled.Call,
                                     contentDescription = null,
-                                    tint = androidx.compose.ui.graphics.Color(0xFF246BFD),
-                                    modifier = Modifier.size(20.dp)
+                                    tint = androidx.compose.ui.graphics.Color(0xFF246BFD),                                    modifier = Modifier.size(20.dp)
                                 )
                                 Column {
                                     Text("$directionLabel $mediaLabel",
@@ -5008,12 +5072,12 @@ fun RemoteCommunicationScreen(
                     }
                 }
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(60.dp),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
                     color = androidx.compose.ui.graphics.Color(0xFFF0F4FA),
                     border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFD5DFED))
                 ) {
-                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                    Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 14.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         TextButton(
                             enabled = canReply && !sending,
@@ -5029,19 +5093,36 @@ fun RemoteCommunicationScreen(
                                 keyboardController?.show()
                             }
                         ) { Text("😊") }
-                        OutlinedTextField(
-                            value = body, onValueChange = { if (canReply) body = it },
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = body,
+                            onValueChange = { if (canReply) body = it },
                             enabled = canReply,
-                            placeholder = { Text("Message") },
-                            minLines = 1, maxLines = 2,
-                            modifier = Modifier.weight(1f).heightIn(min = 42.dp, max = 64.dp)
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = androidx.compose.ui.graphics.Color(0xFF102A56)
+                            ),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(
+                                androidx.compose.ui.graphics.Color(0xFF246BFD)
+                            ),
+                            modifier = Modifier.weight(1f).height(48.dp)
+                                .padding(horizontal = 4.dp)
                                 .focusRequester(composerFocusRequester),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-                                focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-                                unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
-                                focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent
-                            )
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                                    contentAlignment = androidx.compose.ui.Alignment.CenterStart
+                                ) {
+                                    if (body.isEmpty()) {
+                                        Text(
+                                            "Message",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = androidx.compose.ui.graphics.Color(0xFF718096),
+                                            maxLines = 1
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            }
                         )
                         TextButton(onClick = {
                             val text = body.trim()
@@ -5067,7 +5148,7 @@ fun RemoteCommunicationScreen(
                                         val mergedSentMessages = LinkedHashMap<String, RemoteMessage>()
                                         messages.forEach { mergedSentMessages[it.id] = it }
                                         mergedSentMessages[sent.id] = sent
-                                        messages = mergedSentMessages.values.sortedBy { it.createdAt }
+                                        messages = mergedSentMessages.values.sortedBy { timelineTimestamp(it.createdAt) }
                                         conversations = conversations.map { item ->
                                             if (item.id == conversation.id) item.copy(
                                                 lastMessage = sent.body,
@@ -5161,96 +5242,162 @@ fun RemoteCommunicationScreen(
                         style = MaterialTheme.typography.labelMedium
                     )
                     val reactionEmojis = listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉", "👏", "🥰", "💯", "🤔")
-                    OutlinedTextField(
-                        value = reactionEmojiDraft,
-                        onValueChange = { reactionEmojiDraft = it.take(32) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("Use any emoji from your keyboard") },
-                        placeholder = { Text("Tap here, then choose an emoji") }
-                    )
-                    TextButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !messageActionBusy && reactionEmojiDraft.isNotBlank() && !target.deleted,
-                        onClick = {
-                            val emoji = reactionEmojiDraft.trim()
-                            messageActionBusy = true
-                            val previousMessages = messages
-                            messages = messages.map { item ->
-                                if (item.id == target.id) item.copy(
-                                    reactions = item.reactions + (emoji to ((item.reactions[emoji] ?: 0) + 1))
-                                ) else item
-                            }
-                            reactionEmojiDraft = ""
-                            messageActionTarget = null
-                            scope.launch {
-                                runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).setMessageReaction(target.id, emoji) } }
-                                    .onSuccess {
-                                        activeConversation?.let { conversation ->
-                                            runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversation.id) } }
-                                                .onSuccess { refreshed ->
-                                                    val refreshedById = refreshed.associateBy { it.id }
-                                                    messages = messages.map { current ->
-                                                        val server = refreshedById[current.id]
-                                                        if (server == null) current else server.copy(
-                                                            reactions = (current.reactions.keys + server.reactions.keys).associateWith { key ->
-                                                                maxOf(current.reactions[key] ?: 0, server.reactions[key] ?: 0)
-                                                            }
-                                                        )
-                                                    }
-                                                }
-                                        }
-                                    }
-                                    .onFailure {
-                                        messages = previousMessages
-                                        error = it.message ?: "Unable to add reaction."
-                                    }
-                                messageActionBusy = false
+                    val allReactionEmojis = EmojiCatalog.all
+                    fun applyReaction(emoji: String) {
+                        val previousMessage = messages.firstOrNull { it.id == target.id } ?: target
+                        val previousEmoji = previousMessage.reactions.keys.singleOrNull()
+                        // One reaction per message: replace the previous visible reaction
+                        // immediately, rather than accumulating a second emoji.
+                        messages = messages.map { current ->
+                            if (current.id == target.id) current.copy(
+                                reactions = if (previousEmoji == emoji) emptyMap()
+                                    else mapOf(emoji to 1)
+                            ) else current
+                        }
+                        messageActionBusy = false
+                        messageActionTarget = null
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    requireNotNull(repo).setMessageReaction(target.id, emoji)
+                                }
+                            }.onFailure {
+                                messages = messages.map { current ->
+                                    if (current.id == previousMessage.id) previousMessage else current
+                                }
+                                error = it.message ?: "Unable to update reaction."
                             }
                         }
-                    ) { Text("Add selected emoji") }
-                    androidx.compose.foundation.lazy.LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                        color = androidx.compose.ui.graphics.Color(0xFFF4F7FC),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFE0E8F3))
                     ) {
-                        items(reactionEmojis) { emoji ->
-                            TextButton(
-                                enabled = !messageActionBusy && !target.deleted,
-                                onClick = {
-                                    messageActionBusy = true
-                                    val previousMessages = messages
-                                    messages = messages.map { item ->
-                                        if (item.id == target.id) item.copy(
-                                            reactions = item.reactions + (emoji to ((item.reactions[emoji] ?: 0) + 1))
-                                        ) else item
-                                    }
-                                    messageActionTarget = null
-                                    scope.launch {
-                                        runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).setMessageReaction(target.id, emoji) } }
-                                            .onSuccess {
-                                                activeConversation?.let { conversation ->
-                                                    runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).listMessages(conversation.id) } }
-                                                        .onSuccess { refreshed ->
-                                                    val refreshedById = refreshed.associateBy { it.id }
-                                                    messages = messages.map { current ->
-                                                        val server = refreshedById[current.id]
-                                                        if (server == null) current else server.copy(
-                                                            reactions = (current.reactions.keys + server.reactions.keys).associateWith { key ->
-                                                                maxOf(current.reactions[key] ?: 0, server.reactions[key] ?: 0)
-                                                            }
-                                                        )
-                                                    }
-                                                }
-                                                }
-                                            }
-                                            .onFailure {
-                                                messages = previousMessages
-                                                error = it.message ?: "Unable to add reaction."
-                                            }
-                                        messageActionBusy = false
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text("Reactions", style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                    color = androidx.compose.ui.graphics.Color(0xFF142B52))
+                                Spacer(Modifier.weight(1f))
+                                TextButton(onClick = { showAllReactionEmojis = !showAllReactionEmojis }) {
+                                    Text(if (showAllReactionEmojis) "Less" else "More")
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                reactionEmojis.forEach { emoji ->
+                                    Surface(
+                                        modifier = Modifier.size(42.dp).clickable(
+                                            enabled = !messageActionBusy && !target.deleted
+                                        ) { applyReaction(emoji) },
+                                        shape = androidx.compose.foundation.shape.CircleShape,
+                                        color = androidx.compose.ui.graphics.Color.White,
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFDCE5F1))
+                                    ) {
+                                        Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                            Text(emoji, fontSize = 24.sp)
+                                        }
                                     }
                                 }
-                            ) { Text(emoji, fontSize = 24.sp) }
+                            }
+                            Text("Choose one reaction. Selecting another replaces it.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = androidx.compose.ui.graphics.Color(0xFF66758A))
+                        }
+                    }
+                    if (showAllReactionEmojis) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth()
+                                .background(androidx.compose.ui.graphics.Color(0xFFF7F9FD),
+                                    androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                                .border(1.dp, androidx.compose.ui.graphics.Color(0xFFDCE5F1),
+                                    androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Emoji reactions", style = MaterialTheme.typography.titleSmall,
+                                        color = androidx.compose.ui.graphics.Color(0xFF102A56),
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                    Text("Choose one emoji for this message",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = androidx.compose.ui.graphics.Color(0xFF718096))
+                                }
+                                Surface(
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                                    color = androidx.compose.ui.graphics.Color(0xFFE8F0FF)
+                                ) {
+                                    Text("${allReactionEmojis.size} emojis",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = androidx.compose.ui.graphics.Color(0xFF2459A6),
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                                }
+                            }
+                            OutlinedTextField(
+                                value = reactionEmojiSearch,
+                                onValueChange = { reactionEmojiSearch = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                placeholder = { Text("Search emoji by name") },
+                                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) }
+                            )
+                            androidx.compose.foundation.lazy.LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                items(listOf("All") + EmojiCatalog.groups) { category ->
+                                    FilterChip(
+                                        selected = reactionEmojiCategory == category,
+                                        onClick = { reactionEmojiCategory = category },
+                                        label = { Text(category, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                            val visibleEmojis = allReactionEmojis.filter { item ->
+                                (reactionEmojiCategory == "All" || item.group == reactionEmojiCategory) &&
+                                    (reactionEmojiSearch.isBlank() ||
+                                        item.name.contains(reactionEmojiSearch.trim(), ignoreCase = true) ||
+                                        item.emoji.contains(reactionEmojiSearch.trim()))
+                            }
+                            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 40.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 232.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                items(visibleEmojis, key = { it.emoji }) { item ->
+                                    Surface(
+                                        modifier = Modifier.size(46.dp).clickable(
+                                            enabled = !messageActionBusy && !target.deleted
+                                        ) { applyReaction(item.emoji) },
+                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(15.dp),
+                                        color = androidx.compose.ui.graphics.Color.White,
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            1.dp, androidx.compose.ui.graphics.Color(0xFFDCE5F1)
+                                        ),
+                                        shadowElevation = 1.dp
+                                    ) {
+                                        Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                            Text(item.emoji, fontSize = 25.sp)
+                                        }
+                                    }
+                                }
+                            }
+                            if (visibleEmojis.isEmpty()) {
+                                Text("No emoji found. Try another search.",
+                                    color = androidx.compose.ui.graphics.Color(0xFF718096),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                     if (!target.deleted) {
@@ -5277,16 +5424,8 @@ fun RemoteCommunicationScreen(
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !messageActionBusy,
                             onClick = {
-                                messageActionBusy = true
-                                scope.launch {
-                                    runCatching { withContext(Dispatchers.IO) { requireNotNull(repo).deleteMessage(target.id) } }
-                                        .onSuccess {
-                                            messages = messages.map { item -> if (item.id == target.id) item.copy(deleted = true) else item }
-                                            messageActionTarget = null
-                                        }
-                                        .onFailure { error = it.message ?: "Unable to delete message." }
-                                    messageActionBusy = false
-                                }
+                                messageActionTarget = null
+                                deleteConfirmationTarget = target
                             }
                         ) { Text("Delete", modifier = Modifier.fillMaxWidth()) }
                     }
@@ -5300,6 +5439,7 @@ fun RemoteCommunicationScreen(
             confirmButton = {},
             dismissButton = {}
         )
+
         if (showMessageLanguageDialog) {
             AlertDialog(
                 onDismissRequest = { showMessageLanguageDialog = false },
@@ -5352,6 +5492,47 @@ fun RemoteCommunicationScreen(
                 }
             )
         }
+    }
+    deleteConfirmationTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = {
+                if (!messageActionBusy) deleteConfirmationTarget = null
+            },
+            title = { Text("Delete message?") },
+            text = { Text("Are you sure you want to delete this message?") },
+            confirmButton = {
+                TextButton(
+                    enabled = !messageActionBusy,
+                    onClick = {
+                        messageActionBusy = true
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    requireNotNull(repo).deleteMessage(target.id)
+                                }
+                            }.onSuccess {
+                                messages = messages.map { item ->
+                                    if (item.id == target.id) item.copy(deleted = true) else item
+                                }
+                                selected?.id?.let { conversationId ->
+                                    cacheChatMessages(conversationId, messages)
+                                }
+                                deleteConfirmationTarget = null
+                            }.onFailure {
+                                error = it.message ?: "Unable to delete message."
+                            }
+                            messageActionBusy = false
+                        }
+                    }
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !messageActionBusy,
+                    onClick = { deleteConfirmationTarget = null }
+                ) { Text("Cancel") }
+            }
+        )
     }
 
     editTarget?.let { target ->
@@ -5890,7 +6071,6 @@ fun RemoteProfileScreen(
     val coverPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) uploadSelected(uri, true)
     }
-
     LaunchedEffect(Unit) { load() }
     LaunchedEffect(profile?.photoPath, profile?.coverPhotoUrl) {
         val current = profile
@@ -6890,8 +7070,7 @@ fun RemoteSettingsScreen(account: RemoteAccountRepository, auth: com.freelancehu
         "Samoa" to "+685",
         "San Marino" to "+378",
         "São Tomé and Príncipe" to "+239",
-        "Saudi Arabia" to "+966",
-        "Senegal" to "+221",
+        "Saudi Arabia" to "+966",        "Senegal" to "+221",
         "Serbia" to "+381",
         "Seychelles" to "+248",
         "Sierra Leone" to "+232",
@@ -7888,7 +8067,6 @@ private fun RemotePasswordChangeScreen(
 }
 
 @Composable fun LegacyProfileEditor(repo:AppRepository,done:()->Unit){ Text("Legacy profile editor is retained only for historical compatibility.") }
-
 
 
 data class FreelancerAnalysis(val readiness:Int,val strengths:List<String>,val gaps:List<String>,val suggestedJobs:List<String>)
