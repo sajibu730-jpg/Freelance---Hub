@@ -4830,13 +4830,14 @@ fun RemoteCommunicationScreen(
         } else {
             val conversation = selected!!
             val messageListState = remember(conversation.id) { androidx.compose.foundation.lazy.LazyListState(0, 0) }
-            // LazyListState starts at index 0. Avoid a second scroll command during
-            // first composition: the initial cached timeline is replaced/merged by the
-            // first server snapshot, and the refresh effect below handles the final
-            // latest-item position once that snapshot has been applied.
-            LaunchedEffect(messages.size, callSessions.size, timelineContractId, scrollToLatestRequested) {
+            // Keep the newest message anchored at the bottom after the cached
+            // timeline is reconciled with the first complete server snapshot.
+            // In reverseLayout, index 0 is the newest entry. Wait for the updated
+            // rows to be measured before applying the one-time initial anchor.
+            LaunchedEffect(messages.size, callSessions.size, timelineContractId, initialChatTimelineReady, scrollToLatestRequested) {
                 val timelineSize = messages.size + callSessions.count { it.contractId == timelineContractId }
-                if (timelineSize > 0 && scrollToLatestRequested) {
+                if (timelineSize > 0 && initialChatTimelineReady) {
+                    withFrameNanos { }
                     messageListState.scrollToItem(0)
                     scrollToLatestRequested = false
                 }
